@@ -134,12 +134,19 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('logout'))
 
-        self.assertRedirects(response, reverse('login'))
+        self.assertRedirects(response, reverse('login') + '?logout=1')
         self.assertNotIn('_auth_user_id', self.client.session)
         self.assertRedirects(
             self.client.get(reverse('home')),
             reverse('login') + '?' + urlencode({'next': reverse('home')}),
         )
+
+    def test_tela_login_apos_logout_mantem_botao_entrar_ativo(self):
+        response = self.client.get(reverse('login'), {'logout': '1'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<button type="submit" disabled')
+        self.assertContains(response, 'returningFromLogout')
 
     def test_usuario_edita_perfil_e_retorna_para_inicio(self):
         self.client.force_login(self.responsavel_usuario)
@@ -409,6 +416,36 @@ class FluxosCadastroTests(TestCase):
         aluno.refresh_from_db()
         self.assertTrue(aluno.instituicao_notificacao_vista)
 
+    def test_historico_institucional_mantem_notificacao_vista_em_cinza_sem_contagem(self):
+        aluno = Aluno.objects.create(
+            nome='Aluno Histórico', idade=8, responsavel=self.responsavel,
+            foto_perfil='fotos/aluno-historico.png',
+        )
+        self.client.force_login(self.instituicao_usuario)
+        self.client.post(reverse('marcar_notificacao_aluno_vista', args=(aluno.pk,)))
+
+        response = self.client.get(reverse('home'))
+
+        self.assertEqual(response.context['notificacoes_instituicao_total'], 0)
+        self.assertEqual(len(response.context['notificacoes_historico']), 1)
+        self.assertTrue(response.context['notificacoes_historico'][0]['vista'])
+        self.assertContains(response, 'Aluno Histórico')
+        self.assertContains(response, 'Enviada em')
+        self.assertContains(response, 'bg-slate-100/80')
+        self.assertNotContains(response, 'id="notification-count"')
+
+    def test_historico_de_notificacoes_mostra_no_maximo_dez_itens(self):
+        for indice in range(12):
+            Aluno.objects.create(
+                nome=f'Aluno Histórico {indice}', idade=8, responsavel=self.responsavel,
+                foto_perfil=f'fotos/aluno-historico-{indice}.png',
+            )
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.get(reverse('home'))
+
+        self.assertEqual(len(response.context['notificacoes_historico']), 10)
+
     def test_notificacao_abre_o_cadastro_selecionado_no_topo_da_lista(self):
         Aluno.objects.create(
             nome='Primeiro cadastro', idade=8, responsavel=self.responsavel,
@@ -446,6 +483,32 @@ class FluxosCadastroTests(TestCase):
         self.assertRedirects(response, reverse('home'))
         aluno.refresh_from_db()
         self.assertTrue(aluno.responsavel_aprovacao_notificada)
+
+    def test_responsavel_acknowledge_aprovacao_remove_contagem_mas_preserva_historico(self):
+        aluno = Aluno.objects.create(
+            nome='Aluno Histórico Pai', idade=8, responsavel=self.responsavel,
+            foto_perfil='fotos/aluno-historico-pai.png',
+            is_aprovado=True, responsavel_aprovacao_notificada=False,
+        )
+        self.client.force_login(self.responsavel_usuario)
+
+        inicial = self.client.get(reverse('home'))
+        self.assertEqual(inicial.context['notificacoes_responsavel_total'], 1)
+        self.assertContains(inicial, 'data-acknowledge-url')
+        self.assertContains(inicial, 'Entendi')
+
+        marcada = self.client.post(
+            reverse('marcar_aviso_aprovacao_aluno_visto', args=(aluno.pk,)),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        depois = self.client.get(reverse('home'))
+
+        self.assertEqual(marcada.status_code, 200)
+        self.assertEqual(depois.context['notificacoes_responsavel_total'], 0)
+        self.assertEqual(len(depois.context['notificacoes_historico']), 1)
+        self.assertTrue(depois.context['notificacoes_historico'][0]['vista'])
+        self.assertContains(depois, 'Aluno Histórico Pai foi aprovado(a)')
+        self.assertNotContains(depois, 'id="notification-count"')
 
     def test_responsavel_recebe_aviso_tranquilizador_de_rota_pendente(self):
         aluno = Aluno.objects.create(

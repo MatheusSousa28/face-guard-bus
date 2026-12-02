@@ -813,6 +813,32 @@ def api_posicao_rota(request, rota_id):
 
 
 @login_required(login_url='login')
+def marcar_notificacao_rota_vista(request, rota_id):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+    atualizada = Rota.objects.filter(
+        pk=rota_id, interrompida=True,
+    ).update(instituicao_notificacao_vista=True)
+    if not atualizada:
+        return JsonResponse({'erro': 'Notificação não encontrada.'}, status=404)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='login')
+def marcar_notificacoes_rotas_vistas(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+    Rota.objects.filter(
+        ativa=True, interrompida=True, instituicao_notificacao_vista=False,
+    ).update(instituicao_notificacao_vista=True)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='login')
 def api_filtros_monitoramento(request):
     if request.method != 'GET':
         return HttpResponseNotAllowed(['GET'])

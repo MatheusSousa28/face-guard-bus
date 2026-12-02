@@ -94,7 +94,7 @@ def logout_view(request):
         return HttpResponseNotAllowed(['POST'])
     auth_logout(request)
     messages.success(request, 'Sessão encerrada. Você já pode entrar com outro perfil.')
-    return redirect('login')
+    return redirect(f"{reverse('login')}?logout=1")
 
 
 @login_required(login_url='login')
@@ -386,6 +386,18 @@ def marcar_notificacao_aluno_vista(request, aluno_id):
 
 
 @login_required(login_url='login')
+def marcar_notificacoes_alunos_vistas(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+    Aluno.objects.filter(
+        is_aprovado=False, instituicao_notificacao_vista=False, deleted_at__isnull=True,
+    ).update(instituicao_notificacao_vista=True)
+    return JsonResponse({'ok': True})
+
+
+@login_required(login_url='login')
 def marcar_aviso_aprovacao_aluno_visto(request, aluno_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
@@ -397,6 +409,8 @@ def marcar_aviso_aprovacao_aluno_visto(request, aluno_id):
         is_aprovado=True,
         deleted_at__isnull=True,
     ).update(responsavel_aprovacao_notificada=True)
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'ok': True})
     return redirect('home')
 
 
@@ -459,9 +473,15 @@ def aprovar_cadastro(request, tipo, obj_id):
             messages.error(request, 'Selecione pelo menos um veículo para aprovar o cadastro do aluno.')
             return redirect(url_painel)
         with transaction.atomic():
+            agora = timezone.now()
             obj.is_aprovado = True
             obj.responsavel_aprovacao_notificada = False
-            obj.save(update_fields=['is_aprovado', 'responsavel_aprovacao_notificada'])
+            obj.responsavel_aprovacao_enviada_em = agora
+            obj.instituicao_notificacao_vista = True
+            obj.save(update_fields=[
+                'is_aprovado', 'responsavel_aprovacao_notificada',
+                'responsavel_aprovacao_enviada_em', 'instituicao_notificacao_vista',
+            ])
             obj.veiculos.set(veiculos)
 
     messages.success(request, 'Cadastro aprovado com sucesso!')

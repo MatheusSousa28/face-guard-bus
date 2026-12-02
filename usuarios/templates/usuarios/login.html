@@ -78,7 +78,7 @@
                 </div>
             </div>
 
-            <button type="submit" disabled
+            <button type="submit" {% if request.GET.logout != '1' %}disabled{% endif %}
                     class="submit-button font-display w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2 px-4 rounded transition duration-200 disabled:cursor-not-allowed disabled:opacity-50">
                 <span class="button-label">Entrar</span>
             </button>
@@ -97,7 +97,12 @@
         const loginForm = document.querySelector('form');
         const loginButton = loginForm.querySelector('[type="submit"]');
         const loginInputs = [...loginForm.querySelectorAll('input[required]')];
-        const updateLoginButton = () => { loginButton.disabled = !loginInputs.every(input => input.value.trim() && input.validity.valid); };
+        const returningFromLogout = new URLSearchParams(window.location.search).get('logout') === '1';
+        const updateLoginButton = () => {
+            loginButton.disabled = returningFromLogout
+                ? false
+                : !loginInputs.every(input => input.value.trim() && input.validity.valid);
+        };
         loginInputs.forEach(input => {
             ['input', 'change', 'keyup', 'focus'].forEach(type => input.addEventListener(type, updateLoginButton));
         });
