@@ -551,6 +551,30 @@ class FluxosCadastroTests(TestCase):
         self.assertRedirects(response, reverse('cadastro_aluno'))
         self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
 
+    def test_cadastro_de_aluno_exibe_formulario_padronizado_com_foto_e_captura_separadas(self):
+        self.client.force_login(self.responsavel_usuario)
+
+        response = self.client.get(reverse('cadastro_aluno'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="foto_perfil"')
+        self.assertContains(response, 'Captura dos dados faciais')
+        self.assertContains(response, 'Esta captura é separada da foto de perfil.')
+        self.assertContains(response, 'name="termo"')
+        self.assertNotContains(response, 'name="responsavel_id"')
+        self.assertNotContains(response, 'Selecionar veículos')
+
+    def test_cadastro_de_aluno_exige_foto_de_perfil_separada_da_captura_facial(self):
+        self.client.force_login(self.responsavel_usuario)
+
+        response = self.client.post(reverse('cadastro_aluno'), {
+            'nome': 'Criança Teste', 'idade': '8',
+            'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'termo': 'on',
+        })
+
+        self.assertRedirects(response, reverse('cadastro_aluno'))
+        self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
+
     def test_cadastro_de_aluno_rejeita_idade_invalida_sem_tentar_processar_face(self):
         self.client.force_login(self.responsavel_usuario)
 
@@ -591,7 +615,8 @@ class FluxosCadastroTests(TestCase):
         captura = 'data:image/jpeg;base64,' + base64.b64encode(imagem.getvalue()).decode('ascii')
 
         response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'idade': '8', 'foto_base64': captura, 'termo': 'on',
+            'nome': 'Criança Teste', 'idade': '8', 'foto_base64': captura,
+            'foto_perfil': self.imagem_png('perfil-crianca.png'), 'termo': 'on',
         })
 
         self.assertRedirects(response, reverse('home'))
@@ -599,6 +624,7 @@ class FluxosCadastroTests(TestCase):
         self.assertTrue(aluno.termo_consentimento)
         self.assertFalse(aluno.is_aprovado)
         self.assertEqual(len(json.loads(aluno.dados_faciais)), 128)
+        self.assertTrue(aluno.foto_perfil.name.endswith('perfil-crianca.png'))
         load_image.assert_called_once()
 
 

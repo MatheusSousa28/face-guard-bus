@@ -3,11 +3,9 @@ from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
 import base64
 import json
-import io
 import face_recognition
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
-import uuid
 from PIL import Image, UnidentifiedImageError
 
 
@@ -32,6 +30,7 @@ def cadastro_aluno(request):
         nome = request.POST.get('nome', '').strip()
         idade_str = request.POST.get('idade')
         foto_base64 = request.POST.get('foto_base64')
+        foto_perfil = request.FILES.get('foto_perfil')
         termo = request.POST.get('termo')
 
         # Validações Iniciais
@@ -56,62 +55,45 @@ def cadastro_aluno(request):
             messages.error(request, "A captura da biometria facial é obrigatória.")
             return redirect('cadastro_aluno')
 
+        if not foto_perfil or not _foto_aluno_valida(foto_perfil):
+            messages.error(request, 'Adicione uma foto de perfil JPEG, PNG ou WebP válida, com até 5 MB.')
+            return redirect('cadastro_aluno')
+
         if len(foto_base64) > 8_000_000:
             messages.error(request, 'A captura excede o tamanho máximo permitido.')
             return redirect('cadastro_aluno')
 
-        #módulo de intelgiencia artificial e imagem
         try:
-            #limpando o Base64 ex: 'data:image/jpeg;base64,/9j/4AAQSk...'
             formato, imgstr = foto_base64.split(';base64,', 1)
-            extensao = formato.split('/')[-1] # Pega o 'jpeg' ou 'png'
+            extensao = formato.split('/')[-1].lower()
             if extensao not in ('jpeg', 'png'):
-                messages.error(request, 'A captura deve estar em JPEG ou PNG. Tente novamente.')
-                return redirect('cadastro_aluno')
-            
-            #converte a string de volta para os bytes da imagem
+                raise ValueError('A captura deve estar em JPEG ou PNG. Tente novamente.')
             image_data = base64.b64decode(imgstr, validate=True)
-
-            #carrega a imagem na memória para a bib ler
-            imagem_memoria = face_recognition.load_image_file(io.BytesIO(image_data))
-            
-            #a IA procura rostos e gera as matrizes
-            rostos_encontrados = face_recognition.face_encodings(imagem_memoria)
-
-            #validação Biométrica Rigorosa
-            if len(rostos_encontrados) == 0:
-                messages.error(request, "Nenhum rosto detectado! Tente num local mais iluminado e sem óculos escuros.")
-                return redirect('cadastro_aluno')
-            elif len(rostos_encontrados) > 1:
-                messages.error(request, "Atenção: Mais de um rosto detectado. A foto deve ser apenas do aluno.")
-                return redirect('cadastro_aluno')
-
-            #pega o primeiro e único rosto da lista, converte para lista comum e depois para JSON (Texto)
-            vetor_128_numeros = json.dumps(rostos_encontrados[0].tolist())
-            responsavel_logado = request.user.responsavel
-            codigo_unico = uuid.uuid4().hex[:10] 
-            nome_arquivo = f"aluno_{responsavel_logado.id}_{codigo_unico}.{extensao}"
-            
-            #salva o aluno no Banco de Dados
-            novo_aluno = Aluno(
-                nome=nome,
-                idade=idade,
-                responsavel=responsavel_logado,
-                dados_faciais=vetor_128_numeros,
-                termo_consentimento=True,
-                is_aprovado=False #aguarda a escola
+            if len(image_data) > 8 * 1024 * 1024:
+                raise ValueError('A captura excede o tamanho máximo permitido.')
+            vetor_128_numeros = codificar_foto_aluno(
+                ContentFile(image_data, name=f'captura_faciais.{extensao}'),
             )
-            
-            # Salva o arquivo de imagem físico na pasta media/
-            novo_aluno.foto_perfil.save(nome_arquivo, ContentFile(image_data), save=False)
-            novo_aluno.save()
-
-            messages.success(request, "Biometria e Aluno cadastrados com sucesso! Aguarde aprovação.")
-            return redirect('home')
-
+        except ValueError as erro:
+            messages.error(request, str(erro))
+            return redirect('cadastro_aluno')
         except Exception:
             messages.error(request, 'Não foi possível processar a captura facial. Verifique a imagem e tente novamente.')
             return redirect('cadastro_aluno')
+
+        novo_aluno = Aluno(
+            nome=nome,
+            idade=idade,
+            responsavel=request.user.responsavel,
+            dados_faciais=vetor_128_numeros,
+            termo_consentimento=True,
+            is_aprovado=False,
+            foto_perfil=foto_perfil,
+        )
+        novo_aluno.save()
+
+        messages.success(request, "Aluno cadastrado com sucesso! Aguarde a aprovação da instituição.")
+        return redirect('home')
 
     return render(request, 'alunos/cadastro_aluno.html')
 
