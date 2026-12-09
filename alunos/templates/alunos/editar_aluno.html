@@ -29,7 +29,7 @@
                 <small class="font-normal text-gray-500">Até 100 caracteres · <span data-name-count>{{ request.POST.nome|default:aluno.nome|length }}</span>/100</small>
             </label>
             <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span>
-                <input name="data_nascimento" type="date" value="{{ request.POST.data_nascimento|default:aluno.data_nascimento|date:'Y-m-d' }}" required class="mt-1 w-full rounded-lg border border-gray-300 p-2">
+                <input name="data_nascimento" type="date" value="{% if request.POST.data_nascimento %}{{ request.POST.data_nascimento }}{% else %}{{ aluno.data_nascimento|date:'Y-m-d' }}{% endif %}" required class="mt-1 w-full rounded-lg border border-gray-300 p-2">
             </label>
         </div>
         <p id="edit-student-error" class="hidden text-sm text-red-700" role="alert"></p>
@@ -59,9 +59,11 @@
     yesterday.setDate(yesterday.getDate() - 1);
     dateInput.max = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
     const updateSubmit = () => {
-        const changed = nameInput.value !== original.name || dateInput.value !== original.date || photoInput.files.length > 0;
+        const birthIso = window.faceguardDateToIso?.(dateInput.value);
+        const changed = nameInput.value !== original.name || birthIso !== original.date || photoInput.files.length > 0;
+        const validBirthDate = Boolean(birthIso && birthIso < window.faceguardTodayIso?.());
         const missingRequiredPhoto = form.dataset.hasPhoto !== 'true' && !photoInput.files.length;
-        submit.disabled = !changed || missingRequiredPhoto || !nameInput.value.trim() || !nameInput.validity.valid || !dateInput.value || !dateInput.validity.valid;
+        submit.disabled = !changed || missingRequiredPhoto || !nameInput.value.trim() || !nameInput.validity.valid || !dateInput.value || !validBirthDate;
     };
     nameInput.addEventListener('input', () => {
         document.querySelector('[data-name-count]').textContent = nameInput.value.length;

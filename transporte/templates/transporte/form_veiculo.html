@@ -23,9 +23,9 @@
             </div></fieldset>
         </section>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label class="text-sm font-bold text-gray-700">Modelo<input name="modelo" maxlength="100" required value="{{ veiculo.modelo|default:'' }}" class="char-count mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 100 caracteres · <span>0</span>/100</small></label>
-            <label class="text-sm font-bold text-gray-700">Placa<input name="placa" maxlength="10" required value="{{ veiculo.placa|default:'' }}" class="char-count mt-1 w-full rounded border p-2 uppercase"><small class="text-gray-500">Até 10 caracteres · <span>0</span>/10</small></label>
-            <label class="text-sm font-bold text-gray-700">Cor do veículo<input name="cor" maxlength="30" required value="{{ veiculo.cor|default:'' }}" class="char-count mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 30 caracteres · <span>0</span>/30</small></label>
+            <label class="text-sm font-bold text-gray-700">Modelo<input name="modelo" maxlength="100" required value="{{ veiculo.modelo|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 100 caracteres</small></label>
+            <label class="text-sm font-bold text-gray-700">Placa<input name="placa" maxlength="10" required value="{{ veiculo.placa|default:'' }}" class="mt-1 w-full rounded border p-2 uppercase"><small class="text-gray-500">Até 10 caracteres</small></label>
+            <label class="text-sm font-bold text-gray-700">Cor do veículo<input name="cor" maxlength="30" required value="{{ veiculo.cor|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 30 caracteres</small></label>
             <label class="text-sm font-bold text-gray-700">Capacidade máxima informativa<input type="number" name="capacidade" min="1" max="100" required value="{{ veiculo.capacidade|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Referência da capacidade do veículo; não limita vínculos nem embarques.</small></label>
         </div>
         <section class="border-t pt-4"><h3 class="mb-1 text-lg font-bold">Motoristas autorizados</h3><p class="mb-4 text-sm text-gray-500">Selecione os motoristas que podem iniciar rotas com este veículo.</p><div class="mb-3 flex flex-wrap gap-2"><button id="select-all-drivers" type="button" class="rounded border border-blue-200 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Marcar todos</button><button id="clear-all-drivers" type="button" class="rounded border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Desvincular todos</button></div><div class="relative mb-3"><input id="driver-search" type="text" role="searchbox" maxlength="100" placeholder="Buscar motorista por nome ou CPF…" class="w-full rounded border p-2 pr-10"><button id="clear-driver-search" type="button" aria-label="Limpar busca de motoristas" title="Limpar busca" class="absolute inset-y-0 right-0 hidden px-3 text-xl text-gray-500 hover:text-gray-800">×</button></div><div id="driver-list" class="grid max-h-72 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2">
@@ -41,7 +41,6 @@
 </div>
 {{ alunos_selecionados|json_script:'selected-students-data' }}
 <script>
-document.querySelectorAll('.char-count').forEach(input=>{const count=input.parentElement.querySelector('small span');const update=()=>count.textContent=input.value.length;input.addEventListener('input',update);update()});
 const vehiclePhotoInput=document.getElementById('vehicle-photo-input'),vehicleAvatar=document.getElementById('vehicle-avatar'),removeVehiclePhoto=document.getElementById('remove-vehicle-photo');
 const driverSearch=document.getElementById('driver-search'),driverItems=[...document.querySelectorAll('#driver-list [data-search-item]')],driverEmpty=document.getElementById('driver-empty');
 const clearDriverSearch=document.getElementById('clear-driver-search');

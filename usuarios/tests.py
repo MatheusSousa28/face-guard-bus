@@ -103,30 +103,30 @@ class FluxosCadastroTests(TestCase):
         responsavel = Responsavel.objects.get(usuario__email='bea@example.test')
         self.assertEqual(responsavel.cor_avatar, '#1d4ed8')
 
-    def test_instituicao_cadastra_motorista_aprovado_com_senha_hash(self):
+    def test_instituicao_cadastra_motorista_pelo_painel_de_usuarios(self):
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.post(reverse('cadastrar_motorista'), {
+        response = self.client.post(reverse('api_usuarios', kwargs={'tipo': 'motorista'}), {
             'first_name': 'João', 'last_name': 'Motorista', 'email': 'joao@example.test',
             'cpf': '12345678903', 'senha': 'SenhaForte123!',
             'foto_perfil': self.imagem_png('motorista.png'),
         })
 
-        self.assertRedirects(response, reverse('painel_usuarios'))
+        self.assertEqual(response.status_code, 201, response.content)
         motorista = Motorista.objects.get(usuario__email='joao@example.test')
         self.assertTrue(motorista.usuario.is_aprovado)
         self.assertTrue(motorista.usuario.check_password('SenhaForte123!'))
 
-    def test_responsavel_nao_pode_criar_motorista(self):
+    def test_responsavel_nao_pode_criar_motorista_pela_api_institucional(self):
         self.client.force_login(self.responsavel_usuario)
 
-        response = self.client.post(reverse('cadastrar_motorista'), {
+        response = self.client.post(reverse('api_usuarios', kwargs={'tipo': 'motorista'}), {
             'first_name': 'João', 'last_name': 'Motorista', 'email': 'joao@example.test',
             'cpf': '12345678903', 'senha': 'SenhaForte123!',
             'foto_perfil': self.imagem_png('motorista.png'),
         })
 
-        self.assertRedirects(response, reverse('home'))
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(Motorista.objects.filter(usuario__email='joao@example.test').exists())
 
     def test_logout_encerra_sessao_para_permitir_troca_de_perfil(self):

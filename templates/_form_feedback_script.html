@@ -1,0 +1,320 @@
+<script>
+        (() => {
+            const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u{1F1E6}-\u{1F1FF}]|[#*0-9]\uFE0F?\u20E3/gu;
+            const textSelector = 'input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="password"], input[type="tel"], input[type="url"], textarea';
+            const controlSelector = 'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), select, textarea';
+
+            const fieldKind = control => {
+                if (control.dataset.filter) return control.dataset.filter;
+                if (control.type === 'password') return 'password';
+                const name = `${control.name || ''} ${control.id || ''}`.toLowerCase();
+                if (['first_name', 'last_name', 'nome', 'sobrenome', 'name'].some(part => name.includes(part))) return 'name';
+                if (name.includes('cpf')) return 'cpf';
+                if (name.includes('placa')) return 'plate';
+                if (name.includes('telefone') || name.includes('phone')) return 'phone';
+                if (name.includes('data_nascimento') || name.includes('birth')) return 'birth-date';
+                if (control.dataset.datePicker === 'true') return 'date';
+                if (name.includes('modelo') || name.includes('cor')) return 'label';
+                return 'plain';
+            };
+
+            const dateToIso = value => {
+                const text = String(value || '').trim();
+                let year, month, day;
+                let match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                if (match) [, year, month, day] = match;
+                else {
+                    match = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+                    if (!match) return '';
+                    [, day, month, year] = match;
+                }
+                const parsed = new Date(Number(year), Number(month) - 1, Number(day));
+                if (parsed.getFullYear() !== Number(year) || parsed.getMonth() !== Number(month) - 1
+                    || parsed.getDate() !== Number(day)) return '';
+                return `${year}-${month}-${day}`;
+            };
+            const isoToLocalDate = value => {
+                const iso = dateToIso(value);
+                if (!iso) return null;
+                const [year, month, day] = iso.split('-').map(Number);
+                return new Date(year, month - 1, day);
+            };
+            window.faceguardDateToIso = dateToIso;
+            window.faceguardTodayIso = () => {
+                const today = new Date();
+                const pad = value => String(value).padStart(2, '0');
+                return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+            };
+
+            const initDatePickers = root => {
+                const scope = root || document;
+                scope.querySelectorAll?.('input[type="date"]').forEach(control => {
+                    if (control.dataset.datePickerReady === 'true') return;
+                    control.dataset.datePickerReady = 'true';
+                    const initialValue = control.value;
+                    const maxDate = isoToLocalDate(control.getAttribute('max'));
+                    const minDate = isoToLocalDate(control.getAttribute('min'));
+                    const name = `${control.name || ''} ${control.id || ''}`.toLowerCase();
+                    const birthDate = name.includes('data_nascimento') || name.includes('birth');
+                    control.dataset.datePicker = 'true';
+                    if (birthDate) control.dataset.filter = 'birth-date';
+                    control.type = 'text';
+                    control.value = initialValue ? (dateToIso(initialValue)
+                        ? dateToIso(initialValue).split('-').reverse().join('/')
+                        : initialValue) : '';
+                    control.maxLength = 10;
+                    control.inputMode = 'numeric';
+                    control.autocomplete = 'off';
+                    control.placeholder = 'DD/MM/AAAA';
+                    control.classList.add('cursor-text');
+                    if (window.flatpickr) {
+                        window.flatpickr(control, {
+                            allowInput: true,
+                            disableMobile: true,
+                            dateFormat: 'd/m/Y',
+                            locale: window.flatpickr.l10ns?.pt || 'default',
+                            maxDate: maxDate || undefined,
+                            minDate: minDate || undefined,
+                        });
+                    }
+                });
+            };
+
+            const allowedCharactersMessage = kind => ({
+                name: 'Use apenas letras, espaços, hífen ou apóstrofo.',
+                cpf: 'Use somente números e a formatação de CPF.',
+                plate: 'Use somente letras, números e hífen.',
+                phone: 'Use somente números e símbolos de telefone.',
+                label: 'Remova os caracteres especiais não permitidos.',
+            }[kind] || 'Remova os caracteres especiais não permitidos.');
+
+            const invalidCharacters = (value, kind) => {
+                if (emojiPattern.test(value)) {
+                    emojiPattern.lastIndex = 0;
+                    return 'Emojis não são permitidos neste campo.';
+                }
+                emojiPattern.lastIndex = 0;
+                const rules = {
+                    name: /^[\p{L}\p{M}\s'’\-]*$/u,
+                    cpf: /^[\d.\-\s]*$/u,
+                    plate: /^[\p{L}\p{N}\-\s]*$/u,
+                    phone: /^[\d()+.\-\s]*$/u,
+                    label: /^[\p{L}\p{M}\p{N}\s.,()/'’\-]*$/u,
+                    plain: /^[\p{L}\p{M}\p{N}\s.,!?;:()'’"@#$%&*+=_:/\\\-]*$/u,
+                    password: /^[^\p{Extended_Pictographic}\p{Emoji_Presentation}\u{1F1E6}-\u{1F1FF}]*$/u,
+                };
+                return (rules[kind] || rules.plain).test(value) ? '' : allowedCharactersMessage(kind);
+            };
+
+            const readableNativeError = control => {
+                if (control.validity.valueMissing) return control.type === 'checkbox'
+                    ? 'Marque esta opção para continuar.'
+                    : 'Este campo é obrigatório.';
+                if (control.validity.typeMismatch) return control.type === 'email'
+                    ? 'Informe um e-mail válido, como nome@exemplo.com.'
+                    : 'Informe um valor em formato válido.';
+                if (control.validity.tooShort) return `Digite pelo menos ${control.minLength} caracteres.`;
+                if (control.validity.tooLong) return `Use no máximo ${control.maxLength} caracteres.`;
+                if (control.validity.rangeUnderflow) return `O valor mínimo permitido é ${control.min}.`;
+                if (control.validity.rangeOverflow) {
+                    if (fieldKind(control) === 'birth-date') return 'A data de nascimento deve ser anterior a hoje.';
+                    return `O valor máximo permitido é ${control.max}.`;
+                }
+                if (control.validity.badInput) return 'Confira o formato informado.';
+                return '';
+            };
+
+            const addCounter = control => {
+                if (!(control.matches(textSelector)) || control.readOnly || control.disabled) return;
+                const kind = fieldKind(control);
+                const fallbackLimit = control.tagName === 'TEXTAREA' ? 500
+                    : kind === 'name' ? 150 : kind === 'cpf' ? 14
+                    : control.type === 'email' ? 254 : control.type === 'password' ? 128
+                    : control.type === 'search' ? 100 : 100;
+                if (!control.hasAttribute('maxlength')) control.maxLength = fallbackLimit;
+                const limit = control.maxLength > 0 ? control.maxLength : fallbackLimit;
+                const label = control.closest('label') || (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
+                const host = label?.contains(control) ? label : control.parentElement;
+                let counter = host?.querySelector(`[data-live-counter-for="${CSS.escape(control.name || control.id || '')}"]`);
+                if (!counter) {
+                    const existing = host?.querySelector('[data-counter], .char-count span');
+                    if (existing) {
+                        counter = existing.parentElement || existing;
+                        counter.dataset.liveCounter = 'true';
+                    } else {
+                        counter = document.createElement('small');
+                        counter.className = 'mt-1 block text-right text-xs font-normal text-gray-500';
+                        counter.dataset.liveCounter = 'true';
+                        host.append(counter);
+                    }
+                }
+                counter.dataset.liveCounterFor = control.name || control.id || `field-${Math.random().toString(36).slice(2)}`;
+                counter.setAttribute('aria-live', 'polite');
+                control.dataset.maxChars = String(limit);
+                const update = () => {
+                    counter.textContent = `${control.value.length}/${limit}`;
+                    counter.classList.toggle('text-amber-700', control.value.length >= limit * 0.9);
+                };
+                update();
+                control.addEventListener('input', update);
+                control.addEventListener('change', update);
+            };
+
+            const initControl = control => {
+                if (control.dataset.fieldValidationReady === 'true') return;
+                control.dataset.fieldValidationReady = 'true';
+                const label = control.closest('label') || (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
+                if (control.required && label && !label.querySelector('[data-required-marker], .text-red-600')) {
+                    const marker = document.createElement('span');
+                    marker.dataset.requiredMarker = 'true';
+                    marker.className = 'ml-1 text-red-600';
+                    marker.setAttribute('aria-hidden', 'true');
+                    marker.textContent = '*';
+                    const textNode = [...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+                    if (textNode) textNode.after(marker);
+                    else label.append(marker);
+                }
+
+                addCounter(control);
+                const error = document.createElement('small');
+                error.className = 'mt-1 hidden text-xs font-medium text-red-700';
+                error.dataset.fieldError = 'true';
+                error.setAttribute('role', 'alert');
+                if (control.id) error.id = `${control.id}-validation-error`;
+                const host = label?.contains(control) ? label : control.parentElement;
+                host?.append(error);
+                control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+
+                if (control.value) control.dataset.validationTouched = 'true';
+                const validate = (show = false) => {
+                    const kind = fieldKind(control);
+                    const value = control.value || '';
+                    const charactersError = control.matches(textSelector) ? invalidCharacters(value, kind) : '';
+                    let message = charactersError;
+                    if (!message && (kind === 'birth-date' || kind === 'date') && value) {
+                        const isoDate = dateToIso(value);
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        const dateValue = isoDate ? isoToLocalDate(isoDate) : null;
+                        if (!dateValue) message = 'Informe uma data válida no formato dia/mês/ano.';
+                        else if (kind === 'birth-date' && dateValue >= today) message = 'A data deve ser anterior a hoje, não pode ser hoje ou futura.';
+                    }
+                    if (!message && kind === 'cpf' && value && value.replace(/\D/g, '').length !== 11) {
+                        message = 'Informe um CPF com exatamente 11 números.';
+                    }
+                    if (!message && control.required && !value.trim() && control.type !== 'checkbox' && control.type !== 'radio') {
+                        message = 'Este campo é obrigatório.';
+                    }
+                    if (!message && control.type === 'checkbox' && control.required && !control.checked) {
+                        message = 'Marque esta opção para continuar.';
+                    }
+                    if (!message && (value || control.checked || control.required)) {
+                        message = readableNativeError(control);
+                    }
+                    const shouldShow = show || control.dataset.validationTouched === 'true';
+                    error.textContent = shouldShow ? message : '';
+                    error.classList.toggle('hidden', !shouldShow || !message);
+                    control.classList.toggle('border-red-500', shouldShow && Boolean(message));
+                    control.classList.toggle('border-green-500', shouldShow && !message && Boolean(value || control.checked));
+                    control.setAttribute('aria-invalid', String(shouldShow && Boolean(message)));
+                    return !message;
+                };
+                control.addEventListener('input', () => {
+                    control.dataset.validationTouched = 'true';
+                    validate(true);
+                });
+                control.addEventListener('change', () => {
+                    control.dataset.validationTouched = 'true';
+                    validate(true);
+                });
+                control.addEventListener('blur', () => {
+                    if (control.dataset.validationTouched === 'true' || control.value) {
+                        control.dataset.validationTouched = 'true';
+                        validate(true);
+                    }
+                });
+                control._faceguardValidate = validate;
+                validate(false);
+            };
+
+            const initForm = form => {
+                if (form.dataset.feedbackReady === 'true' || form.dataset.skipLiveValidation === 'true') return;
+                form.dataset.feedbackReady = 'true';
+                form.noValidate = true;
+                const controls = [...form.querySelectorAll(controlSelector)].filter(control => !control.disabled);
+                controls.forEach(initControl);
+                const buttons = [...form.querySelectorAll('button[type="submit"], input[type="submit"]')];
+                const initialValues = new Map(controls.map(control => [control, control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value]));
+                const hasChanged = () => controls.some(control => {
+                    if (control.type === 'file') return Boolean(control.files?.length);
+                    return initialValues.get(control) !== (control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value);
+                });
+                const updateButtons = () => {
+                    if (form.dataset.asyncSubmit === 'true' || form.dataset.customSubmitValidation === 'true') return;
+                    const valid = controls.every(control => control._faceguardValidate ? control._faceguardValidate(false) : control.checkValidity());
+                    const enabled = valid && (!form.hasAttribute('data-require-change') || hasChanged());
+                    buttons.forEach(button => { button.disabled = !enabled; });
+                };
+                form.addEventListener('input', updateButtons);
+                form.addEventListener('change', updateButtons);
+                form.addEventListener('submit', event => {
+                    let firstInvalid = null;
+                    let valid = true;
+                    controls.forEach(control => {
+                        const currentValid = control._faceguardValidate
+                            ? control._faceguardValidate(true)
+                            : control.checkValidity();
+                        if (!currentValid) {
+                            valid = false;
+                            if (!firstInvalid) firstInvalid = control;
+                        }
+                    });
+                    if (!valid || (form.hasAttribute('data-require-change') && !hasChanged())) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        firstInvalid?.focus();
+                        updateButtons();
+                    }
+                }, true);
+                updateButtons();
+            };
+
+            window.initFaceguardFormFeedback = root => {
+                const scope = root || document;
+                initDatePickers(scope);
+                scope.querySelectorAll?.(controlSelector).forEach(initControl);
+                if (scope.matches?.('form')) initForm(scope);
+                scope.querySelectorAll?.('form:not([data-skip-live-validation])').forEach(initForm);
+            };
+
+            window.showActionToast = (message, kind = 'success') => {
+                const colors = {success: '#15803d', error: '#b91c1c', warning: '#b45309', info: '#1d4ed8'};
+                if (window.Swal) {
+                    return Swal.fire({
+                        toast: false, position: 'center', icon: kind, title: message,
+                        showConfirmButton: false, timer: 2800, timerProgressBar: true,
+                        background: colors[kind] || colors.info, color: '#fff',
+                        customClass: {popup: 'faceguard-action-toast'},
+                    });
+                }
+                const notice = document.createElement('div');
+                notice.setAttribute('role', 'status');
+                Object.assign(notice.style, {
+                    position: 'fixed', zIndex: '99999', left: '50%', top: '50%',
+                    transform: 'translate(-50%, -50%)', maxWidth: 'min(32rem, calc(100vw - 2rem))',
+                    padding: '1rem 1.5rem', borderRadius: '1rem', color: '#fff',
+                    background: colors[kind] || colors.info, boxShadow: '0 20px 50px #0004',
+                    textAlign: 'center', fontWeight: '700',
+                });
+                notice.textContent = message;
+                document.body.append(notice);
+                return new Promise(resolve => window.setTimeout(() => { notice.remove(); resolve(); }, 2800));
+            };
+
+            document.addEventListener('DOMContentLoaded', () => window.initFaceguardFormFeedback(document));
+            const observer = new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
+                if (node.nodeType === Node.ELEMENT_NODE) window.initFaceguardFormFeedback(node);
+            })));
+            observer.observe(document.body, {childList: true, subtree: true});
+        })();
+    </script>

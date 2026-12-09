@@ -47,38 +47,32 @@
         <p class="text-center text-gray-500 mb-6 text-sm">Acesso exclusivo para Pais e Responsáveis</p>
         
         <!-- pegando imagem com enctype -->
-        <form method="POST" enctype="multipart/form-data" class="space-y-4">
+        <form method="POST" enctype="multipart/form-data" data-custom-submit-validation="true" class="space-y-4">
             {% csrf_token %}
             
             <div class="grid grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Primeiro Nome <span class="text-red-600" aria-hidden="true">*</span></label>
-                    <input type="text" name="first_name" required minlength="2" maxlength="50" data-count data-filter="name" value="{{ request.POST.first_name|default:'' }}"
+                    <label for="first-name" class="block text-sm font-medium text-gray-700 mb-1">Primeiro Nome <span class="text-red-600" aria-hidden="true">*</span></label>
+                    <input id="first-name" type="text" name="first_name" required minlength="2" maxlength="50" data-count data-filter="name" value="{{ request.POST.first_name|default:'' }}"
                         class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                    <p class="text-right text-xs text-gray-500"><span data-counter>0</span>/50</p>
-                    <p id="first-name-error" class="hidden text-xs font-medium text-red-600" aria-live="polite"></p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Sobrenome <span class="text-red-600" aria-hidden="true">*</span></label>
-                    <input type="text" name="last_name" required minlength="2" maxlength="100" data-count data-filter="name" value="{{ request.POST.last_name|default:'' }}"
+                    <label for="last-name" class="block text-sm font-medium text-gray-700 mb-1">Sobrenome <span class="text-red-600" aria-hidden="true">*</span></label>
+                    <input id="last-name" type="text" name="last_name" required minlength="2" maxlength="100" data-count data-filter="name" value="{{ request.POST.last_name|default:'' }}"
                         class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                    <p class="text-right text-xs text-gray-500"><span data-counter>0</span>/100</p>
-                    <p id="last-name-error" class="hidden text-xs font-medium text-red-600" aria-live="polite"></p>
                 </div>
             </div>
 
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">CPF <span class="text-red-600" aria-hidden="true">*</span></label>
-                <input type="text" name="cpf" placeholder="000.000.000-00" required maxlength="14" data-count data-filter="cpf" inputmode="numeric" value="{{ request.POST.cpf|default:'' }}"
+                <label for="signup-cpf" class="block text-sm font-medium text-gray-700 mb-1">CPF <span class="text-red-600" aria-hidden="true">*</span></label>
+                <input id="signup-cpf" type="text" name="cpf" placeholder="000.000.000-00" required maxlength="14" data-count data-filter="cpf" inputmode="numeric" value="{{ request.POST.cpf|default:'' }}"
                     class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                <p class="text-right text-xs text-gray-500"><span data-counter>0</span>/14</p>
             </div>
 
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">E-mail <span class="text-red-600" aria-hidden="true">*</span></label>
-                <input type="email" name="email" required maxlength="254" data-count data-filter="email" value="{{ request.POST.email|default:'' }}"
+                <label for="signup-email" class="block text-sm font-medium text-gray-700 mb-1">E-mail <span class="text-red-600" aria-hidden="true">*</span></label>
+                <input id="signup-email" type="email" name="email" required maxlength="254" data-count data-filter="email" value="{{ request.POST.email|default:'' }}"
                     class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                <p class="text-right text-xs text-gray-500"><span data-counter>0</span>/254</p>
             </div>
             
             <div>
@@ -176,25 +170,7 @@
         </div>
         </div>
     </div>
-    {% if messages %}<div class="fixed bottom-5 left-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 flex-col items-center gap-2">{% for message in messages %}<div class="toast-message w-full rounded-lg px-5 py-3 text-center text-sm font-semibold text-white shadow-xl {% if message.tags == 'error' %}bg-red-600{% elif 'pending' in message.tags %}bg-green-600{% else %}bg-blue-600{% endif %}">{{ message }}</div>{% endfor %}</div>{% endif %}
-
     <script>
-        const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}]/gu;
-        document.querySelectorAll('[data-count]').forEach(input => {
-            const counter = input.parentElement.querySelector('[data-counter]');
-            const filterValue = value => {
-                value = value.replace(emojiPattern, '');
-                if (input.dataset.filter === 'name') return value.replace(/[^\p{L}\s'-]/gu, '');
-                if (input.dataset.filter === 'cpf') {
-                    const digits = value.replace(/\D/g, '').slice(0, 11);
-                    return digits.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3}\.\d{3})(\d)/, '$1.$2').replace(/\.(\d{3})(\d)/, '.$1-$2');
-                }
-                if (input.dataset.filter === 'email') return value.replace(/[^\p{L}\p{N}@._+%-]/gu, '');
-                return value;
-            };
-            const update = () => { input.value = filterValue(input.value); if (counter) counter.textContent = input.value.length; };
-            input.addEventListener('input', update); update();
-        });
         const photoInput = document.getElementById('photo-input');
         const photoPreview = document.getElementById('photo-preview');
         const photoName = document.getElementById('photo-name');
@@ -205,7 +181,8 @@
         document.getElementById('add-photo').addEventListener('click', () => photoInput.click());
         const updateAvatarPreview = () => {
             if (photoInput.files[0]) return;
-            const initials = `${document.querySelector('[name="first_name"]').value.trim().slice(0, 1)}${document.querySelector('[name="last_name"]').value.trim().slice(0, 1)}`.toLocaleUpperCase('pt-BR');
+            const safeName = value => value.replace(/[^\p{L}\p{M}\s'’-]/gu, '').trim();
+            const initials = `${safeName(document.querySelector('[name="first_name"]').value).slice(0, 1)}${safeName(document.querySelector('[name="last_name"]').value).slice(0, 1)}`.toLocaleUpperCase('pt-BR');
             if (initials.length === 2) {
                 photoPreview.innerHTML = `<span aria-label="Iniciais ${initials}" class="flex h-full w-full items-center justify-center rounded-full text-3xl font-bold text-white">${initials}</span>`;
                 photoPreview.style.backgroundColor = avatarColorInput.value;
@@ -261,8 +238,6 @@
         const registrationConfirm = document.getElementById('confirmar_senha');
         const firstName = registrationForm.querySelector('[name="first_name"]');
         const lastName = registrationForm.querySelector('[name="last_name"]');
-        const firstNameError = document.getElementById('first-name-error');
-        const lastNameError = document.getElementById('last-name-error');
         const passwordMatchError = document.getElementById('password-match-error');
         const passwordRulesBox = document.getElementById('password-rules');
         const passwordRules = [
@@ -296,14 +271,6 @@
         const updateRegistrationButton = () => {
             const passwordValid = updatePasswordRules() && registrationPassword.value.length <= 128;
             const passwordsMatch = registrationPassword.value === registrationConfirm.value;
-            const updateFieldError = (input, error, message) => {
-                const invalid = (input.dataset.touched === 'true' || input.value.length > 0) && input.value.trim().length < 2;
-                error.textContent = invalid ? message : '';
-                error.classList.toggle('hidden', !invalid);
-                input.classList.toggle('border-red-500', invalid);
-            };
-            updateFieldError(firstName, firstNameError, 'O nome deve ter pelo menos 2 caracteres.');
-            updateFieldError(lastName, lastNameError, 'O sobrenome deve ter pelo menos 2 caracteres.');
             const mismatch = registrationConfirm.value.length > 0 && !passwordsMatch;
             passwordMatchError.textContent = mismatch ? 'As senhas não coincidem.' : '';
             passwordMatchError.classList.toggle('hidden', !mismatch);
@@ -326,10 +293,6 @@
             registrationButton.disabled = true;
             registrationButton.querySelector('.button-label').innerHTML = '<span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>Cadastrando...</span>';
         });
-        document.querySelectorAll('.toast-message').forEach((toast, index) => {
-            setTimeout(() => toast.classList.add('transition-all', 'duration-500', 'opacity-0', 'translate-y-3'), 4000 + index * 100);
-            setTimeout(() => toast.remove(), 4500 + index * 100);
-        });
         function toggleSenha(inputId, eyeId, eyeSlashId) {
             const input = document.getElementById(inputId);
             const eyeIcon = document.getElementById(eyeId);
@@ -346,5 +309,7 @@
             }
         }
     </script>
+    {% include "_form_feedback_script.html" %}
+    {% include "_messages_toast.html" %}
 </body>
 </html>

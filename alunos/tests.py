@@ -61,3 +61,4 @@ class DataNascimentoTests(TestCase):
         ontem = timezone.localdate() - timedelta(days=1)
 
         self.assertEqual(parse_data_nascimento(ontem.isoformat()), ontem)
+        self.assertEqual(parse_data_nascimento(ontem.strftime('%d/%m/%Y')), ontem)

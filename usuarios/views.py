@@ -842,66 +842,6 @@ def api_auditoria(request):
     })
 
 @login_required(login_url='login')
-def cadastrar_motorista(request):
-    if not hasattr(request.user, 'instituicao'):
-        messages.error(request, 'Apenas a instituição pode cadastrar motoristas.')
-        return redirect('home')
-
-    if request.method == 'POST':
-        nome = request.POST.get('first_name', '').strip()
-        sobrenome = request.POST.get('last_name', '').strip()
-        email = request.POST.get('email', '').strip().lower()
-        cpf = re.sub(r'\D', '', request.POST.get('cpf', ''))
-        senha = request.POST.get('senha', '')
-        foto = request.FILES.get('foto_perfil')
-        cor_avatar = request.POST.get('cor_avatar', '#334155')
-
-        erros = []
-        if not nome or len(nome) > 150 or not sobrenome or len(sobrenome) > 150:
-            erros.append('Informe nome e sobrenome (até 150 caracteres cada).')
-        try:
-            validate_email(email)
-        except ValidationError:
-            erros.append('Informe um e-mail válido.')
-        if len(cpf) != 11:
-            erros.append('O CPF deve conter 11 números.')
-        if Usuario.objects.filter(email=email).exists():
-            erros.append('Este e-mail já está cadastrado.')
-        if Motorista.objects.filter(cpf=cpf).exists():
-            erros.append('Este CPF já está cadastrado.')
-        if not _senha_valida(senha) or len(senha) > 128:
-            erros.append('A senha deve ter de 8 a 128 caracteres, com letras maiúsculas e minúsculas, número e símbolo.')
-        if foto and not _imagem_valida(foto):
-            erros.append('Envie uma foto JPEG, PNG ou WebP válida com até 5 MB.')
-
-        if erros:
-            for erro in erros:
-                messages.error(request, erro)
-            return render(request, 'usuarios/cadastrar_motorista.html', {'avatar_colors': CORES_AVATAR})
-
-        try:
-            with transaction.atomic():
-                usuario = Usuario.objects.create_user(
-                    username=email,
-                    email=email,
-                    password=senha,
-                    first_name=nome,
-                    last_name=sobrenome,
-                    is_aprovado=True,
-                )
-                if cor_avatar not in {cor for cor, _ in CORES_AVATAR}:
-                    cor_avatar = '#334155'
-                Motorista.objects.create(usuario=usuario, cpf=cpf, foto_perfil=foto, cor_avatar=cor_avatar)
-        except Exception:
-            messages.error(request, 'Não foi possível cadastrar o motorista. Verifique os dados e tente novamente.')
-            return render(request, 'usuarios/cadastrar_motorista.html')
-
-        messages.success(request, 'Motorista cadastrado e aprovado. Agora você pode vinculá-lo a um ou mais veículos.')
-        return redirect('painel_usuarios')
-
-    return render(request, 'usuarios/cadastrar_motorista.html', {'avatar_colors': CORES_AVATAR})
-
-@login_required(login_url='login')
 def deletar_usuario(request, tipo, obj_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])

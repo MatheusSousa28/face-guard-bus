@@ -361,6 +361,14 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(payload['resumo']['embarques'], 1)
         self.assertEqual(payload['resumo']['desembarques'], 1)
 
+        dia = timezone.localdate().strftime('%d/%m/%Y')
+        resposta_formato_brasileiro = self.client.get(
+            reverse('api_mapa_unificado'),
+            {'contexto': 'historico', 'data_inicio': dia, 'data_fim': dia},
+        )
+        self.assertEqual(resposta_formato_brasileiro.status_code, 200)
+        self.assertEqual(resposta_formato_brasileiro.json()['total'], 1)
+
     def test_historico_carrega_cinco_rotas_por_pagina(self):
         for minutos in range(6):
             Rota.objects.create(
@@ -557,20 +565,19 @@ class TransporteFluxosTests(TestCase):
         self.assertTrue(rota.interrompida)
         self.assertFalse(Localizacao.objects.filter(rota=rota).exists())
 
-    def test_instituicao_pode_acessar_cadastro_de_motorista(self):
+    def test_cadastro_separado_de_motorista_foi_removido(self):
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('cadastrar_motorista'))
+        response = self.client.get('/usuarios/painel/motoristas/novo/')
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Cadastrar motorista')
+        self.assertEqual(response.status_code, 404)
 
-    def test_responsavel_nao_pode_acessar_cadastro_de_motorista(self):
+    def test_cadastro_separado_de_motorista_nao_existe_para_responsavel(self):
         self.client.force_login(self.responsavel_usuario)
 
-        response = self.client.get(reverse('cadastrar_motorista'))
+        response = self.client.get('/usuarios/painel/motoristas/novo/')
 
-        self.assertRedirects(response, reverse('home'))
+        self.assertEqual(response.status_code, 404)
 
     def test_instituicao_associa_alunos_em_lote_ao_veiculo(self):
         segundo_aluno = Aluno.objects.create(

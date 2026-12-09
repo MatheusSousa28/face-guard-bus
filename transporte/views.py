@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from django.conf import settings
 from django.shortcuts import redirect, render, get_object_or_404
 from django.http import HttpResponseNotAllowed, JsonResponse
@@ -398,8 +398,23 @@ def api_frota_mapa_unificada(request):
         rotas = rotas.filter(motorista_id=motorista_id)
     if veiculo_id.isdigit() and (is_admin or not is_responsavel):
         rotas = rotas.filter(veiculo_id=veiculo_id)
-    data_inicio = request.GET.get('data_inicio', '').strip()[:10]
-    data_fim = request.GET.get('data_fim', '').strip()[:10]
+    def ler_data_filtro(valor):
+        valor = (valor or '').strip()[:10]
+        if not valor:
+            return None
+        for formato in ('%Y-%m-%d', '%d/%m/%Y'):
+            try:
+                return datetime.strptime(valor, formato).date()
+            except ValueError:
+                continue
+        return False
+
+    data_inicio = ler_data_filtro(request.GET.get('data_inicio'))
+    data_fim = ler_data_filtro(request.GET.get('data_fim'))
+    if data_inicio is False or data_fim is False:
+        return JsonResponse({'erro': 'Informe datas válidas no formato dia/mês/ano.'}, status=400)
+    if data_inicio and data_fim and data_inicio > data_fim:
+        return JsonResponse({'erro': 'A data inicial deve ser anterior à data final.'}, status=400)
 
     agora = timezone.now()
     resumo = {}
@@ -1071,5 +1086,5 @@ def deletar_veiculo(request, id):
         messages.error(request, 'Não é possível excluir um veículo associado ao histórico de rotas.')
         return redirect('painel_veiculos')
     veiculo.delete()
-    messages.error(request, 'Veículo removido do sistema.')
+    messages.success(request, 'Veículo removido do sistema.')
     return redirect('painel_veiculos')

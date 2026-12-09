@@ -159,8 +159,10 @@
         yesterday.setDate(yesterday.getDate() - 1);
         birth.max = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
         const updateSubmit = () => {
-            const changed = `${name.value}\u0000${birth.value}` !== original;
-            submit.disabled = !changed || !name.value.trim() || !name.validity.valid || !birth.value || !birth.validity.valid;
+            const birthIso = window.faceguardDateToIso?.(birth.value);
+            const changed = `${name.value}\u0000${birthIso || birth.value}` !== original;
+            const validBirthDate = Boolean(birthIso && birthIso < window.faceguardTodayIso?.());
+            submit.disabled = !changed || !name.value.trim() || !name.validity.valid || !validBirthDate;
         };
         form.addEventListener('input', updateSubmit);
         form.addEventListener('change', updateSubmit);

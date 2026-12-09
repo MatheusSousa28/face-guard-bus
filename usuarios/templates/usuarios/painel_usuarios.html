@@ -362,11 +362,12 @@
         updateStudentFormSubmit();
     }
     function initialsFor(user) {
-        const first = (user.first_name || '').trim();
-        const last = (user.last_name || '').trim();
+        const safeName = value => String(value || '').replace(/[^\p{L}\p{M}\s'’-]/gu, '').trim();
+        const first = safeName(user.first_name);
+        const last = safeName(user.last_name);
         if (last) return `${first.slice(0, 1)}${last.slice(0, 1)}`.toLocaleUpperCase('pt-BR');
         if (first && first.split(/\s+/).length === 1) return first.slice(0, 1).toLocaleUpperCase('pt-BR');
-        const words = (user.nome || '').trim().split(/\s+/).filter(Boolean);
+        const words = safeName(user.nome).split(/\s+/).filter(Boolean);
         return words.length > 1 ? `${words[0].slice(0, 1)}${words[words.length - 1].slice(0, 1)}`.toLocaleUpperCase('pt-BR')
             : (words[0] || '').slice(0, 1).toLocaleUpperCase('pt-BR');
     }
@@ -580,12 +581,13 @@
             ? true
             : [...selectedVehicleIds].sort().join(',') !== (currentUser.veiculos || []).map(vehicle => String(vehicle.id)).sort().join(',');
         const changed = creating || form.elements.nome.value !== currentUser.nome
-            || form.elements.data_nascimento.value !== currentUser.data_nascimento
+            || window.faceguardDateToIso?.(form.elements.data_nascimento.value) !== currentUser.data_nascimento
             || photo.files.length > 0 || vehiclesChanged;
+        const birthIso = window.faceguardDateToIso?.(form.elements.data_nascimento.value);
+        const validBirthDate = Boolean(birthIso && birthIso < window.faceguardTodayIso?.());
         const valid = form.checkValidity()
             && form.elements.nome.value.trim()
-            && form.elements.data_nascimento.value
-            && form.elements.data_nascimento.validity.valid
+            && validBirthDate
             && (!creating || photo.files.length > 0)
             && (!creating || form.elements.foto_base64.value)
             && (!creating || guardianId?.value)
@@ -770,7 +772,7 @@
             try {
                 const result = await request(`${api(category, id)}restaurar/`, {method: 'POST'});
                 listCache.clear(); pendingLists.clear(); await loadList();
-                if (window.Swal) Swal.fire({toast:true,position:'bottom-end',icon:'success',title:result.mensagem,showConfirmButton:false,timer:2500});
+                window.showActionToast?.(result.mensagem, 'success');
             } catch (error) {
                 status.classList.remove('hidden'); setStatus(error.message, true); button.disabled = false;
             }
@@ -925,7 +927,7 @@
             closeModal(); creating = false; editing = false;
             if (wasCreating) pages[category] = 1;
             listCache.clear(); pendingLists.clear(); await loadList();
-            if (window.Swal) Swal.fire({toast:true,position:'bottom-end',icon:'success',title:result.mensagem,showConfirmButton:false,timer:2500});
+            window.showActionToast?.(result.mensagem, 'success');
         } catch (error) { errorBox.textContent = error.message; errorBox.classList.remove('hidden'); submit.disabled = false; submit.textContent = originalSubmitLabel; }
     });
     document.getElementById('close-photo-viewer').addEventListener('click', closePhotoViewer);
@@ -977,7 +979,7 @@
         try {
             const data = await request(passwordApi(passwordTarget.type, passwordTarget.id), {method:'POST', body:new FormData(form)});
             closePasswordModal();
-            if (window.Swal) Swal.fire({toast:true,position:'bottom-end',icon:'success',title:data.mensagem,showConfirmButton:false,timer:2500});
+            window.showActionToast?.(data.mensagem, 'success');
         } catch (err) { error.textContent = err.message; error.classList.remove('hidden'); }
         finally { submit.textContent = 'Redefinir senha'; updateResetPasswordSubmit(); }
     });
@@ -1004,7 +1006,7 @@
     document.getElementById('confirm-delete').addEventListener('click', async event => {
         event.currentTarget.disabled = true;
         event.currentTarget.textContent = 'Excluindo…';
-        try { const result = await request(api(category, deleteTarget), {method:'DELETE'}); document.getElementById('delete-modal').classList.add('hidden'); listCache.clear(); pendingLists.clear(); await loadList(); if (window.Swal) Swal.fire({toast:true,position:'bottom-end',icon:'success',title:result.mensagem,showConfirmButton:false,timer:2500}); }
+        try { const result = await request(api(category, deleteTarget), {method:'DELETE'}); document.getElementById('delete-modal').classList.add('hidden'); listCache.clear(); pendingLists.clear(); await loadList(); window.showActionToast?.(result.mensagem, 'warning'); }
         catch (error) { const box = document.getElementById('delete-error'); box.textContent = error.message; box.classList.remove('hidden'); event.currentTarget.disabled = document.getElementById('delete-input').value !== deleteCode; event.currentTarget.textContent = 'Excluir usuário'; }
     });
     loadList();
