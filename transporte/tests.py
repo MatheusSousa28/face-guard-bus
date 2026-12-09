@@ -59,7 +59,7 @@ class TransporteFluxosTests(TestCase):
         )
         cls.aluno = Aluno.objects.create(
             nome='Aluno Teste',
-            idade=10,
+            data_nascimento='2016-01-01',
             responsavel=cls.responsavel,
             dados_faciais='[]',
             foto_perfil='perfil_alunos/teste.jpg',
@@ -574,7 +574,7 @@ class TransporteFluxosTests(TestCase):
 
     def test_instituicao_associa_alunos_em_lote_ao_veiculo(self):
         segundo_aluno = Aluno.objects.create(
-            nome='Segundo Aluno', idade=8, responsavel=self.responsavel,
+            nome='Segundo Aluno', data_nascimento='2018-01-01', responsavel=self.responsavel,
             dados_faciais='[]', foto_perfil='perfil_alunos/segundo.jpg', is_aprovado=True,
         )
         self.client.force_login(self.instituicao_usuario)
@@ -594,7 +594,7 @@ class TransporteFluxosTests(TestCase):
 
     def test_capacidade_do_veiculo_e_informativa_para_vinculos_de_alunos(self):
         segundo_aluno = Aluno.objects.create(
-            nome='Segundo Aluno', idade=8, responsavel=self.responsavel,
+            nome='Segundo Aluno', data_nascimento='2018-01-01', responsavel=self.responsavel,
             dados_faciais='[]', foto_perfil='perfil_alunos/segundo.jpg', is_aprovado=True,
         )
         self.client.force_login(self.instituicao_usuario)
@@ -621,7 +621,7 @@ class TransporteFluxosTests(TestCase):
             usuario=motorista_pendente_usuario, cpf='12345678902',
         )
         aluno_pendente = Aluno.objects.create(
-            nome='Aluno Pendente', idade=9, responsavel=self.responsavel,
+            nome='Aluno Pendente', data_nascimento='2017-01-01', responsavel=self.responsavel,
             dados_faciais='[]', foto_perfil='perfil_alunos/pendente.jpg', is_aprovado=False,
         )
         self.client.force_login(self.instituicao_usuario)
@@ -791,7 +791,7 @@ class TransporteFluxosTests(TestCase):
             usuario=outro_usuario, cpf='11223344556', foto_perfil='perfil_responsaveis/outro.jpg'
         )
         outro_aluno = Aluno.objects.create(
-            nome='Aluno de outra família', idade=9, responsavel=outro_responsavel,
+            nome='Aluno de outra família', data_nascimento='2017-01-01', responsavel=outro_responsavel,
             dados_faciais='[]', foto_perfil='perfil_alunos/outro.jpg', is_aprovado=True,
         )
         Evento.objects.create(rota=rota, aluno=outro_aluno, tipo='embarque', autorizado=True)

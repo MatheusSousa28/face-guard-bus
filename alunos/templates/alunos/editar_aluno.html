@@ -1,24 +1,113 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block content %}
-<div class="mx-auto max-w-2xl px-4 py-8">
+<div class="mx-auto max-w-3xl px-4 py-8">
     <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='home' %}</div>
-    <form method="post" enctype="multipart/form-data" class="space-y-5 rounded-2xl bg-white p-6 shadow">
+    <form id="edit-student-form" method="post" enctype="multipart/form-data" data-require-change data-has-photo="{% if aluno.foto_perfil %}true{% else %}false{% endif %}" class="space-y-6 rounded-2xl border border-gray-200 bg-white p-6 shadow sm:p-8">
         {% csrf_token %}
-        <h1 class="text-2xl font-bold text-gray-900">Editar aluno</h1>
-        <p class="text-sm text-gray-600">A foto é obrigatória para identificação. Se já existe uma foto, ela será mantida caso não envie outra.</p>
-        <div class="flex flex-col items-center gap-3">
-            <img id="student-photo-preview" src="{% if aluno.foto_perfil %}{{ aluno.foto_perfil.url }}{% endif %}" alt="Foto de {{ aluno.nome }}" class="{% if not aluno.foto_perfil %}hidden {% endif %}h-28 w-28 rounded-full object-cover">
-            <label class="w-full text-sm font-semibold text-gray-700">{% if aluno.foto_perfil %}Alterar foto{% else %}Adicionar foto obrigatória{% endif %}
-                <input id="student-photo-input" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp" {% if not aluno.foto_perfil %}required{% endif %} class="mt-1 w-full rounded-lg border p-2">
+        <header class="border-b border-gray-200 pb-5">
+            <h1 class="font-display text-2xl font-bold text-gray-900">Editar aluno</h1>
+            <p class="mt-1 text-sm text-gray-600">Atualize os dados do aluno. A foto é obrigatória para identificação.</p>
+        </header>
+        <section class="flex flex-col items-center gap-3 text-center">
+            <p class="text-sm font-semibold text-gray-700">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></p>
+            <div class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 bg-gray-100">
+                {% if aluno.foto_perfil %}<img id="student-photo-preview" src="{{ aluno.foto_perfil.url }}" alt="Foto de {{ aluno.nome }}" class="h-full w-full object-cover">{% else %}<img id="student-photo-preview" src="{% static 'img/icone_pessoa.png' %}" alt="Pré-visualização da foto de {{ aluno.nome }}" class="h-12 w-12 object-contain">{% endif %}
+            </div>
+            <div class="flex flex-wrap justify-center gap-2">
+                <button id="change-student-photo" type="button" class="rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">{% if aluno.foto_perfil %}Alterar foto{% else %}Adicionar foto{% endif %}</button>
+                <button id="view-student-photo" type="button" {% if not aluno.foto_perfil %}disabled{% endif %} class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Visualizar</button>
+            </div>
+            <input id="student-photo-input" type="file" name="foto_perfil" accept="image/jpeg,image/png" class="sr-only">
+            <input type="hidden" name="remover_foto" value="0">
+            <p id="student-photo-name" class="text-xs text-gray-500">PNG ou JPEG · Até 2 MB{% if aluno.foto_perfil %} · A foto atual será mantida se nenhuma nova for escolhida{% endif %}</p>
+            <p id="student-photo-error" class="hidden text-sm text-red-700" role="alert"></p>
+        </section>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm font-semibold text-gray-700">Nome do aluno <span class="text-red-600" aria-hidden="true">*</span>
+                <input name="nome" value="{{ request.POST.nome|default:aluno.nome }}" maxlength="100" minlength="2" required data-filter="name" class="mt-1 w-full rounded-lg border border-gray-300 p-2">
+                <small class="font-normal text-gray-500">Até 100 caracteres · <span data-name-count>{{ request.POST.nome|default:aluno.nome|length }}</span>/100</small>
+            </label>
+            <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span>
+                <input name="data_nascimento" type="date" value="{{ request.POST.data_nascimento|default:aluno.data_nascimento|date:'Y-m-d' }}" required class="mt-1 w-full rounded-lg border border-gray-300 p-2">
             </label>
         </div>
-        <label class="block text-sm font-semibold text-gray-700">Nome<input name="nome" value="{{ request.POST.nome|default:aluno.nome }}" maxlength="100" minlength="2" required class="mt-1 w-full rounded-lg border p-2"><small class="text-gray-500">Até 100 caracteres · <span data-count>0</span>/100</small></label>
-        <label class="block text-sm font-semibold text-gray-700">Idade<input name="idade" type="number" min="2" max="30" value="{{ request.POST.idade|default:aluno.idade }}" required class="mt-1 w-full rounded-lg border p-2"></label>
-        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2 font-semibold">Cancelar</a><button type="submit" class="rounded-lg bg-blue-600 px-5 py-2 font-bold text-white">Salvar alterações</button></div>
+        <p id="edit-student-error" class="hidden text-sm text-red-700" role="alert"></p>
+        <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
+            <a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+            <button type="submit" disabled class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Salvar alterações</button>
+        </div>
     </form>
 </div>
+<div id="student-photo-viewer" class="fixed inset-0 z-[70] hidden items-center justify-center bg-gray-950/90 p-4" role="dialog" aria-modal="true" aria-label="Foto do aluno ampliada">
+    <button id="close-student-photo-viewer" type="button" aria-label="Fechar imagem" class="absolute right-5 top-4 text-4xl leading-none text-white hover:text-gray-300">&times;</button>
+    <img id="student-photo-viewer-image" src="" alt="Foto ampliada do aluno" class="max-h-[90vh] max-w-[95vw] rounded-lg object-contain shadow-2xl">
+</div>
 <script>
-const nameInput=document.querySelector('[name="nome"]'),counter=document.querySelector('[data-count]');const updateCount=()=>counter.textContent=nameInput.value.length;nameInput.addEventListener('input',updateCount);updateCount();
-document.getElementById('student-photo-input').addEventListener('change',event=>{const file=event.target.files[0];if(!file)return;const preview=document.getElementById('student-photo-preview');preview.src=URL.createObjectURL(file);preview.classList.remove('hidden')});
+(() => {
+    const form = document.getElementById('edit-student-form');
+    const photoInput = document.getElementById('student-photo-input');
+    const preview = document.getElementById('student-photo-preview');
+    const photoName = document.getElementById('student-photo-name');
+    const photoError = document.getElementById('student-photo-error');
+    const formError = document.getElementById('edit-student-error');
+    const submit = form.querySelector('[type="submit"]');
+    const nameInput = form.elements.nome;
+    const dateInput = form.elements.data_nascimento;
+    const original = {name: nameInput.value, date: dateInput.value, photo: preview.src};
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    dateInput.max = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    const updateSubmit = () => {
+        const changed = nameInput.value !== original.name || dateInput.value !== original.date || photoInput.files.length > 0;
+        const missingRequiredPhoto = form.dataset.hasPhoto !== 'true' && !photoInput.files.length;
+        submit.disabled = !changed || missingRequiredPhoto || !nameInput.value.trim() || !nameInput.validity.valid || !dateInput.value || !dateInput.validity.valid;
+    };
+    nameInput.addEventListener('input', () => {
+        document.querySelector('[data-name-count]').textContent = nameInput.value.length;
+        updateSubmit();
+    });
+    dateInput.addEventListener('input', updateSubmit);
+    dateInput.addEventListener('change', updateSubmit);
+    document.getElementById('change-student-photo').addEventListener('click', () => photoInput.click());
+    photoInput.addEventListener('change', () => {
+        const file = photoInput.files[0];
+        if (!file) return;
+        if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+            photoError.textContent = 'Envie uma imagem PNG ou JPEG com no máximo 2 MB.';
+            photoError.classList.remove('hidden');
+            photoInput.value = '';
+            updateSubmit();
+            return;
+        }
+        photoError.classList.add('hidden');
+        photoName.textContent = file.name;
+        const reader = new FileReader();
+        reader.onload = event => { preview.src = event.target.result; preview.classList.add('h-full', 'w-full', 'object-cover'); updateSubmit(); };
+        reader.readAsDataURL(file);
+    });
+    const viewer = document.getElementById('student-photo-viewer');
+    const viewerImage = document.getElementById('student-photo-viewer-image');
+    document.getElementById('view-student-photo').addEventListener('click', () => {
+        if (!preview.src) return;
+        viewerImage.src = preview.src;
+        viewer.classList.remove('hidden');
+        viewer.classList.add('flex');
+    });
+    const closeViewer = () => { viewer.classList.add('hidden'); viewer.classList.remove('flex'); viewerImage.src = ''; };
+    document.getElementById('close-student-photo-viewer').addEventListener('click', closeViewer);
+    viewer.addEventListener('click', event => { if (event.target === viewer) closeViewer(); });
+    form.addEventListener('submit', event => {
+        if (!form.checkValidity() || submit.disabled) {
+            event.preventDefault();
+            formError.textContent = 'Preencha os campos obrigatórios com dados válidos antes de salvar.';
+            formError.classList.remove('hidden');
+        } else {
+            submit.disabled = true;
+            submit.textContent = 'Salvando…';
+        }
+    });
+    updateSubmit();
+})();
 </script>
 {% endblock %}

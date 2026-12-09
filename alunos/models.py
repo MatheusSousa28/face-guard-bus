@@ -4,7 +4,7 @@ from usuarios.models import Responsavel
 
 class Aluno(models.Model):
     nome = models.CharField(max_length=100)
-    idade = models.IntegerField()
+    data_nascimento = models.DateField()
     #fk para o responsavel pelo aluno
     responsavel = models.ForeignKey(Responsavel, on_delete=models.CASCADE, related_name='alunos')
     #campo para armazenar dados faciais dos alunos

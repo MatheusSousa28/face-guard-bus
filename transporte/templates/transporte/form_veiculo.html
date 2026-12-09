@@ -4,7 +4,7 @@
 <div class="max-w-4xl mx-auto px-4 py-8">
     <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='painel_veiculos' %}</div>
     <h2 class="mb-6 text-2xl font-bold text-gray-900">{% if veiculo %}Editar Veículo{% else %}Cadastrar Novo Veículo{% endif %}</h2>
-    <form method="POST" enctype="multipart/form-data" class="bg-white p-6 rounded-xl shadow-md space-y-6">
+    <form method="POST" enctype="multipart/form-data" {% if veiculo %}data-require-change{% endif %} class="bg-white p-6 rounded-xl shadow-md space-y-6">
         {% csrf_token %}
         <section class="flex flex-col items-center gap-3">
             <div class="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100" id="vehicle-avatar" data-has-photo="{% if veiculo.foto %}true{% else %}false{% endif %}" style="background-color:{{ veiculo.cor_avatar|default:'#1d4ed8' }}">

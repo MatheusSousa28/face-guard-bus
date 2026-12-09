@@ -11,6 +11,7 @@
         </header>
 
         <section class="mb-6 flex flex-col items-center gap-3 text-center">
+            <p class="text-sm font-semibold text-gray-700">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></p>
             <div id="profile-photo-preview" class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 bg-gray-100 text-2xl font-bold text-gray-500">
                 <img id="profile-photo-image" src="" alt="Pré-visualização da foto do aluno" class="hidden h-full w-full object-cover">
                 <svg id="profile-photo-placeholder" class="h-12 w-12 text-gray-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -27,17 +28,17 @@
         </section>
 
         <div class="grid gap-4 sm:grid-cols-2">
-            <label class="block text-sm font-semibold text-gray-700">Nome do aluno
+            <label class="block text-sm font-semibold text-gray-700">Nome do aluno <span class="text-red-600" aria-hidden="true">*</span>
                 <input type="text" name="nome" required minlength="2" maxlength="100" autocomplete="off" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <small class="font-normal text-gray-500">Até 100 caracteres · <span data-count>0</span>/100</small>
             </label>
-            <label class="block text-sm font-semibold text-gray-700">Idade
-                <input type="number" name="idade" required min="2" max="30" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span>
+                <input type="date" name="data_nascimento" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500">
             </label>
         </div>
 
         <section class="rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 p-4 text-center">
-            <h2 class="font-semibold text-gray-800">Captura dos dados faciais</h2>
+            <h2 class="font-semibold text-gray-800">Captura dos dados faciais <span class="text-red-600" aria-hidden="true">*</span></h2>
             <p class="mb-3 mt-1 text-sm text-gray-500">Posicione o rosto do aluno no centro da câmera, em um local bem iluminado. Esta captura é separada da foto de perfil.</p>
             <button id="activate-face-camera" type="button" class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">Ativar câmera</button>
             <div class="relative mx-auto mt-4 aspect-square w-full max-w-xs overflow-hidden rounded-lg bg-black">
@@ -55,12 +56,12 @@
 
         <label class="flex items-start gap-3 rounded-xl border border-gray-200 p-4 text-sm text-gray-700">
             <input type="checkbox" name="termo" required class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500">
-            <span>Autorizo a coleta e o armazenamento dos dados faciais do aluno para fins exclusivos de segurança e monitoramento de embarque e desembarque escolar, conforme a LGPD.</span>
+            <span>Autorizo a coleta e o armazenamento dos dados faciais do aluno para fins exclusivos de segurança e monitoramento de embarque e desembarque escolar, conforme a LGPD. <span class="text-red-600" aria-hidden="true">*</span></span>
         </label>
 
         <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
             <a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
-            <button type="submit" id="btn-salvar" class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">Cadastrar aluno</button>
+            <button type="submit" id="btn-salvar" disabled class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Cadastrar aluno</button>
         </div>
     </form>
 </div>
@@ -90,7 +91,27 @@
     const captureButton = document.getElementById('capture-face');
     const retakeButton = document.getElementById('retake-face');
     const faceError = document.getElementById('face-capture-error');
+    const submitButton = document.getElementById('btn-salvar');
+    const birthDateInput = form.elements.data_nascimento;
     let faceStream = null;
+
+    const today = new Date();
+    today.setDate(today.getDate() - 1);
+    birthDateInput.max = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const updateSubmitButton = () => {
+        submitButton.disabled = !form.elements.nome.value.trim()
+            || !birthDateInput.value
+            || !birthDateInput.validity.valid
+            || !photoInput.files.length
+            || !faceData.value
+            || !form.elements.termo.checked;
+    };
+    form.querySelectorAll('input[required]').forEach(input => {
+        input.addEventListener('input', updateSubmitButton);
+        input.addEventListener('change', updateSubmitButton);
+    });
+    birthDateInput.addEventListener('input', updateSubmitButton);
+    birthDateInput.addEventListener('change', updateSubmitButton);
 
     document.getElementById('change-profile-photo').addEventListener('click', () => photoInput.click());
     photoInput.addEventListener('change', () => {
@@ -100,6 +121,7 @@
             photoError.textContent = 'Envie uma imagem JPEG, PNG ou WebP válida, com até 5 MB.';
             photoError.classList.remove('hidden');
             photoInput.value = '';
+            updateSubmitButton();
             return;
         }
         photoError.classList.add('hidden');
@@ -110,6 +132,7 @@
             photoPreview.classList.remove('hidden');
             photoPlaceholder.classList.add('hidden');
             viewPhotoButton.disabled = false;
+            updateSubmitButton();
         };
         reader.readAsDataURL(file);
     });
@@ -164,6 +187,7 @@
         retakeButton.classList.remove('hidden');
         faceError.classList.add('hidden');
         stopFaceCamera();
+        updateSubmitButton();
     });
     retakeButton.addEventListener('click', () => {
         faceData.value = '';
@@ -172,6 +196,7 @@
         retakeButton.classList.add('hidden');
         captureButton.classList.remove('hidden');
         captureButton.disabled = true;
+        updateSubmitButton();
         document.getElementById('activate-face-camera').click();
     });
     window.addEventListener('pagehide', stopFaceCamera);
@@ -179,6 +204,7 @@
     const updateNameCounter = () => { counter.textContent = nameInput.value.length; };
     nameInput.addEventListener('input', updateNameCounter);
     updateNameCounter();
+    updateSubmitButton();
     form.addEventListener('submit', event => {
         if (!photoInput.files.length || !faceData.value) {
             event.preventDefault();

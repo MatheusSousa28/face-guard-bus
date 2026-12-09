@@ -248,25 +248,25 @@ class FluxosCadastroTests(TestCase):
 
     def test_instituicao_edita_aluno_pendente_antes_de_aprovar(self):
         aluno = Aluno.objects.create(
-            nome='Nome Antigo', idade=7, responsavel=self.responsavel,
+            nome='Nome Antigo', data_nascimento='2019-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-pendente.png',
         )
         self.client.force_login(self.instituicao_usuario)
 
         url = reverse('editar_aluno_pendente_instituicao', args=(aluno.pk,))
         response = self.client.post(url, {
-            'nome': 'Nome Corrigido', 'idade': '9',
+            'nome': 'Nome Corrigido', 'data_nascimento': '2017-01-01',
         })
 
         self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
         aluno.refresh_from_db()
         self.assertFalse(aluno.is_aprovado)
         self.assertEqual(aluno.nome, 'Nome Corrigido')
-        self.assertEqual(aluno.idade, 9)
+        self.assertEqual(aluno.data_nascimento.isoformat(), '2017-01-01')
 
     def test_aprovacao_de_aluno_exige_vinculo_a_veiculo(self):
         aluno = Aluno.objects.create(
-            nome='Aluno sem vínculo', idade=8, responsavel=self.responsavel,
+            nome='Aluno sem vínculo', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-sem-vinculo.png',
         )
         self.client.force_login(self.instituicao_usuario)
@@ -283,12 +283,12 @@ class FluxosCadastroTests(TestCase):
             placa='INF1234', cor='Branca',
         )
         outro_aluno = Aluno.objects.create(
-            nome='Outro aluno aprovado', idade=8, responsavel=self.responsavel,
+            nome='Outro aluno aprovado', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/outro-aluno.png', is_aprovado=True,
         )
         veiculo.alunos_autorizados.add(outro_aluno)
         aluno = Aluno.objects.create(
-            nome='Aluno excedente', idade=9, responsavel=self.responsavel,
+            nome='Aluno excedente', data_nascimento='2017-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-excedente.png',
         )
         self.client.force_login(self.instituicao_usuario)
@@ -306,24 +306,24 @@ class FluxosCadastroTests(TestCase):
 
     def test_edicao_invalida_nao_aprova_cadastro_pendente(self):
         aluno = Aluno.objects.create(
-            nome='Aluno Pendente', idade=7, responsavel=self.responsavel,
+            nome='Aluno Pendente', data_nascimento='2019-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-pendente.png',
         )
         self.client.force_login(self.instituicao_usuario)
 
         url = reverse('editar_aluno_pendente_instituicao', args=(aluno.pk,))
         response = self.client.post(url, {
-            'nome': '', 'idade': '99',
+            'nome': '', 'data_nascimento': 'not-a-date',
         }, follow=True)
 
         aluno.refresh_from_db()
         self.assertFalse(aluno.is_aprovado)
         self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
-        self.assertContains(response, 'Informe um nome válido e idade entre 2 e 30 anos.')
+        self.assertContains(response, 'Informe um nome válido e uma data de nascimento anterior a hoje.')
 
     def test_reprovacao_retorna_para_mesma_categoria_do_painel(self):
         aluno = Aluno.objects.create(
-            nome='Aluno para reprovar', idade=7, responsavel=self.responsavel,
+            nome='Aluno para reprovar', data_nascimento='2019-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-reprovacao.png',
         )
         responsavel_usuario = Usuario.objects.create_user(
@@ -342,7 +342,7 @@ class FluxosCadastroTests(TestCase):
     def test_painel_aprovacoes_usa_abas_pesquisa_e_lista_padronizada(self):
         self.client.force_login(self.instituicao_usuario)
         Aluno.objects.create(
-            nome='Cadastro para revisar', idade=8, responsavel=self.responsavel,
+            nome='Cadastro para revisar', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-revisao.png',
         )
 
@@ -364,11 +364,11 @@ class FluxosCadastroTests(TestCase):
 
     def test_instituicao_recebe_notificacoes_de_alunos_e_rotas_no_sino(self):
         Aluno.objects.create(
-            nome='Aluno Um', idade=8, responsavel=self.responsavel,
+            nome='Aluno Um', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-um.png',
         )
         Aluno.objects.create(
-            nome='Aluno Dois', idade=9, responsavel=self.responsavel,
+            nome='Aluno Dois', data_nascimento='2017-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-dois.png',
         )
         motorista_usuario = Usuario.objects.create_user(
@@ -405,7 +405,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_notificacao_de_aluno_so_e_marcada_vista_apos_clique_autorizado(self):
         aluno = Aluno.objects.create(
-            nome='Aluno Aviso', idade=8, responsavel=self.responsavel,
+            nome='Aluno Aviso', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-aviso.png',
         )
         self.client.force_login(self.instituicao_usuario)
@@ -418,7 +418,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_historico_institucional_mantem_notificacao_vista_em_cinza_sem_contagem(self):
         aluno = Aluno.objects.create(
-            nome='Aluno Histórico', idade=8, responsavel=self.responsavel,
+            nome='Aluno Histórico', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-historico.png',
         )
         self.client.force_login(self.instituicao_usuario)
@@ -437,7 +437,7 @@ class FluxosCadastroTests(TestCase):
     def test_historico_de_notificacoes_mostra_no_maximo_dez_itens(self):
         for indice in range(12):
             Aluno.objects.create(
-                nome=f'Aluno Histórico {indice}', idade=8, responsavel=self.responsavel,
+                nome=f'Aluno Histórico {indice}', data_nascimento='2018-01-01', responsavel=self.responsavel,
                 foto_perfil=f'fotos/aluno-historico-{indice}.png',
             )
         self.client.force_login(self.instituicao_usuario)
@@ -448,11 +448,11 @@ class FluxosCadastroTests(TestCase):
 
     def test_notificacao_abre_o_cadastro_selecionado_no_topo_da_lista(self):
         Aluno.objects.create(
-            nome='Primeiro cadastro', idade=8, responsavel=self.responsavel,
+            nome='Primeiro cadastro', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/primeiro-cadastro.png',
         )
         aluno_destino = Aluno.objects.create(
-            nome='Cadastro escolhido', idade=9, responsavel=self.responsavel,
+            nome='Cadastro escolhido', data_nascimento='2017-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/cadastro-escolhido.png',
         )
         self.client.force_login(self.instituicao_usuario)
@@ -467,7 +467,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_responsavel_recebe_aviso_calmo_apos_aprovacao_do_aluno(self):
         aluno = Aluno.objects.create(
-            nome='Aluno Aprovado', idade=8, responsavel=self.responsavel,
+            nome='Aluno Aprovado', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-aprovado.png',
             is_aprovado=True, responsavel_aprovacao_notificada=False,
         )
@@ -486,7 +486,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_responsavel_acknowledge_aprovacao_remove_contagem_mas_preserva_historico(self):
         aluno = Aluno.objects.create(
-            nome='Aluno Histórico Pai', idade=8, responsavel=self.responsavel,
+            nome='Aluno Histórico Pai', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-historico-pai.png',
             is_aprovado=True, responsavel_aprovacao_notificada=False,
         )
@@ -512,7 +512,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_responsavel_recebe_aviso_tranquilizador_de_rota_pendente(self):
         aluno = Aluno.objects.create(
-            nome='Aluno a Bordo', idade=8, responsavel=self.responsavel,
+            nome='Aluno a Bordo', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-rota-pendente.png', is_aprovado=True,
         )
         motorista_usuario = Usuario.objects.create_user(
@@ -545,7 +545,7 @@ class FluxosCadastroTests(TestCase):
         self.client.force_login(self.responsavel_usuario)
 
         response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'idade': '8', 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
+            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01', 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
         })
 
         self.assertRedirects(response, reverse('cadastro_aluno'))
@@ -568,18 +568,18 @@ class FluxosCadastroTests(TestCase):
         self.client.force_login(self.responsavel_usuario)
 
         response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'idade': '8',
+            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01',
             'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'termo': 'on',
         })
 
         self.assertRedirects(response, reverse('cadastro_aluno'))
         self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
 
-    def test_cadastro_de_aluno_rejeita_idade_invalida_sem_tentar_processar_face(self):
+    def test_cadastro_de_aluno_rejeita_data_invalida_sem_tentar_processar_face(self):
         self.client.force_login(self.responsavel_usuario)
 
         response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'idade': 'idade-inválida',
+            'nome': 'Criança Teste', 'data_nascimento': 'data-inválida',
             'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'termo': 'on',
         })
 
@@ -615,7 +615,7 @@ class FluxosCadastroTests(TestCase):
         captura = 'data:image/jpeg;base64,' + base64.b64encode(imagem.getvalue()).decode('ascii')
 
         response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'idade': '8', 'foto_base64': captura,
+            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01', 'foto_base64': captura,
             'foto_perfil': self.imagem_png('perfil-crianca.png'), 'termo': 'on',
         })
 
@@ -696,11 +696,11 @@ class GerenciamentoUsuariosTests(TestCase):
         )
         outro_responsavel = Responsavel.objects.create(usuario=outro_usuario, cpf='12345678912')
         meu_aluno = Aluno.objects.create(
-            nome='Aluno da Família', idade=8, responsavel=self.responsavel,
+            nome='Aluno da Família', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='alunos/meu.png', dados_faciais='[]', is_aprovado=True,
         )
         Aluno.objects.create(
-            nome='Aluno de Outra Família', idade=9, responsavel=outro_responsavel,
+            nome='Aluno de Outra Família', data_nascimento='2017-01-01', responsavel=outro_responsavel,
             foto_perfil='alunos/outro.png', dados_faciais='[]', is_aprovado=True,
         )
         self.client.force_login(self.responsavel_usuario)
@@ -730,7 +730,7 @@ class GerenciamentoUsuariosTests(TestCase):
 
     def test_dashboard_institucional_calcula_rotas_ativas_e_alunos_a_bordo(self):
         aluno = Aluno.objects.create(
-            nome='Aluno em rota', idade=8, responsavel=self.responsavel,
+            nome='Aluno em rota', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='alunos/rota.png', dados_faciais='[]', is_aprovado=True,
         )
         veiculo = Veiculo.objects.create(
@@ -748,7 +748,7 @@ class GerenciamentoUsuariosTests(TestCase):
 
     def test_api_tendencia_retorna_dias_reais_e_formato_estavel(self):
         aluno = Aluno.objects.create(
-            nome='Aluno com evento', idade=8, responsavel=self.responsavel,
+            nome='Aluno com evento', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='alunos/evento.png', dados_faciais='[]', is_aprovado=True,
         )
         veiculo = Veiculo.objects.create(
@@ -834,7 +834,7 @@ class GerenciamentoUsuariosTests(TestCase):
         )
         responsavel = Responsavel.objects.create(usuario=responsavel_usuario, cpf='12345678931')
         aluno = Aluno.objects.create(
-            nome='Aluno Arquivado', idade=9, responsavel=responsavel,
+            nome='Aluno Arquivado', data_nascimento='2017-01-01', responsavel=responsavel,
             foto_perfil='perfil_alunos/arquivado.png', is_aprovado=True,
         )
         motorista_usuario = Usuario.objects.create_user(
@@ -903,7 +903,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertEqual(historico.json()['results'][0]['email'], self.instituicao_usuario.email)
 
     def test_painel_carrega_vazio_e_api_pagina_por_categoria(self):
-        aluno = Aluno.objects.create(nome='Lia', idade=8, responsavel=self.responsavel,
+        aluno = Aluno.objects.create(nome='Lia', data_nascimento='2018-01-01', responsavel=self.responsavel,
                                      foto_perfil='alunos/lia.jpg', is_aprovado=True)
         response = self.client.get(self.api('aluno'))
         self.assertEqual(response.status_code, 200)
@@ -912,7 +912,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertEqual(self.client.get(self.api('motorista')).json()['total'], 0)
 
     def test_api_pesquisa_respeita_categoria_e_dados_do_tipo(self):
-        aluno = Aluno.objects.create(nome='Lia da Silva', idade=8, responsavel=self.responsavel,
+        aluno = Aluno.objects.create(nome='Lia da Silva', data_nascimento='2018-01-01', responsavel=self.responsavel,
                                      foto_perfil='alunos/lia.jpg', is_aprovado=True)
         motorista_usuario = Usuario.objects.create_user(
             username='marcos.motorista@test.local', email='marcos.motorista@test.local',
@@ -978,7 +978,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertEqual(self.client.get(self.api('aluno')).status_code, 403)
 
     def test_arquiva_responsavel_com_alunos_sem_apagar_relacoes(self):
-        aluno = Aluno.objects.create(nome='Vinculada', idade=8, responsavel=self.responsavel)
+        aluno = Aluno.objects.create(nome='Vinculada', data_nascimento='2018-01-01', responsavel=self.responsavel)
         response = self.client.delete(self.api('responsavel', self.responsavel.pk))
         self.assertEqual(response.status_code, 200)
         self.assertTrue(Responsavel.objects.filter(pk=self.responsavel.pk).exists())
@@ -992,7 +992,7 @@ class GerenciamentoUsuariosTests(TestCase):
         foto = self.imagem_png('crianca.png')
         with patch('alunos.views.codificar_foto_aluno', return_value='[0.1]') as codificar:
             response = self.client.post(self.api('aluno'), {
-                'nome': 'Nova Criança', 'idade': 7, 'responsavel_id': self.responsavel.pk,
+                'nome': 'Nova Criança', 'data_nascimento': '2019-01-01', 'responsavel_id': self.responsavel.pk,
                 'termo_consentimento': 'on', 'foto_perfil': foto,
                 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
             })

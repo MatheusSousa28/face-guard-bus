@@ -513,6 +513,60 @@
     </script>
 
     <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}]/gu;
+            document.querySelectorAll('input[type="text"], input[type="search"], textarea').forEach(input => {
+                if (!input.hasAttribute('maxlength')) input.maxLength = input.tagName === 'TEXTAREA' ? 500 : 100;
+                const sanitize = () => {
+                    let value = input.value.replace(emojiPattern, '');
+                    if (input.dataset.filter === 'name') value = value.replace(/[^\p{L}\p{M}\s'’-]/gu, '');
+                    if (value !== input.value) input.value = value;
+                };
+                input.addEventListener('input', sanitize);
+                sanitize();
+            });
+
+            document.querySelectorAll('input[required], select[required], textarea[required]').forEach(control => {
+                const label = control.closest('label') || (control.id && document.querySelector(`label[for="${CSS.escape(control.id)}"]`));
+                if (!label || label.querySelector('[data-required-marker], .text-red-600')) return;
+                const marker = document.createElement('span');
+                marker.dataset.requiredMarker = 'true';
+                marker.className = 'ml-1 text-red-600';
+                marker.setAttribute('aria-hidden', 'true');
+                marker.textContent = '*';
+                label.append(marker);
+            });
+
+            document.querySelectorAll('form:not([data-skip-live-validation])').forEach(form => {
+                const submitButtons = [...form.querySelectorAll('button[type="submit"], input[type="submit"]')];
+                const required = [...form.querySelectorAll('input[required], select[required], textarea[required]')];
+                if (!submitButtons.length || !required.length) return;
+                const initial = [...form.elements].map(control => ({
+                    name: control.name, type: control.type,
+                    value: control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value,
+                }));
+                const changed = () => [...form.elements].some((control, index) => {
+                    if (control.type === 'file') return control.files.length > 0;
+                    const value = control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value;
+                    return initial[index]?.value !== value;
+                });
+                const update = () => {
+                    const valid = required.every(control => control.checkValidity() && (control.type !== 'file' || control.files.length));
+                    const canSubmit = valid && (!form.hasAttribute('data-require-change') || changed());
+                    submitButtons.forEach(button => { button.disabled = !canSubmit; });
+                };
+                form.addEventListener('input', update);
+                form.addEventListener('change', update);
+                form.addEventListener('submit', event => {
+                    update();
+                    if (submitButtons.some(button => button.disabled)) event.preventDefault();
+                });
+                update();
+            });
+        });
+    </script>
+
+    <script>
         document.addEventListener('submit', event => {
             if (event.defaultPrevented) return;
             const form = event.target;

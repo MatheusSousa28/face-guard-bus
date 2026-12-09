@@ -19,6 +19,7 @@ import secrets
 from django.core.paginator import Paginator, EmptyPage
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
+from alunos.validators import parse_data_nascimento
 from transporte.models import Rota, Veiculo
 from transporte.services import processar_rotas_sem_gps
 from monitoramento.models import Evento
@@ -358,16 +359,13 @@ def editar_aluno_pendente_instituicao(request, aluno_id):
         Aluno, pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
     )
     nome = request.POST.get('nome', '').strip()
-    try:
-        idade = int(request.POST.get('idade', ''))
-    except (TypeError, ValueError):
-        idade = 0
-    if not 2 <= len(nome) <= 100 or not 2 <= idade <= 30:
-        messages.error(request, 'Informe um nome válido e idade entre 2 e 30 anos.')
+    data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
+    if not 2 <= len(nome) <= 100 or data_nascimento is None:
+        messages.error(request, 'Informe um nome válido e uma data de nascimento anterior a hoje.')
     else:
         aluno.nome = nome
-        aluno.idade = idade
-        aluno.save(update_fields=['nome', 'idade'])
+        aluno.data_nascimento = data_nascimento
+        aluno.save(update_fields=['nome', 'data_nascimento'])
         messages.success(request, 'Dados do cadastro atualizados. O aluno continua pendente de aprovação.')
     return redirect(f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
 
@@ -524,7 +522,8 @@ def painel_usuarios_ativos(request):
 def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
     if tipo == 'aluno':
         foto = obj.foto_perfil
-        dados = {'id': obj.pk, 'nome': obj.nome, 'idade': obj.idade,
+        dados = {'id': obj.pk, 'nome': obj.nome,
+                 'data_nascimento': obj.data_nascimento.isoformat(),
                  'responsavel': str(obj.responsavel.usuario.get_full_name()),
                  'responsavel_id': obj.responsavel_id,
                  'email': obj.responsavel.usuario.email,
@@ -654,12 +653,9 @@ def api_usuarios(request, tipo, obj_id=None):
         with transaction.atomic():
             if tipo == 'aluno':
                 nome_aluno = data.get('nome', '').strip()
-                try:
-                    idade = int(data.get('idade', ''))
-                except (TypeError, ValueError):
-                    idade = 0
-                if len(nome_aluno) < 2 or len(nome_aluno) > 100 or not 2 <= idade <= 30:
-                    return JsonResponse({'erro': 'Informe nome válido e idade entre 2 e 30 anos.'}, status=400)
+                data_nascimento = parse_data_nascimento(data.get('data_nascimento'))
+                if len(nome_aluno) < 2 or len(nome_aluno) > 100 or data_nascimento is None:
+                    return JsonResponse({'erro': 'Informe nome válido e uma data de nascimento válida anterior a hoje.'}, status=400)
                 if criando:
                     if not data.get('termo_consentimento') or not foto or not data.get('foto_base64'):
                         return JsonResponse({'erro': 'Consentimento, captura facial e foto de perfil são obrigatórios para cadastrar aluno.'}, status=400)
@@ -679,10 +675,10 @@ def api_usuarios(request, tipo, obj_id=None):
                     except ValueError as exc:
                         return JsonResponse({'erro': str(exc)}, status=400)
                     responsavel = get_object_or_404(Responsavel, pk=data.get('responsavel_id'), usuario__is_aprovado=True)
-                    item = Aluno(nome=nome_aluno, idade=idade, responsavel=responsavel,
+                    item = Aluno(nome=nome_aluno, data_nascimento=data_nascimento, responsavel=responsavel,
                                  dados_faciais=dados_faciais, termo_consentimento=True, is_aprovado=True)
                 else:
-                    item.nome, item.idade = nome_aluno, idade
+                    item.nome, item.data_nascimento = nome_aluno, data_nascimento
                 if foto:
                     item.foto_perfil = foto
                 elif not criando and not item.foto_perfil:

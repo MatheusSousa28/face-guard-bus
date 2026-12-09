@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -51,9 +51,9 @@ class Command(BaseCommand):
             self._responsavel('demo.responsavel2@example.test', 'Paulo', 'Responsável Demo', '90000000002'),
         ]
         alunos = [
-            self._aluno('Davi Demonstração', 9, responsaveis[0]),
-            self._aluno('Bia Demonstração', 11, responsaveis[0]),
-            self._aluno('Caio Demonstração', 10, responsaveis[1]),
+            self._aluno('Davi Demonstração', date(2017, 1, 1), responsaveis[0]),
+            self._aluno('Bia Demonstração', date(2015, 1, 1), responsaveis[0]),
+            self._aluno('Caio Demonstração', date(2016, 1, 1), responsaveis[1]),
         ]
         veiculos = [
             self._veiculo('Van de demonstração', 'DEMO001', 'Branca', 12, motoristas[0], alunos[:2]),
@@ -148,12 +148,12 @@ class Command(BaseCommand):
         return responsavel
 
     @staticmethod
-    def _aluno(nome, idade, responsavel):
+    def _aluno(nome, data_nascimento, responsavel):
         aluno, _ = Aluno.objects.update_or_create(
             nome=nome,
             responsavel=responsavel,
             defaults={
-                'idade': idade,
+                'data_nascimento': data_nascimento,
                 'dados_faciais': '[]',
                 'foto_perfil': '',
                 'is_aprovado': True,

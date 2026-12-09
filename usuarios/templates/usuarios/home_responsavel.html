@@ -59,7 +59,7 @@
                             <h3 class="font-display text-lg font-bold text-gray-900">{{ aluno.nome }}</h3>
                             {% if aluno.is_aprovado %}<span class="rounded-full bg-green-100 px-2.5 py-1 text-xs font-bold text-green-800">Cadastro aprovado</span>{% else %}<span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">Aguardando aprovação</span>{% endif %}
                         </div>
-                        <p class="mt-1 text-sm text-gray-500">{{ aluno.idade }} anos</p>
+                        <p class="mt-1 text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }}</p>
                     </div>
                 </div>
 

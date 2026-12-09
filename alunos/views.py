@@ -7,6 +7,7 @@ import face_recognition
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
 from PIL import Image, UnidentifiedImageError
+from alunos.validators import parse_data_nascimento
 
 
 def codificar_foto_aluno(arquivo):
@@ -28,7 +29,7 @@ def cadastro_aluno(request):
 
     if request.method == 'POST':
         nome = request.POST.get('nome', '').strip()
-        idade_str = request.POST.get('idade')
+        data_nascimento_raw = request.POST.get('data_nascimento')
         foto_base64 = request.POST.get('foto_base64')
         foto_perfil = request.FILES.get('foto_perfil')
         termo = request.POST.get('termo')
@@ -42,13 +43,9 @@ def cadastro_aluno(request):
             messages.error(request, 'O nome deve ter entre 2 e 100 caracteres.')
             return redirect('cadastro_aluno')
 
-        try:
-            idade = int(idade_str) #converte para número
-            if idade < 2 or idade > 30:
-                messages.error(request, "O aluno deve ter no mínimo 2 anos e no máximo 30.")
-                return redirect('cadastro_aluno')
-        except (TypeError, ValueError):
-            messages.error(request, "Idade inválida.")
+        data_nascimento = parse_data_nascimento(data_nascimento_raw)
+        if data_nascimento is None:
+            messages.error(request, "Informe uma data de nascimento válida, anterior a hoje.")
             return redirect('cadastro_aluno')
 
         if not foto_base64:
@@ -83,7 +80,7 @@ def cadastro_aluno(request):
 
         novo_aluno = Aluno(
             nome=nome,
-            idade=idade,
+            data_nascimento=data_nascimento,
             responsavel=request.user.responsavel,
             dados_faciais=vetor_128_numeros,
             termo_consentimento=True,
@@ -108,22 +105,19 @@ def editar_aluno_responsavel(request, aluno_id):
     )
     if request.method == 'POST':
         nome = request.POST.get('nome', '').strip()
-        try:
-            idade = int(request.POST.get('idade', ''))
-        except (TypeError, ValueError):
-            idade = 0
+        data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
         foto = request.FILES.get('foto_perfil')
-        if not 2 <= len(nome) <= 100 or not 2 <= idade <= 30:
-            messages.error(request, 'Informe nome (2 a 100 caracteres) e idade entre 2 e 30 anos.')
+        if not 2 <= len(nome) <= 100 or data_nascimento is None:
+            messages.error(request, 'Informe nome (2 a 100 caracteres) e uma data de nascimento válida anterior a hoje.')
         elif not foto and not aluno.foto_perfil:
             messages.error(request, 'A foto do aluno é obrigatória para identificação. Envie uma foto antes de salvar.')
-        elif foto and not _foto_aluno_valida(foto):
-            messages.error(request, 'Envie uma foto JPEG, PNG ou WebP válida, de até 5 MB.')
+        elif foto and not _foto_aluno_edicao_valida(foto):
+            messages.error(request, 'Envie uma foto PNG ou JPEG válida, com até 2 MB.')
         else:
-            aluno.nome, aluno.idade = nome, idade
+            aluno.nome, aluno.data_nascimento = nome, data_nascimento
             if foto:
                 aluno.foto_perfil = foto
-            aluno.save(update_fields=['nome', 'idade', 'foto_perfil'])
+            aluno.save(update_fields=['nome', 'data_nascimento', 'foto_perfil'])
             messages.success(request, 'Dados do aluno atualizados com sucesso.')
             return redirect('home')
     return render(request, 'alunos/editar_aluno.html', {'aluno': aluno})
@@ -138,6 +132,20 @@ def _foto_aluno_valida(arquivo, limite=5 * 1024 * 1024):
         imagem.verify()
         arquivo.seek(0)
         return imagem.format in {'JPEG', 'PNG', 'WEBP'}
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        arquivo.seek(0)
+        return False
+
+
+def _foto_aluno_edicao_valida(arquivo, limite=2 * 1024 * 1024):
+    if not arquivo or arquivo.size > limite:
+        return False
+    try:
+        arquivo.seek(0)
+        imagem = Image.open(arquivo)
+        imagem.verify()
+        arquivo.seek(0)
+        return imagem.format in {'JPEG', 'PNG'}
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         arquivo.seek(0)
         return False

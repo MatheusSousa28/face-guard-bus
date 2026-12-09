@@ -7,7 +7,7 @@
         <h1 class="font-display text-2xl font-bold text-gray-900">Editar perfil</h1>
         <p class="mt-1 text-sm text-gray-500">Atualize seus dados de {{ tipo_perfil|lower }}.</p>
     </div>
-    <form method="POST" enctype="multipart/form-data" class="space-y-5">
+    <form method="POST" enctype="multipart/form-data" data-require-change class="space-y-5">
         {% csrf_token %}
         <div class="flex flex-col items-center gap-3">
             <div id="profile-preview" data-has-photo="{% if perfil.foto_perfil %}true{% else %}false{% endif %}" class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 text-2xl font-bold text-white" style="background-color:{% if perfil.cor_avatar %}{{ perfil.cor_avatar }}{% else %}#334155{% endif %}">

@@ -31,16 +31,16 @@
                         <div class="flex min-w-0 items-center gap-3">
                             <span class="shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ aluno.id }}</span>
                             {% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil.url }}" alt="Foto de {{ aluno.nome }}" class="h-14 w-14 shrink-0 rounded-full object-cover">{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="" class="h-14 w-14 shrink-0 rounded-full bg-blue-700 object-contain brightness-0 invert">{% endif %}
-                            <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">{{ aluno.idade }} anos · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
+                            <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }} · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
                         </div>
                         <div class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
                             <button type="button" data-open-edit class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</button>
                             <template data-edit-form>
-                                <form method="post" action="{% url 'editar_aluno_pendente_instituicao' aluno.id %}" class="space-y-4">
+                                <form method="post" action="{% url 'editar_aluno_pendente_instituicao' aluno.id %}" data-require-change class="space-y-4">
                                     {% csrf_token %}
-                                    <label class="block text-sm font-semibold text-gray-700">Nome do aluno<input name="nome" value="{{ aluno.nome }}" minlength="2" maxlength="100" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <label class="block text-sm font-semibold text-gray-700">Idade<input name="idade" type="number" min="2" max="30" value="{{ aluno.idade }}" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <button class="w-full rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700">Salvar alterações</button>
+                                    <label class="block text-sm font-semibold text-gray-700">Nome do aluno <span class="text-red-600" aria-hidden="true">*</span><input name="nome" value="{{ aluno.nome }}" minlength="2" maxlength="100" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
+                                    <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span><input name="data_nascimento" type="date" max="{% now 'Y-m-d' %}" value="{{ aluno.data_nascimento|date:'Y-m-d' }}" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
+                                     <button type="submit" disabled class="w-full rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Salvar alterações</button>
                                 </form>
                             </template>
                             <form method="post" action="{% url 'reprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
@@ -150,6 +150,21 @@
     document.querySelectorAll('[data-open-edit]').forEach(button => button.addEventListener('click', () => {
         const template = button.parentElement.querySelector('[data-edit-form]');
         editContent.replaceChildren(template.content.cloneNode(true));
+        const form = editContent.querySelector('form');
+        const name = form.elements.nome;
+        const birth = form.elements.data_nascimento;
+        const submit = form.querySelector('[type="submit"]');
+        const original = `${name.value}\u0000${birth.value}`;
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        birth.max = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+        const updateSubmit = () => {
+            const changed = `${name.value}\u0000${birth.value}` !== original;
+            submit.disabled = !changed || !name.value.trim() || !name.validity.valid || !birth.value || !birth.validity.valid;
+        };
+        form.addEventListener('input', updateSubmit);
+        form.addEventListener('change', updateSubmit);
+        updateSubmit();
         openModal(editModal);
         editContent.querySelector('input:not([type="hidden"])')?.focus();
     }));
