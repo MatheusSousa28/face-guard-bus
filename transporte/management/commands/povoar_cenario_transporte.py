@@ -12,6 +12,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.core.files.storage import default_storage
 from django.utils import timezone
 from PIL import Image, ImageDraw
 
@@ -132,6 +133,7 @@ class Command(BaseCommand):
         ).exists():
             self.stdout.write('O cenário fictício já está carregado; nenhuma alteração feita.')
             return
+        self.seed_asset_paths = set()
         self.stdout.write('Obtendo geometrias rodoviárias reais do OpenStreetMap/OSRM...')
         geometrias = []
         for destino in DESTINOS:
@@ -386,14 +388,19 @@ class Command(BaseCommand):
         ])
         return user
 
-    @staticmethod
-    def _avatar(instance, field_name, seed, adult, vehicle=False):
+    def _avatar(self, instance, field_name, seed, adult, vehicle=False):
         field = getattr(instance, field_name)
         if field:
             return
-        getattr(instance, field_name).save(
-            f'avatar-cenario-{seed % 12}.png',
-            ContentFile(_png_avatar(seed, adult, vehicle)),
-            save=False,
-        )
+        folder = 'seed_cenario/onibus' if vehicle else 'seed_cenario/perfis'
+        asset = 'onibus.png' if vehicle else f'avatar-{seed % 12:02d}.png'
+        storage_name = f'{folder}/{asset}'
+        if storage_name not in self.seed_asset_paths:
+            if not default_storage.exists(storage_name):
+                default_storage.save(
+                    storage_name,
+                    ContentFile(_png_avatar(seed, adult, vehicle)),
+                )
+            self.seed_asset_paths.add(storage_name)
+        getattr(instance, field_name).name = storage_name
         instance.save(update_fields=[field_name])
