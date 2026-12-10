@@ -1,14 +1,276 @@
-from datetime import timedelta
+import math
+from datetime import datetime, timedelta
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from monitoramento.models import Evento
-from .models import Localizacao, Rota
+from monitoramento.models import Evento, OcorrenciaTransporte
+from .models import (
+    Localizacao, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
+    VinculoTransporte,
+)
 
 
 GPS_SEM_SINAL_APOS = timedelta(seconds=90)
 ROTA_INTERROMPIDA_APOS = timedelta(minutes=15)
+TOLERANCIA_DESVIO_METROS = 100
+TEMPO_PERSISTENCIA_DESVIO_SEGUNDOS = 30
+LIMITE_PONTOS_FORA_DA_ROTA = 3
+JANELA_RECORRENCIA_DIAS = 30
+
+
+def _intervalos_programacao(programacao):
+    inicio = programacao.horario_saida.hour * 60 + programacao.horario_saida.minute
+    fim = inicio + programacao.duracao_minutos
+    if fim <= 1440:
+        return [(0, inicio, fim)]
+    return [(0, inicio, 1440), (1, 0, fim - 1440)]
+
+
+def validar_disponibilidade_programacao(programacao):
+    """Impede sobreposição do ônibus ou do motorista nos mesmos dias."""
+    if not programacao.veiculo_id or not programacao.motorista_id:
+        raise ValidationError('Selecione um ônibus e um motorista para a programação.')
+    if not programacao.dias_semana:
+        raise ValidationError({'dias_semana': 'Selecione ao menos um dia da semana.'})
+    if not programacao.veiculo.motoristas_autorizados.filter(pk=programacao.motorista_id).exists():
+        raise ValidationError({'motorista': 'O motorista não está autorizado para este ônibus.'})
+
+    conflitos = ProgramacaoTransporte.objects.filter(
+        ativa=True,
+    ).filter(
+        Q(veiculo_id=programacao.veiculo_id) | Q(motorista_id=programacao.motorista_id),
+    )
+    if programacao.pk:
+        conflitos = conflitos.exclude(pk=programacao.pk)
+    intervalos_novos = _intervalos_programacao(programacao)
+
+    for existente in conflitos:
+        intervalos_existentes = _intervalos_programacao(existente)
+        sobrepoe = any(
+            (dia_novo + deslocamento_novo) % 7 == (dia_existente + deslocamento_existente) % 7
+            and inicio_novo < fim_existente
+            and inicio_existente < fim_novo
+            for dia_novo in programacao.dias_semana
+            for dia_existente in existente.dias_semana
+            for deslocamento_novo, inicio_novo, fim_novo in intervalos_novos
+            for deslocamento_existente, inicio_existente, fim_existente in intervalos_existentes
+        )
+        if not sobrepoe:
+            continue
+        if existente.veiculo_id == programacao.veiculo_id:
+            raise ValidationError(
+                f'O ônibus já está reservado na programação {existente} durante esse horário.'
+            )
+        raise ValidationError(
+            f'O motorista já está reservado na programação {existente} durante esse horário.'
+        )
+
+
+def calcular_ocupacao_trechos(programacao, dia_semana):
+    paradas = list(programacao.rota.paradas.all())
+    ocupacao = []
+    vinculos = VinculoTransporte.objects.filter(
+        programacao=programacao, dia_semana=dia_semana, ativo=True,
+        aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+    ).select_related('ponto_embarque', 'ponto_desembarque')
+    for primeira, segunda in zip(paradas, paradas[1:]):
+        quantidade = sum(
+            vinculo.ponto_embarque.ordem <= primeira.ordem
+            and vinculo.ponto_desembarque.ordem >= segunda.ordem
+            for vinculo in vinculos
+        )
+        ocupacao.append({
+            'de': primeira,
+            'ate': segunda,
+            'alunos': quantidade,
+            'disponiveis': max(0, programacao.veiculo.capacidade - quantidade),
+        })
+    return ocupacao
+
+
+def validar_capacidade_veiculo(veiculo, capacidade):
+    if capacidade < 1:
+        raise ValidationError('A capacidade deve ser positiva.')
+    programacoes = ProgramacaoTransporte.objects.filter(
+        veiculo=veiculo, ativa=True,
+    ).select_related('rota')
+    for programacao in programacoes:
+        for dia in programacao.dias_semana:
+            for trecho in calcular_ocupacao_trechos(programacao, dia):
+                if trecho['alunos'] > capacidade:
+                    raise ValidationError(
+                        f'A capacidade não pode ser reduzida: há {trecho["alunos"]} alunos '
+                        f'reservados entre {trecho["de"].nome} e {trecho["ate"].nome}.'
+                    )
+
+
+@transaction.atomic
+def criar_vinculo_transporte(
+    *, aluno, programacao, dia_semana, ponto_embarque, ponto_desembarque,
+    permitir_aluno_pendente=False,
+):
+    """Cria a reserva do aluno sob lock do ônibus para evitar exceder a capacidade."""
+    veiculo = Veiculo.objects.select_for_update().get(pk=programacao.veiculo_id)
+    vinculo = VinculoTransporte(
+        aluno=aluno,
+        programacao=programacao,
+        dia_semana=dia_semana,
+        ponto_embarque=ponto_embarque,
+        ponto_desembarque=ponto_desembarque,
+    )
+    vinculo.full_clean()
+    if not aluno.is_aprovado and not permitir_aluno_pendente:
+        raise ValidationError('O aluno precisa estar aprovado antes de vincular o transporte.')
+    if aluno.vinculos_transporte.filter(
+        ativo=True, programacao__rota__sentido=programacao.rota.sentido,
+        dia_semana=dia_semana,
+    ).exists():
+        raise ValidationError('O aluno já possui uma programação para este sentido e dia.')
+    for trecho in calcular_ocupacao_trechos(programacao, dia_semana):
+        usa_trecho = (
+            ponto_embarque.ordem <= trecho['de'].ordem
+            and ponto_desembarque.ordem >= trecho['ate'].ordem
+        )
+        if usa_trecho and trecho['alunos'] >= veiculo.capacidade:
+            raise ValidationError(
+                f'Não há assentos disponíveis no trecho {trecho["de"].nome} a {trecho["ate"].nome}.'
+            )
+    vinculo.save()
+    return vinculo
+
+
+def gerar_viagens_programadas(data_inicio, data_fim=None):
+    """Gera viagens regulares idempotentemente para o intervalo solicitado."""
+    data_fim = data_fim or data_inicio
+    if data_fim < data_inicio:
+        raise ValueError('A data final deve ser igual ou posterior à data inicial.')
+    criadas = []
+    programacoes = ProgramacaoTransporte.objects.filter(
+        ativa=True, veiculo__ativo=True, rota__ativa=True,
+    )
+    dia = data_inicio
+    while dia <= data_fim:
+        for programacao in programacoes:
+            if dia.weekday() not in programacao.dias_semana:
+                continue
+            viagem, criada = Viagem.objects.get_or_create(
+                programacao=programacao,
+                data=dia,
+                extra=False,
+                defaults={'horario_saida': programacao.horario_saida},
+            )
+            if criada:
+                criadas.append(viagem)
+        dia += timedelta(days=1)
+    return criadas
+
+
+def validar_conflito_viagem(programacao, data_viagem, horario_saida, excluding=None):
+    inicio = datetime.combine(data_viagem, horario_saida)
+    fim = inicio + timedelta(minutes=programacao.duracao_minutos)
+    viagens = Viagem.objects.filter(
+        data=data_viagem,
+        status__in=(Viagem.STATUS_PROGRAMADA, Viagem.STATUS_EM_ANDAMENTO),
+    ).select_related('programacao__veiculo', 'programacao__motorista')
+    if excluding is not None:
+        viagens = viagens.exclude(pk=excluding.pk)
+    for viagem in viagens:
+        mesmo_recurso = (
+            viagem.programacao.veiculo_id == programacao.veiculo_id
+            or viagem.programacao.motorista_id == programacao.motorista_id
+        )
+        if not mesmo_recurso:
+            continue
+        inicio_existente = datetime.combine(viagem.data, viagem.horario_saida)
+        fim_existente = inicio_existente + timedelta(
+            minutes=viagem.programacao.duracao_minutos,
+        )
+        if inicio < fim_existente and inicio_existente < fim:
+            recurso = 'ônibus' if viagem.programacao.veiculo_id == programacao.veiculo_id else 'motorista'
+            raise ValidationError(
+                f'A viagem extra conflita com outra viagem programada para o mesmo {recurso}.'
+            )
+
+
+def distancia_ponto_segmento_metros(latitude, longitude, inicio, fim):
+    """Distância aproximada em metros entre coordenada e segmento GPS."""
+    escala_lat = 111_320
+    escala_lon = 111_320 * math.cos(math.radians(latitude))
+    px, py = longitude * escala_lon, latitude * escala_lat
+    ax, ay = float(inicio[1]) * escala_lon, float(inicio[0]) * escala_lat
+    bx, by = float(fim[1]) * escala_lon, float(fim[0]) * escala_lat
+    dx, dy = bx - ax, by - ay
+    comprimento = dx * dx + dy * dy
+    if comprimento == 0:
+        return ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+    proporcao = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / comprimento))
+    return ((px - (ax + proporcao * dx)) ** 2 + (py - (ay + proporcao * dy)) ** 2) ** 0.5
+
+
+def distancia_ate_trajeto(latitude, longitude, trajeto):
+    if not isinstance(trajeto, list) or len(trajeto) < 2:
+        return None
+    try:
+        return min(
+            distancia_ponto_segmento_metros(latitude, longitude, inicio, fim)
+            for inicio, fim in zip(trajeto, trajeto[1:])
+        )
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def registrar_desvio_gps(rota_execucao, localizacao):
+    """Registra alerta se três posições confirmarem 30 segundos fora do corredor."""
+    viagem = getattr(rota_execucao, 'viagem', None)
+    if not viagem:
+        return None
+    trajeto = RotaPlanejada.objects.values_list('trajeto', flat=True).get(
+        pk=viagem.programacao.rota_id,
+    )
+    distancia_atual = distancia_ate_trajeto(
+        float(localizacao.latitude), float(localizacao.longitude), trajeto,
+    )
+    if distancia_atual is None or distancia_atual <= TOLERANCIA_DESVIO_METROS:
+        return None
+
+    limite = localizacao.timestamp - timedelta(
+        seconds=TEMPO_PERSISTENCIA_DESVIO_SEGUNDOS * 2,
+    )
+    posicoes = list(
+        Localizacao.objects.filter(
+            rota=rota_execucao, timestamp__gte=limite, timestamp__lte=localizacao.timestamp,
+        ).order_by('-timestamp', '-pk')[:10]
+    )
+    posicoes_validas = [
+        ponto for ponto in posicoes
+        if (distancia_ate_trajeto(
+            float(ponto.latitude), float(ponto.longitude), trajeto,
+        ) or 0) > TOLERANCIA_DESVIO_METROS
+    ]
+    if len(posicoes_validas) < LIMITE_PONTOS_FORA_DA_ROTA:
+        return None
+    if (
+        posicoes_validas[0].timestamp - posicoes_validas[-1].timestamp
+        < timedelta(seconds=TEMPO_PERSISTENCIA_DESVIO_SEGUNDOS)
+    ):
+        return None
+    ocorrencia_recente = OcorrenciaTransporte.objects.filter(
+        viagem=viagem,
+        tipo=OcorrenciaTransporte.TIPO_DESVIO,
+        criada_em__gte=localizacao.timestamp - timedelta(minutes=15),
+    ).first()
+    if ocorrencia_recente:
+        return ocorrencia_recente
+    return OcorrenciaTransporte.objects.create(
+        viagem=viagem,
+        tipo=OcorrenciaTransporte.TIPO_DESVIO,
+        latitude=localizacao.latitude,
+        longitude=localizacao.longitude,
+        alerta_instituicao=True,
+    )
 
 
 def contar_alunos_a_bordo(rota):

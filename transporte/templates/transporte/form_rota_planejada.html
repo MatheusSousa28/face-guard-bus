@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<div class="mx-auto max-w-4xl px-4 py-8">
+    <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='painel_gestao_transporte' %}</div>
+    <h1 class="mb-2 font-display text-3xl font-bold text-gray-900">{% if rota %}Editar trajeto{% else %}Cadastrar trajeto{% endif %}</h1>
+    <p class="mb-6 text-gray-600">Defina o sentido, as paradas em ordem e suas coordenadas geográficas.</p>
+    <form method="post" class="space-y-6 rounded-2xl border bg-white p-6 shadow-sm">
+        {% csrf_token %}
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="text-sm font-semibold text-gray-700">Nome do trajeto<input name="nome" maxlength="120" required value="{{ rota.nome|default:'' }}" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+            <label class="text-sm font-semibold text-gray-700">Sentido<select name="sentido" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for value,label in sentidos %}<option value="{{ value }}" {% if rota.sentido == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        </div>
+        <section>
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 class="font-bold text-gray-900">Paradas na sequência do trajeto</h2><p class="text-sm text-gray-600">Informe latitude e longitude decimal de cada ponto.</p></div><button type="button" id="add-stop" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Adicionar parada</button></div>
+            <div id="stops" class="space-y-3">
+                {% for parada in rota.paradas.all %}
+                <div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" maxlength="120" required value="{{ parada.nome }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required value="{{ parada.latitude }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required value="{{ parada.longitude }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div>
+                {% empty %}
+                {% for index in '12' %}
+                <div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" maxlength="120" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div>
+                {% endfor %}
+                {% endfor %}
+            </div>
+        </section>
+        <section class="border-t pt-5">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div><h2 class="font-bold text-gray-900">Percurso no mapa</h2><p class="text-sm text-gray-600">Marque pontos ao longo das vias para definir o trajeto previsto. Para posicionar uma parada, use o controle ao lado dela e clique no mapa.</p></div>
+                <div class="flex gap-2"><button type="button" id="map-add-path" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Adicionar pontos do percurso</button><button type="button" id="map-clear-path" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpar percurso</button></div>
+            </div>
+            <p id="map-instructions" class="mb-2 text-sm text-blue-800" aria-live="polite">Selecione uma parada ou ative a marcação do percurso antes de clicar no mapa.</p>
+            <div id="route-map" class="h-80 overflow-hidden rounded-xl border border-gray-300"></div>
+            <input type="hidden" name="trajeto" id="route-path-input">
+        </section>
+        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar trajeto</button></div>
+    </form>
+</div>
+<template id="stop-template"><div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" maxlength="120" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div></template>
+{{ rota.trajeto|json_script:'existing-route-path' }}
+<script>
+(() => {
+    const stopList = document.getElementById('stops');
+    const pathInput = document.getElementById('route-path-input');
+    const mapInstructions = document.getElementById('map-instructions');
+    const existingPath = JSON.parse(document.getElementById('existing-route-path').textContent || 'null');
+    let path = Array.isArray(existingPath) ? existingPath : [];
+    let pathMode = false;
+    let selectedStop = null;
+    const startingPoint = path[0] || [-23.55, -46.63];
+    const map = L.map('route-map').setView(startingPoint, path.length ? 13 : 11);
+    const apiKey = '{{ carto_api_key|escapejs }}';
+    const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (apiKey ? `?key=${encodeURIComponent(apiKey)}` : '');
+    L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(map);
+    let routeLine = null;
+    let pathMarkers = [];
+    let stopMarkers = [];
+
+    function refreshMap() {
+        pathMarkers.forEach(marker => map.removeLayer(marker));
+        stopMarkers.forEach(marker => map.removeLayer(marker));
+        pathMarkers = [];
+        stopMarkers = [];
+        if (routeLine) map.removeLayer(routeLine);
+        const pathPoints = path.map(point => [Number(point[0]), Number(point[1])]);
+        if (pathPoints.length) {
+            routeLine = L.polyline(pathPoints, {color: '#1d4ed8', weight: 5}).addTo(map);
+            pathPoints.forEach((point, index) => pathMarkers.push(
+                L.circleMarker(point, {radius: 4, color: '#1d4ed8', fillOpacity: 1}).bindTooltip(`Ponto do percurso ${index + 1}`).addTo(map),
+            ));
+            pathInput.value = JSON.stringify(pathPoints);
+        } else {
+            routeLine = null;
+            pathInput.value = '';
+        }
+        stopList.querySelectorAll('.stop-row').forEach((row, index) => {
+            const latitude = Number(row.querySelector('[name="parada_latitude"]').value);
+            const longitude = Number(row.querySelector('[name="parada_longitude"]').value);
+            if (Number.isFinite(latitude) && Number.isFinite(longitude)
+                && row.querySelector('[name="parada_latitude"]').value
+                && row.querySelector('[name="parada_longitude"]').value) {
+                const nome = row.querySelector('[name="parada_nome"]').value || `Parada ${index + 1}`;
+                stopMarkers.push(L.marker([latitude, longitude]).bindPopup(`${index + 1}. ${nome}`).addTo(map));
+            }
+        });
+    }
+    function atualizarInstrucoes() {
+        if (selectedStop) mapInstructions.textContent = 'Clique no mapa para posicionar a parada selecionada.';
+        else if (pathMode) mapInstructions.textContent = 'Clique em pontos sucessivos do mapa para desenhar o percurso.';
+        else mapInstructions.textContent = 'Selecione uma parada ou ative a marcação do percurso antes de clicar no mapa.';
+    }
+    map.on('click', event => {
+        const latitude = event.latlng.lat.toFixed(6);
+        const longitude = event.latlng.lng.toFixed(6);
+        if (selectedStop) {
+            selectedStop.querySelector('[name="parada_latitude"]').value = latitude;
+            selectedStop.querySelector('[name="parada_longitude"]').value = longitude;
+            selectedStop = null;
+            refreshMap();
+            atualizarInstrucoes();
+        } else if (pathMode) {
+            path.push([Number(latitude), Number(longitude)]);
+            refreshMap();
+        }
+    });
+    document.getElementById('add-stop').addEventListener('click', () => {
+        stopList.append(document.getElementById('stop-template').content.cloneNode(true));
+    });
+    stopList.addEventListener('click', event => {
+        const pick = event.target.closest('[data-pick-stop]');
+        const remove = event.target.closest('[data-remove-stop]');
+        if (pick) {
+            selectedStop = pick.closest('.stop-row');
+            pathMode = false;
+            atualizarInstrucoes();
+        } else if (remove && stopList.querySelectorAll('.stop-row').length > 2) {
+            remove.closest('.stop-row').remove();
+            refreshMap();
+        }
+    });
+    stopList.addEventListener('input', refreshMap);
+    document.getElementById('map-add-path').addEventListener('click', event => {
+        selectedStop = null;
+        pathMode = !pathMode;
+        event.currentTarget.setAttribute('aria-pressed', String(pathMode));
+        event.currentTarget.classList.toggle('bg-blue-100', pathMode);
+        atualizarInstrucoes();
+    });
+    document.getElementById('map-clear-path').addEventListener('click', () => {
+        path = [];
+        refreshMap();
+    });
+    document.querySelector('form').addEventListener('submit', event => {
+        if (path.length < 2) {
+            const stopPoints = [...stopList.querySelectorAll('.stop-row')].map(row => [
+                Number(row.querySelector('[name="parada_latitude"]').value),
+                Number(row.querySelector('[name="parada_longitude"]').value),
+            ]);
+            if (stopPoints.length >= 2 && stopPoints.every(point => point.every(Number.isFinite))) {
+                path = stopPoints;
+                refreshMap();
+            } else {
+                event.preventDefault();
+                mapInstructions.textContent = 'Marque ao menos dois pontos geográficos para definir o percurso.';
+                document.getElementById('route-map').scrollIntoView({behavior: 'smooth', block: 'center'});
+            }
+        }
+    });
+    refreshMap();
+    window.setTimeout(() => map.invalidateSize(), 0);
+})();
+</script>
+{% endblock %}

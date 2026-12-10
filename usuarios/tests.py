@@ -15,7 +15,9 @@ from PIL import Image
 
 from alunos.models import Aluno
 from monitoramento.models import Evento
-from transporte.models import Rota, Veiculo
+from transporte.models import (
+    ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo,
+)
 from usuarios.models import Instituicao, Motorista, Responsavel, RegistroAuditoria
 
 
@@ -277,7 +279,7 @@ class FluxosCadastroTests(TestCase):
         aluno.refresh_from_db()
         self.assertFalse(aluno.is_aprovado)
 
-    def test_aprovacao_pode_vincular_veiculo_acima_da_capacidade_informativa(self):
+    def test_aprovacao_nao_aceita_vinculo_a_veiculo_sem_programacao_e_pontos(self):
         veiculo = Veiculo.objects.create(
             modelo='Van de capacidade informativa', capacidade=1,
             placa='INF1234', cor='Branca',
@@ -300,9 +302,80 @@ class FluxosCadastroTests(TestCase):
 
         self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=aluno")
         aluno.refresh_from_db()
+        self.assertFalse(aluno.is_aprovado)
+        self.assertFalse(aluno.vinculos_transporte.exists())
+        self.assertEqual(veiculo.alunos_autorizados.count(), 1)
+
+    def test_aprovacao_vincula_ida_e_volta_em_programacoes_e_turno_integral(self):
+        motorista_usuario = Usuario.objects.create_user(
+            username='motorista-programado@test.local',
+            email='motorista-programado@test.local',
+            password='SenhaForte123!',
+            first_name='Motorista',
+            last_name='Programado',
+            is_aprovado=True,
+        )
+        motorista = Motorista.objects.create(usuario=motorista_usuario, cpf='12345678921')
+        veiculo_ida = Veiculo.objects.create(
+            modelo='Ônibus ida', capacidade=10, placa='IDA1234', cor='Azul',
+        )
+        veiculo_volta = Veiculo.objects.create(
+            modelo='Ônibus volta', capacidade=10, placa='VOL1234', cor='Branco',
+        )
+        veiculo_ida.motoristas_autorizados.add(motorista)
+        veiculo_volta.motoristas_autorizados.add(motorista)
+        aluno = Aluno.objects.create(
+            nome='Aluno integral', data_nascimento='2018-01-01',
+            responsavel=self.responsavel, foto_perfil='fotos/integral.png',
+        )
+        programacoes = []
+        pontos_por_programacao = []
+        for sentido, turno, veiculo in (
+            ('ida', 'manha', veiculo_ida),
+            ('volta', 'tarde', veiculo_volta),
+        ):
+            rota = RotaPlanejada.objects.create(nome=f'Rota {sentido}', sentido=sentido)
+            embarque = ParadaRota.objects.create(
+                rota=rota, nome='Embarque', ordem=1, latitude=-23.5, longitude=-46.6,
+            )
+            desembarque = ParadaRota.objects.create(
+                rota=rota, nome='Desembarque', ordem=2, latitude=-23.6, longitude=-46.7,
+            )
+            programacao = ProgramacaoTransporte.objects.create(
+                veiculo=veiculo, rota=rota, motorista=motorista, turno=turno,
+                horario_saida='07:00' if sentido == 'ida' else '17:00',
+                duracao_minutos=45, dias_semana=[0],
+            )
+            programacoes.append(programacao)
+            pontos_por_programacao.append((embarque, desembarque))
+        payload = [
+            {
+                'dia_semana': 0,
+                'programacao_id': programacao.pk,
+                'ponto_embarque_id': pontos[0].pk,
+                'ponto_desembarque_id': pontos[1].pk,
+            }
+            for programacao, pontos in zip(programacoes, pontos_por_programacao)
+        ]
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.post(
+            reverse('aprovar_cadastro', args=('aluno', aluno.pk)),
+            {
+                'turno_estudo': 'integral_manha_tarde',
+                'vinculos_transporte': json.dumps(payload),
+            },
+        )
+
+        aluno.refresh_from_db()
+        self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=aluno")
         self.assertTrue(aluno.is_aprovado)
-        self.assertTrue(aluno.veiculos.filter(pk=veiculo.pk).exists())
-        self.assertEqual(veiculo.alunos_autorizados.count(), 2)
+        self.assertEqual(aluno.turno_estudo, 'integral_manha_tarde')
+        self.assertEqual(aluno.vinculos_transporte.count(), 2)
+        self.assertEqual(
+            set(aluno.veiculos.values_list('pk', flat=True)),
+            {veiculo_ida.pk, veiculo_volta.pk},
+        )
 
     def test_edicao_invalida_nao_aprova_cadastro_pendente(self):
         aluno = Aluno.objects.create(

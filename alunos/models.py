@@ -3,8 +3,16 @@ from django.utils import timezone
 from usuarios.models import Responsavel
 
 class Aluno(models.Model):
+    TURNOS_ESTUDO = (
+        ('manha', 'Manhã'),
+        ('tarde', 'Tarde'),
+        ('noite', 'Noite'),
+        ('integral_manha_tarde', 'Integral (manhã até tarde)'),
+        ('integral_tarde_noite', 'Integral (tarde até noite)'),
+    )
     nome = models.CharField(max_length=100)
     data_nascimento = models.DateField()
+    turno_estudo = models.CharField(max_length=32, choices=TURNOS_ESTUDO, blank=True)
     #fk para o responsavel pelo aluno
     responsavel = models.ForeignKey(Responsavel, on_delete=models.CASCADE, related_name='alunos')
     #campo para armazenar dados faciais dos alunos

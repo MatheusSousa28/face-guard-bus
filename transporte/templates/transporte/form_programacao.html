@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-3xl px-4 py-8">
+    <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='painel_gestao_transporte' %}</div>
+    <h1 class="mb-2 font-display text-3xl font-bold text-gray-900">Nova programação</h1>
+    <p class="mb-6 text-gray-600">O ônibus e o motorista ficam reservados nos dias e horários selecionados.</p>
+    <form method="post" class="space-y-5 rounded-2xl border bg-white p-6 shadow-sm">
+        {% csrf_token %}
+        <label class="block text-sm font-semibold text-gray-700">Trajeto<select name="rota" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for rota in rotas %}<option value="{{ rota.pk }}">{{ rota.nome }} · {{ rota.get_sentido_display }} · {{ rota.paradas.count }} paradas</option>{% endfor %}</select></label>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="text-sm font-semibold text-gray-700">Ônibus<select name="veiculo" id="schedule-vehicle" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for item in veiculos_com_motoristas %}<option value="{{ item.id }}">{{ item.label }}</option>{% endfor %}</select></label>
+            <label class="text-sm font-semibold text-gray-700">Motorista escalado<select name="motorista" id="schedule-driver" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione o ônibus primeiro</option></select></label>
+            <label class="text-sm font-semibold text-gray-700">Turno<select name="turno" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for value,label in turnos %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+            <label class="text-sm font-semibold text-gray-700">Horário previsto de saída<input type="time" name="horario_saida" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+            <label class="text-sm font-semibold text-gray-700">Duração prevista em minutos<input type="number" name="duracao_minutos" min="1" max="1440" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        </div>
+        <fieldset><legend class="mb-2 text-sm font-semibold text-gray-700">Dias de operação</legend><div class="grid grid-cols-2 gap-2 sm:grid-cols-4">{% for value,label in dias_semana %}<label class="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" name="dias_semana" value="{{ value }}" class="rounded"> {{ label }}</label>{% endfor %}</div></fieldset>
+        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar programação</button></div>
+    </form>
+</div>
+{{ veiculos_com_motoristas|json_script:'schedule-vehicle-data' }}
+<script>
+const scheduleData=JSON.parse(document.getElementById('schedule-vehicle-data').textContent);
+const vehicleSelect=document.getElementById('schedule-vehicle'),driverSelect=document.getElementById('schedule-driver');
+function refreshDrivers(){const current=driverSelect.value,vehicle=scheduleData.find(item=>String(item.id)===vehicleSelect.value);driverSelect.replaceChildren(new Option(vehicle?'Selecione':'Selecione o ônibus primeiro',''));for(const driver of vehicle?.motoristas||[])driverSelect.add(new Option(driver.label,driver.id));if([...driverSelect.options].some(option=>option.value===current))driverSelect.value=current}
+vehicleSelect.addEventListener('change',refreshDrivers);refreshDrivers();
+</script>
+{% endblock %}

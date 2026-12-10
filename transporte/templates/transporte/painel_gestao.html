@@ -1,0 +1,203 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-7xl px-4 py-8">
+    <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='home' %}</div>
+    <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Gestão do transporte</h1>
+            <p class="mt-2 text-gray-600">Organize trajetos, programações e viagens da frota escolar.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{% url 'vincular_aluno_transporte' %}" class="rounded-lg border border-blue-200 bg-white px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50">Vincular aluno aprovado</a>
+            <a href="{% url 'nova_rota_planejada' %}" class="rounded-lg border border-blue-200 bg-white px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50">Cadastrar trajeto</a>
+            <a href="{% url 'nova_programacao_transporte' %}" class="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white hover:bg-blue-800">Nova programação</a>
+        </div>
+    </div>
+    {% if alunos_sem_vinculo_transporte %}
+    <div class="mb-6 flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p class="text-sm text-amber-950"><strong>{{ alunos_sem_vinculo_transporte }} aluno{{ alunos_sem_vinculo_transporte|pluralize:"s" }} aprovado{{ alunos_sem_vinculo_transporte|pluralize:"s" }}</strong> ainda sem vínculo novo de transporte. Os vínculos antigos de veículo não indicam turnos nem pontos.</p>
+        <a href="{% url 'vincular_aluno_transporte' %}" class="shrink-0 rounded-lg bg-amber-700 px-4 py-2 text-center text-sm font-bold text-white hover:bg-amber-800">Vincular alunos</a>
+    </div>
+    {% endif %}
+
+    <section class="mb-8 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="text-xl font-bold text-gray-900">Trajetos cadastrados</h2>
+        <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {% for rota in rotas_planejadas %}
+            <article class="rounded-xl border border-gray-200 p-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div><h3 class="font-bold text-gray-900">{{ rota.nome }}</h3><p class="text-sm text-gray-600">Sentido: {{ rota.get_sentido_display }}</p></div>
+                    <a href="{% url 'editar_rota_planejada' rota.pk %}" class="rounded-lg border px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Editar</a>
+                </div>
+                <div class="mt-3 flex items-center justify-between gap-3"><span class="text-xs font-semibold {% if rota.ativa %}text-green-700{% else %}text-gray-500{% endif %}">{% if rota.ativa %}Ativa{% else %}Inativa{% endif %}</span><form method="post" action="{% url 'alterar_status_rota_planejada' rota.pk %}">{% csrf_token %}<button class="rounded border px-3 py-1.5 text-xs font-semibold {% if rota.ativa %}border-amber-200 text-amber-800 hover:bg-amber-50{% else %}border-green-200 text-green-800 hover:bg-green-50{% endif %}">{% if rota.ativa %}Desativar{% else %}Reativar{% endif %}</button></form></div>
+                <p class="mt-3 text-sm text-gray-600">{{ rota.paradas.count }} paradas</p>
+                <ol class="mt-2 space-y-1 text-sm text-gray-700">
+                    {% for parada in rota.paradas.all %}<li>{{ parada.ordem }}. {{ parada.nome }}</li>{% endfor %}
+                </ol>
+            </article>
+            {% empty %}
+            <p class="rounded-xl bg-gray-50 p-5 text-gray-600 md:col-span-2 xl:col-span-3">Nenhum trajeto cadastrado.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="mb-8 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="text-xl font-bold text-gray-900">Programações</h2>
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[760px] text-left text-sm">
+                <thead class="border-b text-xs uppercase text-gray-500"><tr><th class="px-3 py-3">Trajeto</th><th class="px-3 py-3">Ônibus</th><th class="px-3 py-3">Motorista</th><th class="px-3 py-3">Turno e saída</th><th class="px-3 py-3">Dias</th><th class="px-3 py-3">Situação</th></tr></thead>
+                <tbody class="divide-y">
+                    {% for programacao in programacoes %}
+                    <tr><td class="px-3 py-3 font-semibold">{{ programacao.rota }}</td><td class="px-3 py-3">{{ programacao.veiculo.modelo }} · {{ programacao.veiculo.placa }}</td><td class="px-3 py-3">{{ programacao.motorista.usuario.get_full_name }}</td><td class="px-3 py-3">{{ programacao.get_turno_display }} · {{ programacao.horario_saida|time:'H:i' }} · {{ programacao.duracao_minutos }} min</td><td class="px-3 py-3">{% for dia in programacao.dias_semana %}{% if dia == 0 %}Seg{% elif dia == 1 %}Ter{% elif dia == 2 %}Qua{% elif dia == 3 %}Qui{% elif dia == 4 %}Sex{% elif dia == 5 %}Sáb{% else %}Dom{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td class="px-3 py-3"><form method="post" action="{% url 'alterar_status_programacao' programacao.pk %}">{% csrf_token %}<button class="rounded border px-3 py-1.5 text-xs font-semibold {% if programacao.ativa %}border-amber-200 text-amber-800 hover:bg-amber-50{% else %}border-green-200 text-green-800 hover:bg-green-50{% endif %}">{% if programacao.ativa %}Desativar{% else %}Reativar{% endif %}</button></form></td></tr>
+                    {% empty %}<tr><td colspan="6" class="px-3 py-6 text-center text-gray-500">Nenhuma programação cadastrada.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div><h2 class="text-xl font-bold text-gray-900">Viagens recentes e próximas</h2><p class="text-sm text-gray-600">Viagens regulares são geradas para os próximos sete dias.</p></div>
+            <button type="button" id="open-extra-trip" class="rounded-lg border border-blue-200 px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50">Cadastrar viagem extra</button>
+        </div>
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full min-w-[700px] text-left text-sm">
+                <thead class="border-b text-xs uppercase text-gray-500"><tr><th class="px-3 py-3">Data e saída</th><th class="px-3 py-3">Trajeto</th><th class="px-3 py-3">Ônibus</th><th class="px-3 py-3">Situação</th><th class="px-3 py-3">Ação</th></tr></thead>
+                <tbody class="divide-y">
+                    {% for viagem in viagens %}
+                    <tr>
+                        <td class="px-3 py-3">{{ viagem.data|date:'d/m/Y' }} · {{ viagem.horario_saida|time:'H:i' }}{% if viagem.extra %}<span class="ml-2 rounded bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Extra</span>{% endif %}</td>
+                        <td class="px-3 py-3">{{ viagem.programacao.rota }}</td>
+                        <td class="px-3 py-3">{{ viagem.programacao.veiculo.placa }}</td>
+                        <td class="px-3 py-3">{{ viagem.get_status_display }}{% if viagem.status == 'cancelada' %}<span class="block text-xs text-gray-500">{{ viagem.motivo_cancelamento }}</span>{% endif %}</td>
+                        <td class="px-3 py-3">
+                            {% if viagem.status == 'programada' %}
+                            <form method="post" action="{% url 'cancelar_viagem' viagem.pk %}" class="flex items-center gap-2">
+                                {% csrf_token %}<input name="motivo_cancelamento" maxlength="500" required placeholder="Motivo do cancelamento" class="min-w-0 rounded border px-2 py-1">
+                                <button class="rounded bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700">Cancelar</button>
+                            </form>
+                            {% elif viagem.status == 'cancelada' %}
+                            <button type="button" data-replace-trip="{{ viagem.pk }}" data-programacao="{{ viagem.programacao_id }}" data-date="{{ viagem.data|date:'Y-m-d' }}" class="rounded border border-blue-200 px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-50">Cadastrar substituta</button>
+                            {% else %}<span class="text-gray-400">Sem ação</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}<tr><td colspan="5" class="px-3 py-6 text-center text-gray-500">Ainda não há viagens para exibir.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="mt-8 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="text-xl font-bold text-gray-900">Vínculos de alunos</h2>
+        <p class="mt-1 text-sm text-gray-600">Transfira alunos entre programações ou remova a reserva para atualizar a capacidade.</p>
+        <div class="mt-4 space-y-3">
+            {% for vinculo in vinculos_alunos %}
+            <article class="rounded-xl border border-gray-200 p-4">
+                <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <strong class="text-gray-900">{{ vinculo.aluno.nome }}</strong>
+                    <span class="text-gray-600">{{ vinculo.get_dia_semana_display }}</span>
+                    <span class="text-gray-600">{{ vinculo.programacao.rota }} · {{ vinculo.programacao.veiculo.placa }}</span>
+                    <span class="text-gray-500">{{ vinculo.ponto_embarque.nome }} a {{ vinculo.ponto_desembarque.nome }}</span>
+                </div>
+                <div class="flex flex-col gap-3 lg:flex-row">
+                    <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" class="grid flex-1 gap-2 sm:grid-cols-3">
+                        {% csrf_token %}
+                        <label class="text-xs font-semibold text-gray-700">Nova programação
+                            <select name="programacao" data-program class="mt-1 w-full rounded border px-2 py-2 text-sm">
+                                {% for item in programacoes %}{% if item.ativa and item.veiculo.ativo and item.rota.sentido == vinculo.programacao.rota.sentido and vinculo.dia_semana in item.dias_semana %}<option value="{{ item.pk }}" {% if item.pk == vinculo.programacao_id %}selected{% endif %}>{{ item.rota.nome }} · {{ item.veiculo.placa }} · {{ item.horario_saida|time:'H:i' }}</option>{% endif %}{% endfor %}
+                            </select>
+                        </label>
+                        <label class="text-xs font-semibold text-gray-700">Embarque
+                            <select name="ponto_embarque" data-stop-select data-route="{{ vinculo.programacao.rota_id }}" class="mt-1 w-full rounded border px-2 py-2 text-sm">{% for parada in vinculo.programacao.rota.paradas.all %}<option value="{{ parada.pk }}" data-route="{{ vinculo.programacao.rota_id }}" {% if parada.pk == vinculo.ponto_embarque_id %}selected{% endif %}>{{ parada.ordem }}. {{ parada.nome }}</option>{% endfor %}</select>
+                        </label>
+                        <label class="text-xs font-semibold text-gray-700">Desembarque
+                            <select name="ponto_desembarque" data-stop-select data-route="{{ vinculo.programacao.rota_id }}" class="mt-1 w-full rounded border px-2 py-2 text-sm">{% for parada in vinculo.programacao.rota.paradas.all %}<option value="{{ parada.pk }}" data-route="{{ vinculo.programacao.rota_id }}" {% if parada.pk == vinculo.ponto_desembarque_id %}selected{% endif %}>{{ parada.ordem }}. {{ parada.nome }}</option>{% endfor %}</select>
+                        </label>
+                        <button class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white hover:bg-blue-800 sm:col-span-3">Salvar transferência</button>
+                    </form>
+                    <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" data-confirm-title="Remover reserva do aluno?" data-confirm-message="A vaga deixará de ficar reservada para {{ vinculo.aluno.nome }}.">
+                        {% csrf_token %}<input type="hidden" name="acao" value="remover"><button class="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Remover reserva</button>
+                    </form>
+                </div>
+            </article>
+            {% empty %}<p class="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nenhum aluno possui vínculo ativo.</p>{% endfor %}
+        </div>
+    </section>
+
+    <section class="mt-8 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="text-xl font-bold text-gray-900">Ocorrências dos últimos 30 dias</h2>
+        <div class="mt-4 space-y-3">
+            {% for ocorrencia in ocorrencias %}
+            <article class="rounded-xl border {% if ocorrencia.alerta_instituicao and not ocorrencia.instituicao_vista %}border-amber-300 bg-amber-50{% else %}border-gray-200 bg-white{% endif %} p-4">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                        <h3 class="font-bold text-gray-900">{{ ocorrencia.get_tipo_display }}{% if ocorrencia.aluno %} · {{ ocorrencia.aluno.nome }}{% endif %}</h3>
+                        <p class="mt-1 text-sm text-gray-600">{{ ocorrencia.viagem.programacao.veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m/Y H:i' }}</p>
+                        {% if ocorrencia.tipo == 'ponto_divergente' %}<p class="mt-1 text-sm text-gray-700">Previsto: {{ ocorrencia.parada_prevista.nome|default:'Ponto não registrado' }} · Detectado: {{ ocorrencia.parada_detectada.nome|default:'Fora das paradas cadastradas' }}</p>{% endif %}
+                        {% if ocorrencia.alerta_instituicao %}<p class="mt-2 text-sm font-semibold text-amber-900">{% if ocorrencia.instituicao_vista %}Alerta revisado{% else %}Alerta para acompanhamento da instituição{% endif %}</p>{% endif %}
+                        {% if ocorrencia.justificativa %}<p class="mt-2 text-sm text-gray-700">Justificativa do motorista: {{ ocorrencia.justificativa }}</p>{% endif %}
+                    </div>
+                    {% if ocorrencia.alerta_instituicao and not ocorrencia.instituicao_vista %}<form method="post" action="{% url 'marcar_ocorrencia_transporte_vista' ocorrencia.pk %}">{% csrf_token %}<button class="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100">Marcar como visto</button></form>{% endif %}
+                </div>
+            </article>
+            {% empty %}<p class="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nenhuma ocorrência registrada no período.</p>{% endfor %}
+        </div>
+    </section>
+</div>
+
+<div id="extra-trip-modal" class="fixed inset-0 z-[90] hidden items-center justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-trip-title">
+    <form method="post" action="{% url 'criar_viagem_extra' %}" class="my-auto w-full max-w-xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        {% csrf_token %}
+        <div class="flex items-start justify-between gap-4"><div><h2 id="extra-trip-title" class="text-xl font-bold text-gray-900">Cadastrar viagem extra</h2><p class="mt-1 text-sm text-gray-600">Use este cadastro para uma reposição ou imprevisto.</p></div><button type="button" id="close-extra-trip" class="text-2xl text-gray-500" aria-label="Fechar">&times;</button></div>
+        <label class="block text-sm font-semibold">Programação<select name="programacao" id="extra-programacao" required class="mt-1 w-full rounded-lg border p-2">{% for item in programacoes %}<option value="{{ item.pk }}">{{ item.rota }} · {{ item.veiculo.placa }} · {{ item.get_turno_display }}</option>{% endfor %}</select></label>
+        <label class="block text-sm font-semibold">Data<input type="date" id="extra-date" name="data" required class="mt-1 w-full rounded-lg border p-2"></label>
+        <label class="block text-sm font-semibold">Horário de saída<input type="time" name="horario_saida" required class="mt-1 w-full rounded-lg border p-2"></label>
+        <label class="block text-sm font-semibold">Motivo<textarea name="motivo_extra" maxlength="500" required rows="3" class="mt-1 w-full rounded-lg border p-2"></textarea></label>
+        <input type="hidden" name="substitui" id="extra-replaces">
+        <div class="flex justify-end gap-3"><button type="button" id="cancel-extra-trip" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold">Cancelar</button><button class="rounded-lg bg-blue-700 px-4 py-2 font-bold text-white hover:bg-blue-800">Salvar viagem extra</button></div>
+    </form>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById('extra-trip-modal');
+    const open = () => { modal.classList.remove('hidden'); modal.classList.add('flex'); };
+    const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+    document.getElementById('open-extra-trip').addEventListener('click', () => {
+        document.getElementById('extra-replaces').value = '';
+        open();
+    });
+    document.querySelectorAll('[data-replace-trip]').forEach(button => button.addEventListener('click', () => {
+        document.getElementById('extra-programacao').value = button.dataset.programacao;
+        document.getElementById('extra-date').value = button.dataset.date;
+        document.getElementById('extra-replaces').value = button.dataset.replaceTrip;
+        open();
+    }));
+    document.getElementById('close-extra-trip').addEventListener('click', close);
+    document.getElementById('cancel-extra-trip').addEventListener('click', close);
+    modal.addEventListener('click', event => { if (event.target === modal) close(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+})();
+</script>
+<script>
+document.querySelectorAll('[data-program]').forEach(program => {
+    const form = program.closest('form');
+    const routeByProgram = {
+        {% for item in programacoes %}'{{ item.pk }}': '{{ item.rota_id }}',{% endfor %}
+    };
+    const stopOptions = [
+        {% for rota in rotas_planejadas %}{% for parada in rota.paradas.all %}{id: '{{ parada.pk }}', route: '{{ rota.pk }}', label: '{{ parada.ordem }}. {{ parada.nome|escapejs }}'},{% endfor %}{% endfor %}
+    ];
+    function updateStops() {
+        const route = routeByProgram[program.value];
+        form.querySelectorAll('[data-stop-select]').forEach(select => {
+            const previous = select.value;
+            select.replaceChildren(new Option('Selecione o ponto', ''));
+            stopOptions.filter(item => item.route === route).forEach(item => select.add(new Option(item.label, item.id)));
+            if ([...select.options].some(option => option.value === previous)) select.value = previous;
+        });
+    }
+    program.addEventListener('change', updateStops);
+    updateStops();
+});
+</script>
+{% endblock %}

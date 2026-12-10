@@ -21,6 +21,7 @@
                 <div class="p-5 flex-1">
                     <h3 class="font-bold text-xl text-gray-900 mb-1">{{ veiculo.modelo }}</h3>
                     <p class="text-sm text-gray-600 mb-3">Placa: <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></p>
+                    <p class="mb-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold {% if veiculo.ativo %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-700{% endif %}">{% if veiculo.ativo %}Ativo{% else %}Inativo{% endif %}</p>
                     <p class="text-sm text-gray-600">Capacidade informativa: {{ veiculo.capacidade }} alunos</p>
                     <p class="text-sm text-gray-600 mb-4">Motoristas Vinculados: <span class="font-bold text-blue-600">{{ veiculo.motoristas_autorizados.count }}</span></p>
                 </div>

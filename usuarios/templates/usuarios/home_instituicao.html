@@ -40,6 +40,10 @@
                 <p class="text-sm font-semibold text-indigo-800">Veículos cadastrados</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_veiculos }}</p>
                 <p class="mt-2 text-sm text-gray-500">Frota disponível para gerenciamento.</p><span class="mt-4 inline-block text-sm font-bold text-indigo-800 group-hover:underline">Gerenciar frota</span>
             </a>
+            <a href="{% url 'painel_gestao_transporte' %}" class="group rounded-2xl border border-cyan-200 border-b-4 border-b-cyan-600 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-700">
+                <p class="text-sm font-semibold text-cyan-800">Programações e viagens</p><p class="mt-2 text-3xl font-bold text-gray-900">Transporte</p>
+                <p class="mt-2 text-sm text-gray-500">Cadastre trajetos, escalas e viagens extras.</p><span class="mt-4 inline-block text-sm font-bold text-cyan-800 group-hover:underline">Gerenciar transporte</span>
+            </a>
             <a href="{% url 'painel_usuarios' %}" class="group rounded-2xl border border-purple-200 border-b-4 border-b-violet-500 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700">
                 <p class="text-sm font-semibold text-purple-800">Alunos e motoristas</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_alunos|add:total_motoristas }}</p>
                 <p class="mt-2 text-sm text-gray-500">{{ total_alunos }} aluno{{ total_alunos|pluralize:"s" }} · {{ total_motoristas }} motorista{{ total_motoristas|pluralize:"s" }}</p><span class="mt-4 inline-block text-sm font-bold text-purple-800 group-hover:underline">Gerenciar usuários</span>
@@ -91,6 +95,7 @@
         <div class="mt-4 flex flex-wrap gap-3">
             <a href="{% url 'painel_aprovacoes' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Aprovar cadastros</a>
             <a href="{% url 'painel_veiculos' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Gerenciar frota</a>
+            <a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Programações e viagens</a>
             <a href="{% url 'painel_usuarios' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Gerenciar usuários</a>
         </div>
     </nav>

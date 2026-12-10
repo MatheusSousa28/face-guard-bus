@@ -1,0 +1,437 @@
+import base64
+import json
+from datetime import date, time, timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from alunos.models import Aluno
+from monitoramento.models import Evento, OcorrenciaTransporte
+from transporte.models import (
+    Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada,
+    Veiculo, Viagem, VinculoTransporte,
+)
+from transporte.services import (
+    calcular_ocupacao_trechos,
+    criar_vinculo_transporte,
+    distancia_ate_trajeto,
+    gerar_viagens_programadas,
+    registrar_desvio_gps,
+    validar_disponibilidade_programacao,
+    validar_conflito_viagem,
+)
+from usuarios.models import Instituicao, Motorista, Responsavel
+
+
+Usuario = get_user_model()
+
+
+class GestaoProgramacaoTransporteTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.instituicao = Usuario.objects.create_user(
+            username='escola-gestao@example.test',
+            email='escola-gestao@example.test',
+            password='SenhaForte123!',
+            first_name='Escola',
+            last_name='Gestão',
+        )
+        Instituicao.objects.create(usuario=cls.instituicao)
+        cls.motorista_usuario = Usuario.objects.create_user(
+            username='motorista-gestao@example.test',
+            email='motorista-gestao@example.test',
+            password='SenhaForte123!',
+            first_name='Motorista',
+            last_name='Gestão',
+            is_aprovado=True,
+        )
+        cls.motorista = Motorista.objects.create(
+            usuario=cls.motorista_usuario, cpf='21098765432',
+        )
+        cls.veiculo = Veiculo.objects.create(
+            modelo='Ônibus gestão', capacidade=2, placa='GTA1234', cor='Azul',
+        )
+        cls.veiculo.motoristas_autorizados.add(cls.motorista)
+        cls.motorista.veiculos.add(cls.veiculo)
+        cls.responsavel_usuario = Usuario.objects.create_user(
+            username='responsavel-gestao@example.test',
+            email='responsavel-gestao@example.test',
+            password='SenhaForte123!',
+            first_name='Responsável',
+            last_name='Gestão',
+        )
+        cls.responsavel = Responsavel.objects.create(
+            usuario=cls.responsavel_usuario, cpf='21098765433',
+        )
+        cls.aluno_a = Aluno.objects.create(
+            nome='Aluno A',
+            data_nascimento='2016-01-01',
+            responsavel=cls.responsavel,
+            foto_perfil='alunos/a.jpg',
+            is_aprovado=True,
+        )
+        cls.aluno_b = Aluno.objects.create(
+            nome='Aluno B',
+            data_nascimento='2016-02-01',
+            responsavel=cls.responsavel,
+            foto_perfil='alunos/b.jpg',
+            is_aprovado=True,
+        )
+        cls.aluno_c = Aluno.objects.create(
+            nome='Aluno C',
+            data_nascimento='2016-03-01',
+            responsavel=cls.responsavel,
+            foto_perfil='alunos/c.jpg',
+            is_aprovado=True,
+        )
+        cls.rota = RotaPlanejada.objects.create(nome='Centro', sentido='ida')
+        cls.parada_a = ParadaRota.objects.create(
+            rota=cls.rota, nome='Ponto A', ordem=1, latitude=-23.55, longitude=-46.63,
+        )
+        cls.parada_b = ParadaRota.objects.create(
+            rota=cls.rota, nome='Ponto B', ordem=2, latitude=-23.56, longitude=-46.64,
+        )
+        cls.parada_c = ParadaRota.objects.create(
+            rota=cls.rota, nome='Ponto C', ordem=3, latitude=-23.57, longitude=-46.65,
+        )
+        cls.parada_d = ParadaRota.objects.create(
+            rota=cls.rota, nome='Ponto D', ordem=4, latitude=-23.58, longitude=-46.66,
+        )
+        cls.programacao = ProgramacaoTransporte.objects.create(
+            veiculo=cls.veiculo,
+            rota=cls.rota,
+            motorista=cls.motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA,
+            horario_saida=time(7, 0),
+            duracao_minutos=60,
+            dias_semana=[0, 1, 2, 3, 4],
+        )
+
+    def criar_vinculo(self, aluno, embarque, desembarque, dia_semana=0):
+        return criar_vinculo_transporte(
+            aluno=aluno,
+            programacao=self.programacao,
+            dia_semana=dia_semana,
+            ponto_embarque=embarque,
+            ponto_desembarque=desembarque,
+        )
+
+    def test_capacidade_e_contada_por_trecho_e_nao_pelo_total_da_rota(self):
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c)
+        self.criar_vinculo(self.aluno_b, self.parada_b, self.parada_d)
+
+        ocupacao = calcular_ocupacao_trechos(self.programacao, 0)
+
+        self.assertEqual([trecho['alunos'] for trecho in ocupacao], [1, 2, 1])
+        self.assertEqual([trecho['disponiveis'] for trecho in ocupacao], [1, 0, 1])
+        self.criar_vinculo(self.aluno_c, self.parada_a, self.parada_b)
+
+    def test_vinculo_nao_pode_exceder_capacidade_de_qualquer_trecho(self):
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_d)
+        self.criar_vinculo(self.aluno_b, self.parada_a, self.parada_c)
+
+        with self.assertRaisesMessage(ValidationError, 'Não há assentos disponíveis'):
+            self.criar_vinculo(self.aluno_c, self.parada_b, self.parada_d)
+
+    def test_vinculo_rejeita_pontos_fora_de_ordem(self):
+        with self.assertRaises(ValidationError):
+            self.criar_vinculo(self.aluno_a, self.parada_c, self.parada_b)
+
+    def test_programacoes_nao_podem_reservar_onibus_ou_motorista_em_conflito(self):
+        segunda_rota = RotaPlanejada.objects.create(nome='Bairro', sentido='ida')
+        conflito = ProgramacaoTransporte(
+            veiculo=self.veiculo,
+            rota=segunda_rota,
+            motorista=self.motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA,
+            horario_saida=time(7, 30),
+            duracao_minutos=45,
+            dias_semana=[0, 2],
+        )
+
+        with self.assertRaisesMessage(ValidationError, 'já está reservado'):
+            validar_disponibilidade_programacao(conflito)
+
+    def test_programacoes_sem_dia_comum_nao_conflitam(self):
+        segunda_rota = RotaPlanejada.objects.create(nome='Bairro', sentido='ida')
+        fora_do_horario = ProgramacaoTransporte(
+            veiculo=self.veiculo,
+            rota=segunda_rota,
+            motorista=self.motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA,
+            horario_saida=time(7, 30),
+            duracao_minutos=45,
+            dias_semana=[5, 6],
+        )
+
+        validar_disponibilidade_programacao(fora_do_horario)
+
+    def test_programacao_noturna_conflita_com_a_programacao_do_dia_seguinte(self):
+        segunda_rota = RotaPlanejada.objects.create(nome='Noite', sentido='ida')
+        noturna = ProgramacaoTransporte(
+            veiculo=self.veiculo,
+            rota=segunda_rota,
+            motorista=self.motorista,
+            turno=ProgramacaoTransporte.TURNO_NOITE,
+            horario_saida=time(23, 30),
+            duracao_minutos=90,
+            dias_semana=[0],
+        )
+        madrugada = ProgramacaoTransporte(
+            veiculo=self.veiculo,
+            rota=segunda_rota,
+            motorista=self.motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA,
+            horario_saida=time(0, 15),
+            duracao_minutos=30,
+            dias_semana=[1],
+        )
+
+        noturna.save()
+        validar_disponibilidade_programacao(noturna)
+        with self.assertRaisesMessage(ValidationError, 'já está reservado'):
+            validar_disponibilidade_programacao(madrugada)
+
+    def test_geracao_de_viagens_e_idempotente_e_respeita_dias_programados(self):
+        segunda = date(2026, 12, 7)
+        primeira = gerar_viagens_programadas(segunda, segunda + timedelta(days=6))
+        segunda_execucao = gerar_viagens_programadas(segunda, segunda + timedelta(days=6))
+
+        self.assertEqual(len(primeira), 5)
+        self.assertEqual(segunda_execucao, [])
+        self.assertEqual(Viagem.objects.filter(programacao=self.programacao).count(), 5)
+
+    def test_desvio_requer_tres_posicoes_e_mais_de_trinta_segundos(self):
+        self.rota.trajeto = [[-23.55, -46.63], [-23.58, -46.66]]
+        self.rota.save(update_fields=['trajeto'])
+        hoje = timezone.localdate()
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=hoje, horario_saida=time(7, 0),
+        )
+        execucao = Rota.objects.create(
+            veiculo=self.veiculo, motorista=self.motorista, viagem=viagem,
+            inicio=timezone.now(), ativa=True,
+        )
+        agora = timezone.now()
+        posicoes = []
+        for segundos in (40, 20, 0):
+            posicao = Localizacao.objects.create(
+                rota=execucao, latitude=-23.50, longitude=-46.60,
+            )
+            Localizacao.objects.filter(pk=posicao.pk).update(
+                timestamp=agora - timedelta(seconds=segundos),
+            )
+            posicao.timestamp = agora - timedelta(seconds=segundos)
+            posicoes.append(posicao)
+
+        trajeto_atual = RotaPlanejada.objects.get(pk=self.rota.pk).trajeto
+        self.assertGreater(distancia_ate_trajeto(-23.50, -46.60, trajeto_atual), 100)
+        no_periodo = list(Localizacao.objects.filter(
+            rota=execucao,
+            timestamp__gte=posicoes[-1].timestamp - timedelta(seconds=60),
+            timestamp__lte=posicoes[-1].timestamp,
+        ).order_by('-timestamp'))
+        self.assertEqual(len(no_periodo), 3)
+        self.assertGreaterEqual(
+            no_periodo[0].timestamp - no_periodo[-1].timestamp,
+            timedelta(seconds=30),
+        )
+        ocorrencia = registrar_desvio_gps(execucao, posicoes[-1])
+
+        self.assertIsNotNone(ocorrencia)
+        self.assertEqual(ocorrencia.tipo, OcorrenciaTransporte.TIPO_DESVIO)
+        self.assertTrue(ocorrencia.alerta_instituicao)
+
+    def test_viagem_extra_e_cancelamento_preservam_status_e_motivo(self):
+        regular = Viagem.objects.create(
+            programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),
+        )
+        extra = Viagem.objects.create(
+            programacao=self.programacao, data=regular.data, horario_saida=time(8, 0),
+            extra=True, motivo_extra='Substituição por imprevisto', substitui=regular,
+        )
+        self.client.force_login(self.instituicao)
+
+        response = self.client.post(
+            reverse('cancelar_viagem', args=(regular.pk,)),
+            {'motivo_cancelamento': 'Veículo em manutenção'},
+        )
+
+        regular.refresh_from_db()
+        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertEqual(regular.status, Viagem.STATUS_CANCELADA)
+        self.assertEqual(regular.motivo_cancelamento, 'Veículo em manutenção')
+        self.assertTrue(Viagem.objects.filter(pk=extra.pk, substitui=regular).exists())
+
+    def test_viagem_extra_nao_pode_sobrepor_outra_reserva_do_onibus(self):
+        Viagem.objects.create(
+            programacao=self.programacao,
+            data=date(2026, 12, 7),
+            horario_saida=time(7, 0),
+        )
+
+        with self.assertRaisesMessage(ValidationError, 'conflita'):
+            validar_conflito_viagem(
+                self.programacao, date(2026, 12, 7), time(7, 30),
+            )
+
+    def test_desativar_programacao_cancela_viagens_futuras_e_preserva_historico(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao,
+            data=timezone.localdate(),
+            horario_saida=self.programacao.horario_saida,
+        )
+        self.client.force_login(self.instituicao)
+
+        response = self.client.post(
+            reverse('alterar_status_programacao', args=(self.programacao.pk,)),
+        )
+
+        self.programacao.refresh_from_db()
+        viagem.refresh_from_db()
+        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertFalse(self.programacao.ativa)
+        self.assertEqual(viagem.status, Viagem.STATUS_CANCELADA)
+        self.assertEqual(
+            viagem.motivo_cancelamento, 'Programação desativada pela instituição.',
+        )
+
+    def test_instituicao_consegue_abrir_painel_e_cadastrar_trajeto_com_paradas(self):
+        self.client.force_login(self.instituicao)
+
+        painel = self.client.get(reverse('painel_gestao_transporte'))
+        formulario = self.client.get(reverse('nova_rota_planejada'))
+        response = self.client.post(reverse('nova_rota_planejada'), {
+            'nome': 'Rota dos parques',
+            'sentido': 'ida',
+            'parada_nome': ['Portão', 'Escola'],
+            'parada_latitude': ['-23.50', '-23.51'],
+            'parada_longitude': ['-46.60', '-46.61'],
+            'trajeto': json.dumps([[-23.50, -46.60], [-23.505, -46.605], [-23.51, -46.61]]),
+        })
+
+        self.assertEqual(painel.status_code, 200)
+        self.assertContains(painel, 'Gestão do transporte')
+        self.assertEqual(formulario.status_code, 200)
+        self.assertContains(formulario, 'route-map')
+        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        rota_criada = RotaPlanejada.objects.get(nome='Rota dos parques')
+        self.assertEqual(rota_criada.paradas.count(), 2)
+        self.assertEqual(len(rota_criada.trajeto), 3)
+
+    def test_instituicao_pode_vincular_aluno_aprovado_ja_existente(self):
+        dia = timezone.localdate().weekday()
+        self.programacao.dias_semana = [dia]
+        self.programacao.save(update_fields=['dias_semana'])
+        rota_volta = RotaPlanejada.objects.create(nome='Centro volta', sentido='volta')
+        parada_inicio = ParadaRota.objects.create(
+            rota=rota_volta, nome='Escola', ordem=1, latitude=-23.50, longitude=-46.60,
+        )
+        parada_fim = ParadaRota.objects.create(
+            rota=rota_volta, nome='Casa', ordem=2, latitude=-23.51, longitude=-46.61,
+        )
+        programacao_volta = ProgramacaoTransporte.objects.create(
+            veiculo=self.veiculo, rota=rota_volta, motorista=self.motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA, horario_saida=time(17, 0),
+            duracao_minutos=60, dias_semana=[dia],
+        )
+        dados = [
+            {
+                'dia_semana': dia, 'programacao_id': self.programacao.pk,
+                'ponto_embarque_id': self.parada_a.pk,
+                'ponto_desembarque_id': self.parada_c.pk,
+            },
+            {
+                'dia_semana': dia, 'programacao_id': programacao_volta.pk,
+                'ponto_embarque_id': parada_inicio.pk,
+                'ponto_desembarque_id': parada_fim.pk,
+            },
+        ]
+        self.client.force_login(self.instituicao)
+
+        pagina = self.client.get(reverse('vincular_aluno_transporte'))
+        response = self.client.post(reverse('vincular_aluno_transporte'), {
+            'aluno': self.aluno_a.pk,
+            'turno_estudo': 'manha',
+            'vinculos_transporte': json.dumps(dados),
+        })
+
+        self.assertEqual(pagina.status_code, 200)
+        self.assertContains(pagina, 'Vincular aluno ao transporte')
+        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertEqual(self.aluno_a.vinculos_transporte.filter(ativo=True).count(), 2)
+        self.assertEqual(self.aluno_a.veiculos.count(), 1)
+
+    def test_justificativa_de_ocorrencia_so_e_permitida_ao_motorista_escalado(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),
+        )
+        ocorrencia = OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+        )
+        self.client.force_login(self.motorista_usuario)
+
+        response = self.client.post(
+            reverse('justificar_ocorrencia_transporte', args=(ocorrencia.pk,)),
+            {'justificativa': 'Desvio autorizado por bloqueio viário.'},
+        )
+
+        ocorrencia.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ocorrencia.justificada_por, self.motorista)
+        self.assertTrue(ocorrencia.justificada_em)
+        self.assertEqual(
+            ocorrencia.justificativa, 'Desvio autorizado por bloqueio viário.',
+        )
+
+    def test_reconhecimento_registra_divergencia_e_alerta_na_terceira_ocorrencia(self):
+        dia = timezone.localdate().weekday()
+        self.programacao.dias_semana = [dia]
+        self.programacao.save(update_fields=['dias_semana'])
+        self.aluno_a.dados_faciais = json.dumps([0.1] * 128)
+        self.aluno_a.save(update_fields=['dados_faciais'])
+        self.veiculo.alunos_autorizados.add(self.aluno_a)
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=dia)
+        viagem = Viagem.objects.create(
+            programacao=self.programacao,
+            data=timezone.localdate(),
+            horario_saida=time(7, 0),
+        )
+        execucao = Rota.objects.create(
+            veiculo=self.veiculo, motorista=self.motorista, viagem=viagem,
+            inicio=timezone.now(), ativa=True,
+        )
+        Localizacao.objects.create(
+            rota=execucao,
+            latitude=self.parada_b.latitude,
+            longitude=self.parada_b.longitude,
+        )
+        self.client.force_login(self.motorista_usuario)
+        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'teste').decode('ascii')
+
+        with patch('transporte.views.face_recognition.load_image_file'), \
+             patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
+             patch('transporte.views.face_recognition.compare_faces', return_value=[True]):
+            for _ in range(3):
+                response = self.client.post(
+                    reverse('api_reconhecimento'),
+                    data=json.dumps({'imagem': captura}),
+                    content_type='application/json',
+                )
+                self.assertEqual(response.json()['status'], 'sucesso')
+                Evento.objects.filter(rota=execucao).update(
+                    data_hora=timezone.now() - timedelta(seconds=15),
+                )
+
+        ocorrencias = OcorrenciaTransporte.objects.filter(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
+        ).order_by('criada_em')
+        self.assertEqual(ocorrencias.count(), 3)
+        self.assertEqual(ocorrencias.first().parada_prevista, self.parada_a)
+        self.assertEqual(ocorrencias.first().parada_detectada, self.parada_b)
+        self.assertFalse(ocorrencias[1].alerta_instituicao)
+        self.assertTrue(ocorrencias[2].alerta_instituicao)

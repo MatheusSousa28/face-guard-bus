@@ -78,7 +78,21 @@
     </section>
 </div>
 
-<template id="approval-vehicles-template"><fieldset class="rounded-2xl border border-amber-200 bg-amber-50/60 p-4"><legend class="px-2 text-sm font-bold text-slate-800">Escolha pelo menos um veículo</legend><p class="mb-3 text-xs text-slate-600">O aluno só será vinculado ao confirmar a aprovação. A capacidade é informativa e não bloqueia vínculos.</p><label class="relative mb-3 block"><span class="sr-only">Buscar veículo</span><input data-vehicle-search type="search" placeholder="Buscar por modelo ou placa" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"></label><div data-vehicle-pages class="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">{% for veiculo in veiculos_disponiveis %}<label data-vehicle-option data-search="{{ veiculo.modelo }} {{ veiculo.placa }}" class="hidden cursor-pointer items-start gap-3 rounded-xl border border-amber-100 bg-white p-3 shadow-sm transition hover:border-amber-400 hover:bg-amber-50 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50"><input class="mt-1 shrink-0 accent-amber-600" type="checkbox" value="{{ veiculo.id }}"><span class="min-w-0 flex-1"><strong class="block truncate text-sm text-slate-800">{{ veiculo.modelo }}</strong><span class="mt-0.5 block text-xs text-slate-600">Placa {{ veiculo.placa }}</span><span class="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Capacidade informativa: {{ veiculo.capacidade }}</span></span>{% if veiculo.foto %}<img src="{{ veiculo.foto.url }}" alt="" class="h-16 w-16 shrink-0 rounded-xl object-cover">{% else %}<span class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-2xl" aria-hidden="true">🚌</span>{% endif %}</label>{% empty %}<p class="col-span-full rounded-xl border border-dashed border-rose-300 bg-white p-4 text-sm text-rose-700">Cadastre um veículo antes de aprovar alunos.</p>{% endfor %}</div><div data-vehicle-pagination class="mt-3 hidden items-center justify-between rounded-xl border border-amber-100 bg-white p-2"><button type="button" data-vehicle-prev class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-amber-100 disabled:opacity-40">Anterior</button><span data-vehicle-page-label class="text-xs font-semibold text-slate-600"></span><button type="button" data-vehicle-next class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-amber-100 disabled:opacity-40">Próxima</button></div><p data-vehicle-error class="mt-2 hidden text-sm font-semibold text-rose-700" role="alert">Selecione pelo menos um veículo para continuar.</p></fieldset></template>
+
+<template id="approval-transport-template">
+    <fieldset class="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+        <legend class="px-2 text-sm font-bold text-slate-800">Turno e transporte do aluno</legend>
+        <label class="block text-sm font-semibold text-slate-700">Turno de estudo
+            <select name="turno_estudo" data-study-shift required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
+                <option value="">Selecione</option>{% for value,label in turnos_estudo %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+        </label>
+        <p class="mt-3 text-xs text-slate-600">Escolha ida e volta para cada dia em que o aluno utilizará o transporte. Os pontos seguem a sequência cadastrada na rota.</p>
+        <div data-weekday-assignments class="mt-3 max-h-[45vh] space-y-3 overflow-y-auto pr-1"></div>
+        <p data-transport-error class="mt-3 hidden text-sm font-semibold text-rose-700"></p>
+    </fieldset>
+</template>
+{{ programacoes_transporte|json_script:'approval-programs-data' }}
 
 <div id="pending-edit-modal" class="fixed inset-0 z-[90] hidden items-center justify-center overflow-y-auto bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="pending-edit-title">
     <div class="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
@@ -118,6 +132,75 @@
     let pendingForm = null;
     const openModal = modal => { modal.classList.remove('hidden'); modal.classList.add('flex'); };
     const closeModal = modal => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+    const programacoes = JSON.parse(document.getElementById('approval-programs-data').textContent);
+    const diasSemana = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+    const turnoPorEstudo = {
+        manha: {ida: 'manha', volta: 'manha'},
+        tarde: {ida: 'tarde', volta: 'tarde'},
+        noite: {ida: 'noite', volta: 'noite'},
+        integral_manha_tarde: {ida: 'manha', volta: 'tarde'},
+        integral_tarde_noite: {ida: 'tarde', volta: 'noite'},
+    };
+    function montarAtribuicoes(container, turnoEstudo) {
+        const agrupador = container.querySelector('[data-weekday-assignments]');
+        agrupador.replaceChildren();
+        for (let dia = 0; dia < 7; dia++) {
+            const cartao = document.createElement('section');
+            cartao.className = 'rounded-xl border border-slate-200 bg-white p-3';
+            const titulo = document.createElement('h3');
+            titulo.className = 'mb-3 font-bold text-slate-800';
+            titulo.textContent = diasSemana[dia];
+            cartao.append(titulo);
+            for (const sentido of ['ida', 'volta']) {
+                const linha = document.createElement('div');
+                linha.className = 'mb-3 grid gap-2 last:mb-0 sm:grid-cols-3';
+                const opcoes = programacoes.filter(item =>
+                    item.sentido === sentido && item.dias.includes(dia)
+                    && item.turno === turnoPorEstudo[turnoEstudo]?.[sentido]
+                );
+                const agendaLabel = document.createElement('label');
+                agendaLabel.className = 'text-xs font-semibold text-slate-700';
+                agendaLabel.textContent = `Programação de ${sentido}`;
+                const agenda = document.createElement('select');
+                agenda.dataset.schedule = '';
+                agenda.dataset.day = String(dia);
+                agenda.dataset.direction = sentido;
+                agenda.className = 'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm';
+                agenda.add(new Option('Sem transporte neste dia', ''));
+                opcoes.forEach(item => agenda.add(new Option(
+                    `${item.rota} · ${item.veiculo} · ${item.saida}`, String(item.id),
+                )));
+                agendaLabel.append(agenda);
+                linha.append(agendaLabel);
+                for (const [campo, rotulo] of [['pickup', 'Embarque'], ['dropoff', 'Desembarque']]) {
+                    const label = document.createElement('label');
+                    label.className = 'text-xs font-semibold text-slate-700';
+                    label.textContent = rotulo;
+                    const select = document.createElement('select');
+                    select.dataset[campo] = '';
+                    select.dataset.day = String(dia);
+                    select.dataset.direction = sentido;
+                    select.disabled = true;
+                    select.required = false;
+                    select.className = 'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm disabled:bg-slate-100';
+                    select.add(new Option('Selecione a programação', ''));
+                    label.append(select);
+                    linha.append(label);
+                }
+                agenda.addEventListener('change', () => {
+                    const programacao = opcoes.find(item => String(item.id) === agenda.value);
+                    for (const campo of ['pickup', 'dropoff']) {
+                        const parada = linha.querySelector(`[data-${campo}]`);
+                        parada.replaceChildren(new Option(programacao ? 'Selecione o ponto' : 'Selecione a programação', ''));
+                        parada.disabled = !programacao;
+                        if (programacao) programacao.paradas.forEach(item => parada.add(new Option(item.nome, String(item.id))));
+                    }
+                });
+                cartao.append(linha);
+            }
+            agrupador.append(cartao);
+        }
+    }
     function updateList() {
         const query = search.value.trim().toLocaleLowerCase('pt-BR');
         let visible = 0;
@@ -177,35 +260,16 @@
         pendingForm = form;
         confirmExtra.replaceChildren();
         if (form.dataset.approveStudent === 'true') {
-            const template = document.getElementById('approval-vehicles-template');
+            const template = document.getElementById('approval-transport-template');
             if (template) {
                 confirmExtra.append(template.content.cloneNode(true));
-                const picker = confirmExtra.querySelector('fieldset');
-                const searchVehicles = confirmExtra.querySelector('[data-vehicle-search]');
-                const vehicleOptions = [...confirmExtra.querySelectorAll('[data-vehicle-option]')];
-                const pagination = confirmExtra.querySelector('[data-vehicle-pagination]');
-                let vehiclePage = 1;
-                const renderVehiclePage = () => {
-                    const query = searchVehicles?.value.trim().toLocaleLowerCase('pt-BR') || '';
-                    const filtered = vehicleOptions.filter(option => option.dataset.search.toLocaleLowerCase('pt-BR').includes(query));
-                    const totalPages = Math.max(1, Math.ceil(filtered.length / 4));
-                    vehiclePage = Math.min(vehiclePage, totalPages);
-                    vehicleOptions.forEach(option => option.classList.add('hidden'));
-                    filtered.slice((vehiclePage - 1) * 4, vehiclePage * 4).forEach(option => option.classList.remove('hidden'));
-                    pagination?.classList.toggle('hidden', filtered.length <= 4);
-                    pagination?.classList.toggle('flex', filtered.length > 4);
-                    confirmExtra.querySelector('[data-vehicle-page-label]').textContent = `Página ${vehiclePage} de ${totalPages}`;
-                    confirmExtra.querySelector('[data-vehicle-prev]').disabled = vehiclePage === 1;
-                    confirmExtra.querySelector('[data-vehicle-next]').disabled = vehiclePage === totalPages;
-                };
-                searchVehicles?.addEventListener('input', () => { vehiclePage = 1; renderVehiclePage(); });
-                confirmExtra.querySelector('[data-vehicle-prev]')?.addEventListener('click', () => { vehiclePage--; renderVehiclePage(); });
-                confirmExtra.querySelector('[data-vehicle-next]')?.addEventListener('click', () => { vehiclePage++; renderVehiclePage(); });
-                renderVehiclePage();
-                confirmExtra.dataset.requiresVehicles = picker ? 'true' : 'false';
+                const turno = confirmExtra.querySelector('[data-study-shift]');
+                montarAtribuicoes(confirmExtra, '');
+                turno.addEventListener('change', () => montarAtribuicoes(confirmExtra, turno.value));
+                confirmExtra.dataset.requiresTransport = 'true';
             }
         } else {
-            confirmExtra.dataset.requiresVehicles = 'false';
+            confirmExtra.dataset.requiresTransport = 'false';
         }
         document.getElementById('pending-confirm-title').textContent = form.dataset.confirmTitle;
         document.getElementById('pending-confirm-message').textContent = form.dataset.confirmMessage;
@@ -219,21 +283,54 @@
     document.getElementById('pending-confirm-submit').addEventListener('click', () => {
         if (pendingForm) {
             const button = document.getElementById('pending-confirm-submit');
-            if (confirmExtra.dataset.requiresVehicles === 'true') {
-                const selectedIds = [...confirmExtra.querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value);
-                const error = confirmExtra.querySelector('[data-vehicle-error]');
-                if (!selectedIds.length) {
-                    if (error) error.classList.remove('hidden');
+            if (confirmExtra.dataset.requiresTransport === 'true') {
+                const error = confirmExtra.querySelector('[data-transport-error]');
+                const turno = confirmExtra.querySelector('[data-study-shift]').value;
+                const atribuicoes = [];
+                const diasAtivos = new Set();
+                let falha = '';
+                for (const agenda of confirmExtra.querySelectorAll('[data-schedule]')) {
+                    if (!agenda.value) continue;
+                    const dia = agenda.dataset.day;
+                    const sentido = agenda.dataset.direction;
+                    const pickup = confirmExtra.querySelector(`[data-pickup][data-day="${dia}"][data-direction="${sentido}"]`);
+                    const dropoff = confirmExtra.querySelector(`[data-dropoff][data-day="${dia}"][data-direction="${sentido}"]`);
+                    if (!pickup.value || !dropoff.value || pickup.value === dropoff.value) {
+                        falha = `Selecione pontos de embarque e desembarque diferentes para ${diasSemana[Number(dia)].toLowerCase()} (${sentido}).`;
+                        break;
+                    }
+                    diasAtivos.add(dia);
+                    atribuicoes.push({
+                        dia_semana: Number(dia),
+                        programacao_id: Number(agenda.value),
+                        ponto_embarque_id: Number(pickup.value),
+                        ponto_desembarque_id: Number(dropoff.value),
+                    });
+                }
+                for (const dia of diasAtivos) {
+                    const ida = confirmExtra.querySelector(`[data-schedule][data-day="${dia}"][data-direction="ida"]`);
+                    const volta = confirmExtra.querySelector(`[data-schedule][data-day="${dia}"][data-direction="volta"]`);
+                    if (!ida.value || !volta.value) falha = `Selecione ida e volta para ${diasSemana[Number(dia)].toLowerCase()}.`;
+                }
+                if (!turno || !atribuicoes.length || falha) {
+                    error.textContent = falha || 'Selecione o turno e as programações de ida e volta para ao menos um dia.';
+                    error.classList.remove('hidden');
                     return;
                 }
-                selectedIds.forEach(id => {
-                    const input = document.createElement('input');
-                    input.type = 'hidden';
-                    input.name = 'veiculos';
-                    input.value = id;
-                    input.dataset.approvalVehicle = 'true';
-                    pendingForm.append(input);
-                });
+                confirmExtra.querySelectorAll('[data-approval-transport]').forEach(input => input.remove());
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'vinculos_transporte';
+                input.value = JSON.stringify(atribuicoes);
+                input.dataset.approvalTransport = 'true';
+                pendingForm.append(input);
+                confirmExtra.querySelectorAll('[data-approval-shift]').forEach(item => item.remove());
+                const shift = document.createElement('input');
+                shift.type = 'hidden';
+                shift.name = 'turno_estudo';
+                shift.value = turno;
+                shift.dataset.approvalShift = 'true';
+                pendingForm.append(shift);
             }
             button.disabled = true;
             button.textContent = 'Processando…';

@@ -137,6 +137,11 @@
                         </div>
                     </article>
                     {% endif %}
+                    {% if notificacoes_instituicao_ocorrencias %}
+                    <article data-notification-summary data-notification-ids="{% for ocorrencia in notificacoes_instituicao_ocorrencias %}ocorrencia-transporte-{{ ocorrencia.id }} {% endfor %}" class="order-2 relative rounded-2xl border border-orange-200 bg-white p-5 shadow-lg">
+                        <div class="flex items-start gap-4"><span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-orange-100 text-2xl" aria-hidden="true">!</span><div><p class="text-xs font-bold uppercase tracking-wide text-orange-700">Ocorrências de transporte</p><h3 class="mt-1 text-lg font-bold text-slate-900">{{ notificacoes_instituicao_ocorrencias|length }} alerta{% if notificacoes_instituicao_ocorrencias|length != 1 %}s{% endif %} para analisar</h3><p class="mt-1 text-sm text-slate-600">Há desvios de percurso ou divergências recorrentes de ponto.</p><a href="{% url 'painel_gestao_transporte' %}" class="mt-4 inline-flex rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-800">Revisar ocorrências</a></div></div>
+                    </article>
+                    {% endif %}
                     {% if notificacoes_instituicao_rotas %}
                     <article data-notification-summary data-notification-ids="{% for rota in notificacoes_instituicao_rotas %}rota-{{ rota.id }} {% endfor %}" class="order-2 relative rounded-2xl border border-rose-200 bg-white p-5 shadow-lg transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]">
                         <div class="flex items-start gap-4">

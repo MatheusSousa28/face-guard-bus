@@ -2,6 +2,7 @@ from alunos.models import Aluno
 from django.db.models import F, OuterRef, Q, Subquery
 from django.urls import reverse
 from monitoramento.models import Evento
+from monitoramento.models import OcorrenciaTransporte
 from transporte.models import Rota
 
 
@@ -12,6 +13,7 @@ def notificacoes_instituicao(request):
         'exibir_sino_responsavel': False,
         'notificacoes_instituicao_alunos': [],
         'notificacoes_instituicao_rotas': [],
+        'notificacoes_instituicao_ocorrencias': [],
         'notificacoes_instituicao_total': 0,
         'notificacoes_responsavel_aprovacoes': [],
         'notificacoes_responsavel_rotas': [],
@@ -36,6 +38,13 @@ def notificacoes_instituicao(request):
             )
             .select_related('veiculo', 'motorista__usuario')
             .order_by('-interrompida_em', '-pk')
+        )
+        ocorrencias_transporte = list(
+            OcorrenciaTransporte.objects.filter(
+                alerta_instituicao=True, instituicao_vista=False,
+            ).select_related(
+                'viagem__programacao__veiculo', 'aluno',
+            ).order_by('-criada_em', '-pk')[:10]
         )
         historico_alunos = Aluno.objects.filter(
             deleted_at__isnull=True,
@@ -72,6 +81,28 @@ def notificacoes_instituicao(request):
             }
             for rota in historico_rotas
         )
+        historico.extend(
+            {
+                'tipo': 'ocorrencia_transporte',
+                'titulo': (
+                    f'{ocorrencia.get_tipo_display()}'
+                    + (f' · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id else '')
+                ),
+                'mensagem': (
+                    ocorrencia.justificativa
+                    or f"Veículo {ocorrencia.viagem.programacao.veiculo.placa}"
+                ),
+                'enviada_em': ocorrencia.criada_em,
+                'vista': ocorrencia.instituicao_vista,
+                'url': reverse('painel_gestao_transporte'),
+                'url_vista': reverse('marcar_ocorrencia_transporte_vista', args=(ocorrencia.pk,)),
+            }
+            for ocorrencia in OcorrenciaTransporte.objects.filter(
+                alerta_instituicao=True,
+            ).select_related('viagem__programacao__veiculo', 'aluno').order_by(
+                '-criada_em', '-pk',
+            )[:10]
+        )
         historico.sort(
             key=lambda aviso: aviso['enviada_em'].timestamp() if aviso['enviada_em'] else 0,
             reverse=True,
@@ -80,7 +111,8 @@ def notificacoes_instituicao(request):
             'exibir_sino_instituicao': True,
             'notificacoes_instituicao_alunos': alunos,
             'notificacoes_instituicao_rotas': rotas,
-            'notificacoes_instituicao_total': len(alunos) + len(rotas),
+            'notificacoes_instituicao_ocorrencias': ocorrencias_transporte,
+            'notificacoes_instituicao_total': len(alunos) + len(rotas) + len(ocorrencias_transporte),
             'notificacoes_historico': historico[:10],
         })
 
