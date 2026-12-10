@@ -4,6 +4,7 @@ import json
 import random
 import urllib.error
 import urllib.request
+from io import BytesIO
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -12,6 +13,7 @@ from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
+from PIL import Image, ImageDraw
 
 from alunos.models import Aluno
 from monitoramento.models import Evento
@@ -47,21 +49,38 @@ DESTINOS = (
 )
 
 
-def _svg_avatar(seed, adult=False):
+def _png_avatar(seed, adult=False, vehicle=False):
     rng = random.Random(seed)
-    skin = rng.choice(('#f2c6a0', '#d89b72', '#8d5b43', '#f5d2b1'))
-    hair = rng.choice(('#38251e', '#211b18', '#6b3f2a', '#171717'))
-    shirt = rng.choice(CORES)
-    y = 27 if adult else 30
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
-<rect width="160" height="160" rx="24" fill="{rng.choice(('#dbeafe','#fce7f3','#dcfce7','#fef3c7','#ede9fe'))}"/>
-<path d="M25 160c4-38 25-54 55-54s51 16 55 54" fill="{shirt}"/>
-<ellipse cx="80" cy="{y}" rx="35" ry="39" fill="{hair}"/>
-<path d="M46 62c0-22 12-39 34-39s34 17 34 39v15c0 23-14 39-34 39S46 100 46 77z" fill="{skin}"/>
-<path d="M45 65c-4-27 10-46 36-46 25 0 39 17 35 43-10-5-18-17-20-25-12 12-30 19-51 20z" fill="{hair}"/>
-<circle cx="67" cy="68" r="3" fill="#30231d"/><circle cx="93" cy="68" r="3" fill="#30231d"/>
-<path d="M70 87q10 8 20 0" fill="none" stroke="#9a4d4d" stroke-width="3" stroke-linecap="round"/>
-</svg>'''
+    size = (240, 140) if vehicle else (160, 160)
+    image = Image.new(
+        'RGB', size,
+        rng.choice(('#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9fe')),
+    )
+    draw = ImageDraw.Draw(image)
+    if vehicle:
+        draw.rounded_rectangle((22, 28, 211, 111), radius=16, fill='#2563eb')
+        draw.rectangle((38, 39, 95, 71), fill='#bfdbfe')
+        draw.rectangle((103, 39, 157, 71), fill='#bfdbfe')
+        draw.rectangle((165, 39, 196, 71), fill='#bfdbfe')
+        draw.rectangle((29, 79, 207, 95), fill='#facc15')
+        draw.ellipse((48, 95, 84, 131), fill='#1e293b')
+        draw.ellipse((151, 95, 187, 131), fill='#1e293b')
+        draw.ellipse((59, 106, 73, 120), fill='#cbd5e1')
+        draw.ellipse((162, 106, 176, 120), fill='#cbd5e1')
+    else:
+        skin = rng.choice(('#f2c6a0', '#d89b72', '#8d5b43', '#f5d2b1'))
+        hair = rng.choice(('#38251e', '#211b18', '#6b3f2a', '#171717'))
+        shirt = rng.choice(CORES)
+        draw.ellipse((25, 99, 135, 192), fill=shirt)
+        draw.ellipse((42, 18, 118, 111), fill=hair)
+        draw.ellipse((48, 28, 112, 119), fill=skin)
+        draw.pieslice((43, 15, 119, 97), 180, 360, fill=hair)
+        draw.ellipse((66, 67, 72, 73), fill='#30231d')
+        draw.ellipse((89, 67, 95, 73), fill='#30231d')
+        draw.arc((68, 75, 94, 96), 10, 170, fill='#9a4d4d', width=3)
+    output = BytesIO()
+    image.save(output, format='PNG', optimize=True)
+    return output.getvalue()
 
 
 def _osrm_route(start, end):
@@ -372,20 +391,9 @@ class Command(BaseCommand):
         field = getattr(instance, field_name)
         if field:
             return
-        if vehicle:
-            content = (
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 140">'
-                '<rect width="240" height="140" rx="20" fill="#dbeafe"/>'
-                '<path d="M28 35h150l30 42v35H28z" fill="#2563eb"/>'
-                '<path d="M42 45h58v30H42zm68 0h55l22 30h-77z" fill="#bfdbfe"/>'
-                '<circle cx="70" cy="112" r="17" fill="#1e293b"/><circle cx="177" cy="112" r="17" fill="#1e293b"/>'
-                '</svg>'
-            )
-        else:
-            content = _svg_avatar(seed, adult)
         getattr(instance, field_name).save(
-            f'avatar-cenario-{seed % 12}.svg',
-            ContentFile(content.encode('utf-8')),
+            f'avatar-cenario-{seed % 12}.png',
+            ContentFile(_png_avatar(seed, adult, vehicle)),
             save=False,
         )
         instance.save(update_fields=[field_name])
