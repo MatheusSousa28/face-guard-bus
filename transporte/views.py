@@ -884,6 +884,7 @@ def api_frota_mapa_unificada(request):
     alunos_abordo = [aluno for aluno in alunos_historico if aluno['a_bordo']]
     alunos_previstos = []
     ocupacao_trechos_json = []
+    pontos_trecho_json = []
     vagas_reservadas = 0
     if rota.viagem_id:
         vinculos_viagem = VinculoTransporte.objects.filter(
@@ -900,7 +901,7 @@ def api_frota_mapa_unificada(request):
             status_presenca = (
                 'A bordo' if status_atual.get('a_bordo')
                 else 'Desembarcou' if status_atual.get('embarcou')
-                else 'Não embarcou' if rota.viagem.status == Viagem.STATUS_CONCLUIDA
+                else 'Ausente' if not rota.ativa or rota.viagem.status == Viagem.STATUS_CONCLUIDA
                 else 'Aguardando embarque'
             )
             alunos_previstos.append({
@@ -914,14 +915,31 @@ def api_frota_mapa_unificada(request):
             })
         vagas_reservadas = vinculos_viagem.count()
         from .services import calcular_ocupacao_trechos
-        for trecho in calcular_ocupacao_trechos(
+        trechos = calcular_ocupacao_trechos(
             rota.viagem.programacao, rota.viagem.data.weekday(),
-        ):
+        )
+        palette = ('#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#4f46e5')
+        point_colors = {}
+        paradas_rota = list(rota.viagem.programacao.rota.paradas.all())
+        for parada in paradas_rota:
+            point_colors[parada.pk] = (
+                '#ffffff' if parada.ordem == 1 else
+                '#111827' if parada.pk == paradas_rota[-1].pk else
+                palette[(parada.ordem - 2) % len(palette)]
+            )
+            pontos_trecho_json.append({
+                'id': parada.pk, 'ordem': parada.ordem, 'nome': parada.nome,
+                'latitude': float(parada.latitude), 'longitude': float(parada.longitude),
+                'cor': point_colors[parada.pk],
+            })
+        for trecho in trechos:
             ocupacao_trechos_json.append({
                 'de': trecho['de'].nome,
                 'ate': trecho['ate'].nome,
                 'alunos': trecho['alunos'],
                 'disponiveis': trecho['disponiveis'],
+                'cor_de': point_colors.get(trecho['de'].pk, palette[0]),
+                'cor_ate': point_colors.get(trecho['ate'].pk, palette[1]),
             })
 
     estado_gps = obter_estado_gps(rota, pontos[-1] if pontos else None, agora)
@@ -963,7 +981,8 @@ def api_frota_mapa_unificada(request):
             'ocorrencias': sum(1 for evento in Evento.objects.filter(rota=rota, tipo='desconhecido')),
         },
         'trajeto': [{'latitude': float(p.latitude), 'longitude': float(p.longitude)} for p in pontos],
-        'eventos': eventos_json, 'paradas': paradas, 'alertas': alertas_json,
+        'eventos': eventos_json, 'paradas': paradas, 'pontos_trecho': pontos_trecho_json,
+        'alertas': alertas_json,
         'alunos_abordo': alunos_abordo,
         'posicao_atual': ({
             'latitude': float(pontos[-1].latitude),

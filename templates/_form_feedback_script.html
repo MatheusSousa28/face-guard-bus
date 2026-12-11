@@ -68,15 +68,76 @@
                     control.placeholder = 'DD/MM/AAAA';
                     control.classList.add('cursor-text');
                     if (window.flatpickr) {
-                        window.flatpickr(control, {
+                        const rangeStart=control.id==='data-inicio', rangeEnd=control.id==='data-fim';
+                        const startControl=rangeStart?control:rangeEnd?document.getElementById('data-inicio'):null;
+                        const endControl=rangeEnd?control:rangeStart?document.getElementById('data-fim'):null;
+                        const fp=window.flatpickr(control, {
                             allowInput: true,
                             disableMobile: true,
                             dateFormat: 'd/m/Y',
+                            monthSelectorType: 'static',
                             locale: window.flatpickr.l10ns?.pt || 'default',
                             maxDate: maxDate || undefined,
                             minDate: minDate || undefined,
+                            onReady: (_,__,instance) => installCalendarPickers(instance),
+                            onChange: selectedDates => {
+                                if (!startControl || !endControl) return;
+                                const start=startControl._flatpickr?.selectedDates[0]||null;
+                                const end=endControl._flatpickr?.selectedDates[0]||null;
+                                if (start && end && end<=start) endControl._flatpickr.clear();
+                                if (start) endControl._flatpickr.set('minDate',new Date(start.getFullYear(),start.getMonth(),start.getDate()+1));
+                                else endControl._flatpickr.set('minDate',null);
+                                if (end) startControl._flatpickr.set('maxDate',new Date(end.getFullYear(),end.getMonth(),end.getDate()-1));
+                                else startControl._flatpickr.set('maxDate',null);
+                                if (selectedDates.length) {
+                                    const selected=selectedDates[0];
+                                    if (rangeStart && end && selected>=end) instance.clear();
+                                    if (rangeEnd && start && selected<=start) instance.clear();
+                                }
+                            },
                         });
+                        if (rangeStart || rangeEnd) {
+                            control.addEventListener('change',()=>{
+                                const start=dateToIso(startControl?.value), end=dateToIso(endControl?.value);
+                                if(start&&end&&end<=start) {
+                                    endControl._flatpickr?.clear();
+                                    const startDate=isoToLocalDate(start);
+                                    endControl._flatpickr?.set('minDate',new Date(startDate.getFullYear(),startDate.getMonth(),startDate.getDate()+1));
+                                }
+                            });
+                        }
                     }
+                });
+            };
+            const installCalendarPickers = instance => {
+                const calendar=instance.calendarContainer;
+                if(calendar.dataset.faceguardPickers==='true')return;
+                calendar.dataset.faceguardPickers='true';
+                const picker=document.createElement('div');
+                picker.className='faceguard-calendar-picker hidden';
+                picker.setAttribute('role','dialog');
+                picker.setAttribute('aria-label','Selecionar mês ou ano');
+                calendar.append(picker);
+                const yearInput=calendar.querySelector('.numInputWrapper input');
+                if(yearInput){yearInput.readOnly=true;yearInput.setAttribute('aria-label','Selecionar ano');}
+                let mode='month', yearPage=Math.floor(instance.currentYear/12)*12;
+                const render=()=>{
+                    const years=Array.from({length:12},(_,i)=>yearPage+i);
+                    const months=window.flatpickr.l10ns?.pt?.months?.longhand||[];
+                    picker.innerHTML=mode==='month'
+                        ? `<div class="faceguard-calendar-grid">${months.map((label,index)=>`<button type="button" data-month="${index}" class="faceguard-calendar-option">${label}</button>`).join('')}</div>`
+                        : `<div class="faceguard-calendar-year-controls"><button type="button" data-year-page="-1" aria-label="Anos anteriores">Anterior</button><span>${years[0]}–${years[11]}</span><button type="button" data-year-page="1" aria-label="Anos seguintes">Próxima</button></div><div class="faceguard-calendar-grid">${years.map(year=>`<button type="button" data-year="${year}" class="faceguard-calendar-option">${year}</button>`).join('')}</div>`;
+                    picker.querySelectorAll('[data-month]').forEach(button=>button.classList.toggle('is-selected',Number(button.dataset.month)===instance.currentMonth));
+                    picker.querySelectorAll('[data-year]').forEach(button=>button.classList.toggle('is-selected',Number(button.dataset.year)===instance.currentYear));
+                    picker.classList.remove('hidden');
+                };
+                calendar.addEventListener('click',event=>{
+                    if(event.target.closest('.cur-month')){mode='month';render();}
+                    else if(event.target.closest('.numInputWrapper')){mode='year';yearPage=Math.floor(instance.currentYear/12)*12;render();}
+                    else if(event.target.closest('[data-month]')){instance.changeMonth(Number(event.target.closest('[data-month]').dataset.month));picker.classList.add('hidden');}
+                    else if(event.target.closest('[data-year]')){instance.changeYear(Number(event.target.closest('[data-year]').dataset.year));picker.classList.add('hidden');}
+                    else if(event.target.closest('[data-year-page]')){yearPage+=Number(event.target.closest('[data-year-page]').dataset.yearPage)*12;render();}
+                    else if(!event.target.closest('.faceguard-calendar-picker'))picker.classList.add('hidden');
                 });
             };
 
@@ -213,8 +274,9 @@
                         message = readableNativeError(control);
                     }
                     const shouldShow = show || control.dataset.validationTouched === 'true';
-                    error.textContent = shouldShow ? message : '';
-                    error.classList.toggle('hidden', !shouldShow || !message);
+                    const showMessage=shouldShow && !control.hasAttribute('data-no-validation-message');
+                    error.textContent = showMessage ? message : '';
+                    error.classList.toggle('hidden', !showMessage || !message);
                     control.classList.toggle('border-red-500', shouldShow && Boolean(message));
                     control.classList.toggle('border-green-500', shouldShow && !message && Boolean(value || control.checked));
                     control.setAttribute('aria-invalid', String(shouldShow && Boolean(message)));

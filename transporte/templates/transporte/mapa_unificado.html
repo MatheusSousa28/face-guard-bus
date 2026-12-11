@@ -11,6 +11,25 @@
     .fleet-progress::after { content:""; display:block; width:36%; height:100%; border-radius:9999px; background:#2563eb; animation:fleet-progress 1.15s ease-in-out infinite; }
     .fleet-tooltip { border:0 !important; border-radius:14px !important; padding:0 !important; box-shadow:0 12px 32px #0f172a2b !important; overflow:hidden; }
     .fleet-tooltip::before { display:none !important; }
+    .monitor-filter-drawer { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .32s ease,opacity .24s ease; }
+    .monitor-filter-drawer[data-open="true"] { grid-template-rows:1fr; opacity:1; }
+    .monitor-filter-drawer-inner { min-height:0; overflow:hidden; }
+    #mapa-frota { transition:height .32s ease; }
+    .route-detail-card { width:100%; }
+    .route-list-item { min-width:0; }
+    .route-student-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; }
+    .route-student-status { grid-column:2; justify-self:start; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    .route-page-controls { display:flex; flex-direction:column; align-items:center; gap:.65rem; }
+    .route-page-buttons { display:flex; width:100%; justify-content:space-between; gap:.5rem; }
+    .route-event-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+    .route-map-legend:empty { display:none; }
+    @media (min-width:1280px) {
+        .route-student-row { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+        .route-student-status { grid-column:auto; justify-self:end; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+        .monitor-filter-drawer, #mapa-frota { transition:none; }
+    }
     .fleet-bus-pin { width:42px; height:42px; border:3px solid white; border-radius:50% 50% 50% 0; transform:rotate(-45deg); box-shadow:0 3px 12px #0f172a55; display:grid; place-items:center; }
     .fleet-bus-glyph { width:22px; height:22px; display:block; transform:rotate(45deg); background:#fff; -webkit-mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; }
     .fleet-bus-cluster { display:grid; width:46px; height:46px; place-items:center; border:3px solid #fff; border-radius:50%; background:#1d4ed8; color:#fff; font-size:14px; font-weight:800; box-shadow:0 3px 12px #0f172a66; }
@@ -27,21 +46,24 @@
         <button id="aba-historico" type="button" role="tab" aria-selected="false" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Histórico de rotas</button>
     </div>
     <section id="indicadores" class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-live="polite"></section>
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-[350px_minmax(0,1fr)]">
+    <div id="monitoring-layout" class="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[350px_minmax(0,1fr)]">
         <aside id="painel-lista-rotas" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <div class="flex items-center justify-between border-b p-4">
                 <h2 id="titulo-lista" class="font-bold text-gray-900">Rotas em andamento</h2>
             </div>
             <div class="p-4">
-                <label class="mb-1 block text-sm font-semibold text-gray-700" for="pesquisa-rota">Pesquisar rota, ônibus ou motorista</label>
-                <input id="pesquisa-rota" type="search" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa ou nome" data-no-counter="true">
-                <div id="filtros-historico" class="mb-3 hidden space-y-2">
-                    <div class="grid grid-cols-2 gap-2">
-                        <label class="text-xs font-semibold text-gray-600">De<input id="data-inicio" type="date" class="mt-1 w-full rounded border p-2 text-sm"></label>
-                        <label class="text-xs font-semibold text-gray-600">Até<input id="data-fim" type="date" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                <button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters-panel" class="mb-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">Exibir filtros de pesquisa</button>
+                <div id="filters-panel" class="monitor-filter-drawer" data-open="false" aria-hidden="true" inert>
+                  <div class="monitor-filter-drawer-inner">
+                    <label class="mb-1 block text-sm font-semibold text-gray-700" for="pesquisa-rota">Pesquisar rota, ônibus ou motorista</label>
+                    <input id="pesquisa-rota" type="search" maxlength="100" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa ou nome" data-no-counter="true">
+                    <div id="filtros-historico" class="mb-3 hidden space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="text-xs font-semibold text-gray-600">De<input id="data-inicio" type="date" maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                            <label class="text-xs font-semibold text-gray-600">Até<input id="data-fim" type="date" maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                        </div>
                     </div>
-                </div>
-                <div class="mb-3">
+                    <div class="mb-3">
                     <div class="mb-1 flex items-center justify-between">
                         <span id="situacao-label" class="text-sm font-semibold text-gray-700">Situação</span>
                         <details class="group relative">
@@ -62,28 +84,26 @@
                             <option value="sem_sinal">Sem sinal</option>
                             <option value="interrompida">Interrompida</option>
                         </select>
-                        <button id="filtro-situacao-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="situacao-label filtro-situacao-valor" class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-left text-sm text-slate-700 shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none transition focus-visible:ring-2 focus-visible:ring-slate-300">
+                        <button id="filtro-situacao-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="situacao-label filtro-situacao-valor" class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-left text-sm text-slate-700 outline-none transition focus-visible:ring-2 focus-visible:ring-slate-300">
                             <span id="filtro-situacao-valor">Todas as situações</span>
                         </button>
                         <div id="filtro-situacao-menu" class="absolute left-0 right-0 top-full hidden overflow-hidden rounded-b-xl border border-t-0 border-slate-300 bg-white shadow-[0_10px_18px_rgba(15,23,42,0.16)]" role="listbox" aria-labelledby="situacao-label"></div>
                     </div>
-                </div>
-                <div class="mb-3" data-monitor-filter="aluno">
+                    </div>
+                    <div class="mb-3" data-monitor-filter="aluno">
                     <label class="mb-1 block text-sm font-semibold text-gray-700" for="busca-aluno-filtro">Aluno</label>
                     <div class="relative">
-                        <input id="busca-aluno-filtro" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-aluno-filtro" placeholder="Digite para pesquisar aluno" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
+                            <input id="busca-aluno-filtro" type="search" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-aluno-filtro" placeholder="Digite para pesquisar aluno" data-no-counter="true" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
                         <input id="filtro-aluno" type="hidden">
                         <div id="opcoes-aluno-filtro" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="listbox"></div>
                     </div>
-                </div>
+                    </div>
                 {% if user.instituicao or user.is_superuser %}
-                <div class="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <button id="more-filters-toggle" type="button" aria-expanded="false" aria-controls="more-filters-panel" class="w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-slate-700 shadow-sm transition duration-200 hover:bg-slate-100 hover:shadow">Mais filtros</button>
-                    <div id="more-filters-panel" class="mt-3 hidden space-y-3">
+                    <div class="mb-3 space-y-3">
                         <div data-monitor-filter="motorista">
                             <label class="mb-1 block text-sm font-semibold text-gray-700" for="busca-motorista-filtro">Motorista</label>
                             <div class="relative">
-                                <input id="busca-motorista-filtro" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-motorista-filtro" placeholder="Digite para pesquisar motorista" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
+                                <input id="busca-motorista-filtro" type="search" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-motorista-filtro" placeholder="Digite para pesquisar motorista" data-no-counter="true" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
                                 <input id="filtro-motorista" type="hidden">
                                 <div id="opcoes-motorista-filtro" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="listbox"></div>
                             </div>
@@ -91,14 +111,15 @@
                         <div data-monitor-filter="veiculo">
                             <label class="mb-1 block text-sm font-semibold text-gray-700" for="busca-veiculo-filtro">Ônibus</label>
                             <div class="relative">
-                                <input id="busca-veiculo-filtro" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-veiculo-filtro" placeholder="Digite para pesquisar ônibus" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
+                                <input id="busca-veiculo-filtro" type="search" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opcoes-veiculo-filtro" placeholder="Digite para pesquisar ônibus" data-no-counter="true" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
                                 <input id="filtro-veiculo" type="hidden">
                                 <div id="opcoes-veiculo-filtro" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="listbox"></div>
                             </div>
                         </div>
                     </div>
-                </div>
                 {% endif %}
+                  </div>
+                </div>
                 <p id="estado-lista" class="mb-2 text-sm text-gray-500" aria-live="polite"></p>
                 <div id="lista-rotas" class="max-h-[52vh] space-y-2 overflow-y-auto pr-1"></div>
                 <div id="paginacao-historico" class="mt-4 hidden border-t pt-3">
@@ -111,28 +132,22 @@
                 </div>
             </div>
         </aside>
-        <section class="min-w-0">
-            <div class="relative">
-                <div id="mapa-frota" class="z-0 h-[55vh] min-h-[380px] w-full rounded-xl border border-gray-200 shadow-sm"></div>
+        <section id="painel-mapa" class="flex min-h-[430px] min-w-0 flex-col">
+            <div id="mapa-frota-container" class="relative min-h-[380px] flex-1">
+                <div id="mapa-frota" class="z-0 h-full min-h-[380px] w-full rounded-xl border border-gray-200 shadow-sm"></div>
                 <div id="carregando-mapa" class="absolute inset-0 z-[1000] hidden items-center justify-center rounded-xl bg-white/75 backdrop-blur-[2px]" role="status" aria-live="polite">
                     <div class="rounded-xl bg-white px-6 py-4 text-center shadow-lg"><span class="text-sm font-bold text-slate-800">Carregando rota...</span><div class="fleet-progress mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-blue-100"></div></div>
                 </div>
             </div>
-            <div id="legenda-mapa" class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600">
-                <span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2" data-legend-route></i>Início</span>
-                <span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2 bg-emerald-500" data-legend-route></i>Embarque</span>
-                <span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2 bg-rose-500" data-legend-route></i>Desembarque</span>
-                <span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2 bg-sky-300" data-legend-route></i>Parada estimada</span>
-                <span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2 bg-slate-500" data-legend-route></i>Fim / posição atual</span>
-                <span id="legenda-onibus" class="flex items-center gap-2"><i class="h-3 w-3 rounded-full" style="background:#2563eb"></i>Ônibus</span>
+            <div id="legenda-mapa" class="route-map-legend mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600" aria-live="polite">
             </div>
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
-            <section id="detalhes-rota" class="mt-4 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
-            {% if user.instituicao or user.is_superuser %}
-            <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
-            {% endif %}
         </section>
     </div>
+    <section id="detalhes-rota" class="route-detail-card mt-4 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
+    {% if user.instituicao or user.is_superuser %}
+    <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
+    {% endif %}
     {% if user.instituicao or user.is_superuser %}{% include 'usuarios/_resumo_monitoramento.html' %}{% endif %}
 </main>
 <div id="carregando-aba" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
@@ -149,6 +164,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const filterApi = new URL('{% url "api_filtros_monitoramento" %}', location.origin);
     const positionApiTemplate = '{% url "api_posicao_rota" 0 %}';
     const mapa = L.map('mapa-frota').setView([-15.7801, -47.9292], 12);
+    const mapResizeObserver=new ResizeObserver(()=>mapa.invalidateSize({pan:false}));
+    mapResizeObserver.observe($('mapa-frota-container'));
     const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
     const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : '');
     L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(mapa);
@@ -219,12 +236,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const initialTab=initialQuery.get('contexto')==='historico'?'historico':'ativas';
     const initialRoute=initialQuery.get('rota');
     const initialPage=Math.max(1,Number.parseInt(initialQuery.get('pagina')||'1',10)||1);
-    $('more-filters-toggle')?.addEventListener('click', event => {
-        const button=event.currentTarget, panel=$('more-filters-panel');
+    $('filters-toggle').addEventListener('click',event=>{
+        const button=event.currentTarget, panel=$('filters-panel');
         const open=button.getAttribute('aria-expanded')!=='true';
         button.setAttribute('aria-expanded',String(open));
-        panel.classList.toggle('hidden',!open);
-        panel.classList.toggle('animate-[fadeIn_.2s_ease-out]',open);
+        button.textContent=open?'Ocultar filtros de pesquisa':'Exibir filtros de pesquisa';
+        panel.dataset.open=String(open);
+        panel.setAttribute('aria-hidden',String(!open));
+        panel.toggleAttribute('inert',!open);
+        panel.addEventListener('transitionend',event=>{
+            if(event.propertyName==='grid-template-rows')mapa.invalidateSize({pan:false});
+        },{once:true});
+        requestAnimationFrame(()=>mapa.invalidateSize({pan:false}));
     });
     let tab = initialTab, selected = initialRoute, page = initialPage, pages = 1, renderedActivePage = null, refreshTimer, selectedPositionTimer, requestCounter = 0, listRequestCounter = 0, selectedPositionRequestCounter = 0, selectedPositionInFlight = false, routeCards = [], mapRequestCounter = 0, pendingRouteLoad = null;
     let mapFocusTimer=null, lastMapInteraction=0, lastActivePositions=[];
@@ -348,13 +371,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const params = () => {
         const p = new URLSearchParams({contexto: tab === 'ativas' ? 'ativas' : 'historico'});
+        const dateIso=id=>window.faceguardDateToIso?.($(id).value)||'';
         if ($('pesquisa-rota').value.trim()) p.set('q', $('pesquisa-rota').value.trim());
         if ($('filtro-situacao').value) p.set('situacao', $('filtro-situacao').value);
         ['aluno','motorista','veiculo'].forEach(key => { const filter=$(`filtro-${key}`); if(filter?.value)p.set(key,filter.value); });
         p.set('pagina', String(page));
         if (tab === 'historico') {
-            if ($('data-inicio').value) p.set('data_inicio', $('data-inicio').value);
-            if ($('data-fim').value) p.set('data_fim', $('data-fim').value);
+            if (dateIso('data-inicio')) p.set('data_inicio', dateIso('data-inicio'));
+            if (dateIso('data-fim')) p.set('data_fim', dateIso('data-fim'));
         }
         return p;
     };
@@ -371,9 +395,9 @@ document.addEventListener('DOMContentLoaded', () => {
         else url.searchParams.delete('situacao');
         ['aluno','motorista','veiculo'].forEach(key => { const filter=$(`filtro-${key}`); if(filter?.value)url.searchParams.set(key,filter.value); else url.searchParams.delete(key); });
         if(tab==='historico'){
-            if($('data-inicio').value)url.searchParams.set('data_inicio',$('data-inicio').value);
+            if(window.faceguardDateToIso?.($('data-inicio').value))url.searchParams.set('data_inicio',window.faceguardDateToIso($('data-inicio').value));
             else url.searchParams.delete('data_inicio');
-            if($('data-fim').value)url.searchParams.set('data_fim',$('data-fim').value);
+            if(window.faceguardDateToIso?.($('data-fim').value))url.searchParams.set('data_fim',window.faceguardDateToIso($('data-fim').value));
             else url.searchParams.delete('data_fim');
         }
         history.replaceState({rota:selected,contexto:tab},'',url);
@@ -508,6 +532,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 else throw new Error('Não foi possível carregar os detalhes da rota.');
             } else {
                 $('detalhes-rota').classList.add('hidden');
+                $('legenda-mapa').innerHTML='';
                 $('mensagem-mapa').textContent = tab === 'ativas' ? 'Selecione uma rota para exibir sua posição e trajeto no mapa.' : 'Selecione uma rota histórica para carregar o trajeto completo.';
                 if (tab === 'ativas' && data.posicoes_ativas.length && !mapFocusTimer) fitVehicles(data.posicoes_ativas);
                 else if (tab === 'historico') { layerRoutes.clearLayers(); }
@@ -623,9 +648,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 .bindTooltip(html,{sticky:true,className:'fleet-tooltip',direction:'top',offset:[0,-8]}).addTo(layerRoutes);
         });
     }
-    function updateLegend(color) {
-        document.querySelectorAll('[data-legend-route]').forEach(el=>el.style.borderColor=color);
-        $('legenda-onibus').innerHTML=`<i class="h-3 w-3 rounded-full" style="background:${color}"></i>Ônibus`;
+    function legendItem(color,label,filled=true) {
+        const borderColor=color==='#ffffff'?'#334155':color;
+        return `<span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2" style="border-color:${borderColor};${filled?`background:${color};`:''}"></i>${safe(label)}</span>`;
+    }
+    function updateLegend(data,color) {
+        const r=data.rota, entries=[];
+        if(data.trajeto.length) {
+            entries.push(legendItem('#ffffff','Início da rota',false));
+            if(data.trajeto.length>1)entries.push(legendItem(r.ativa?'#2563eb':'#111827',r.ativa?'Posição GPS atual':'Fim da rota'));
+            entries.push(`<span class="flex items-center gap-2"><i class="h-1 w-4 rounded" style="background:${color}"></i>Trajeto</span>`);
+        }
+        (data.pontos_trecho||[]).forEach(point=>entries.push(legendItem(point.cor,point.nome)));
+        if(data.eventos.some(e=>e.tipo==='Embarque'))entries.push(legendItem('#10b981','Embarque'));
+        if(data.eventos.some(e=>e.tipo==='Desembarque'))entries.push(legendItem('#f43f5e','Desembarque'));
+        if(data.paradas.length)entries.push(legendItem('#7dd3fc','Parada estimada'));
+        if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(r.id)))entries.push(legendItem(color,'Ônibus'));
+        $('legenda-mapa').innerHTML=entries.join('');
     }
     let lastSelectedRouteData=null;
     function renderDetails(data,{focusMap=false}={}) {
@@ -638,26 +677,31 @@ document.addEventListener('DOMContentLoaded', () => {
             if(!oldImages.has(url))oldImages.set(url,[]);
             oldImages.get(url).push(image);
         });
-        updateLegend(color);
+        updateLegend(data,color);
         layerRoutes.clearLayers();
         const coords = data.trajeto.map(p=>[p.latitude,p.longitude]);
         if (coords.length) {
             L.polyline(coords,{color,weight:6,opacity:.9}).addTo(layerRoutes);
             L.circleMarker(coords[0],{radius:9,color,weight:3,fillColor:'#fff',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>🚩 Início do trajeto</strong><p class="mt-1 text-xs text-slate-600">${safe(r.inicio||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
-            if (coords.length > 1) L.circleMarker(coords[coords.length-1],{radius:9,color,weight:3,fillColor:r.ativa?'#64748b':'#fff',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>${r.ativa?'📍 Posição mais recente':'🏁 Fim do trajeto'}</strong><p class="mt-1 text-xs text-slate-600">${safe(r.fim||r.ultima_atualizacao||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
+            if (coords.length > 1) L.circleMarker(coords[coords.length-1],{radius:9,color:r.ativa?'#2563eb':'#111827',weight:3,fillColor:r.ativa?'#2563eb':'#111827',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>${r.ativa?'Posição GPS atual':'Fim da rota'}</strong><p class="mt-1 text-xs text-slate-600">${safe(r.fim||r.ultima_atualizacao||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
             if(focusMap)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16});
         } else $('mensagem-mapa').textContent='Esta rota não possui coordenadas GPS registradas.';
+        (data.pontos_trecho||[]).filter(point=>point.ordem!==1&&point.ordem!==Math.max(...data.pontos_trecho.map(item=>item.ordem))).forEach(point=>L.circleMarker([point.latitude,point.longitude],{radius:7,color:'#fff',weight:2,fillColor:point.cor,fillOpacity:1})
+            .bindTooltip(`<div class="p-3"><strong>${safe(point.nome)}</strong></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
         addRouteEvents(data.eventos,color);
         data.paradas.forEach(s=>L.circleMarker([s.latitude,s.longitude],{radius:8,color,weight:3,fillColor:'#7dd3fc',fillOpacity:.95}).bindTooltip(`<div class="p-3"><strong>⏸ Parada estimada</strong><p class="mt-1 text-xs text-slate-600">${safe(s.inicio)}–${safe(s.fim)} · ${s.duracao_minutos} min</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
         const board = data.alunos_abordo, history = r.alunos_historico, planned = r.alunos_previstos || [];
+        const eventGroups=new Map();
+        data.eventos.forEach(ev=>{const key=ev.aluno_id||ev.aluno;if(!eventGroups.has(key))eventGroups.set(key,[]);eventGroups.get(key).push(ev);});
+        const groupedEvents=[...eventGroups.values()];
         const maximumCapacity=Number(r.capacidade)||0;
         $('detalhes-rota').classList.remove('hidden');
         $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Rota #${r.id}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.interrompida?'Interrompida':r.ativa?'Em andamento':'Concluída'}</span></div>
          <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span>🟢 ${safe(r.inicio||'Início n/d')}</span><span>⏱ ${duration(r.duracao_segundos)}</span><span data-selected-gps-status>📡 ${safe(r.gps_status)}</span><span>🏁 ${safe(r.fim||'Em andamento')}</span></div></div>
           <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">${[['🟢','Embarques',r.embarques,'#10b981','registros'],['🔵','Desembarques',r.desembarques,'#0ea5e9','registros'],['👥','A bordo',`${r.passageiros_presentes ?? board.length}/${maximumCapacity}`,'#059669','presentes / capacidade máxima'],['🎟️','Vagas reservadas',`${r.vagas_reservadas ?? 0}/${maximumCapacity}`,'#d97706','vínculos / capacidade máxima'],['🧒','Alunos na execução',r.total_alunos,'#7c3aed','alunos únicos com eventos']].map(([icon,label,value,accent,description])=>`<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${label}</span><span>${icon}</span></div><p class="mt-1 text-xl font-bold">${value}</p><p class="mt-0.5 text-[10px] text-gray-500">${description}</p></article>`).join('')}</div>
-        ${r.ocupacao_trechos?.length?`<section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 font-bold">Reservas por trecho</h3><div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">${r.ocupacao_trechos.map(t=>`<div class="rounded-lg bg-slate-50 p-3 text-sm"><strong>${safe(t.de)} a ${safe(t.ate)}</strong><span class="mt-1 block text-gray-600">${t.alunos} de ${maximumCapacity} vagas reservadas</span></div>`).join('')}</div></section>`:''}
+         ${r.ocupacao_trechos?.length?`<section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 font-bold">Reservas por trecho</h3><div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">${r.ocupacao_trechos.map(t=>`<div class="rounded-lg bg-slate-50 p-3 text-sm"><strong><i class="mr-1 inline-block h-3 w-3 rounded-full" style="background:${safe(t.cor_de)}"></i>${safe(t.de)} a <i class="ml-1 mr-1 inline-block h-3 w-3 rounded-full" style="background:${safe(t.cor_ate)}"></i>${safe(t.ate)}</strong><span class="mt-1 block text-gray-600">${t.alunos} de ${maximumCapacity} vagas reservadas</span></div>`).join('')}</div></section>`:''}
         <div class="mt-5 grid gap-5 lg:grid-cols-3"><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">🟢 A bordo agora <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">${board.length}</span></h3>${paginatedList(board,listKey('board'),studentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">🎟️ Alunos previstos <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">${planned.length}</span></h3>${paginatedList(planned,listKey('planned'),plannedStudentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">🧒 Passaram pela rota <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">${history.length}</span></h3>${paginatedList(history,listKey('history'),studentList)}</section></div>
-        <section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 font-bold">🕘 Eventos da rota <span class="text-xs font-normal text-gray-500">${data.eventos.length}</span></h3>${paginatedList(data.eventos,listKey('events'),eventList)}</section>
+         <section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 font-bold">🕘 Eventos da rota <span class="text-xs font-normal text-gray-500">${data.eventos.length}</span></h3>${paginatedList(groupedEvents,listKey('events'),eventList)}</section>
         ${r.ocorrencias?`<p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">${r.ocorrencias} ocorrência(s) de face desconhecida registradas.</p>`:''}`;
         $('detalhes-rota').querySelectorAll('img[data-image-url]').forEach(image=>{
             const matches=oldImages.get(image.dataset.imageUrl);
@@ -677,27 +721,27 @@ document.addEventListener('DOMContentLoaded', () => {
     const detailPages = new Map();
     function paginatedList(items, key, renderer) {
         if (!items.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum registro.</p>';
-        const pageSize=3, totalPages=Math.ceil(items.length/pageSize), page=Math.min(detailPages.get(key)||1,totalPages);
+        const pageSize=5, totalPages=Math.ceil(items.length/pageSize), page=Math.min(detailPages.get(key)||1,totalPages);
         detailPages.set(key,page);
         const start=(page-1)*pageSize, controls=totalPages>1
-            ? `<div class="mt-3 flex items-center justify-between border-t pt-3"><button type="button" data-list-page="${key}" data-page="${page-1}" ${page===1?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Anterior</button><span class="text-xs text-gray-500">Página ${page} de ${totalPages} · ${items.length} registros</span><button type="button" data-list-page="${key}" data-page="${page+1}" ${page===totalPages?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Próxima</button></div>`
+            ? `<div class="route-page-controls mt-3 border-t pt-3"><span class="text-center text-xs text-gray-500">Página ${page} de ${totalPages} · ${items.length} registros</span><div class="route-page-buttons"><button type="button" data-list-page="${key}" data-page="${page-1}" ${page===1?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Anterior</button><button type="button" data-list-page="${key}" data-page="${page+1}" ${page===totalPages?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Próxima</button></div></div>`
             : '';
         return `${renderer(items.slice(start,start+pageSize))}${controls}`;
     }
     function studentList(students) {
-        return `<ul class="space-y-1.5">${students.map(s=>`<li class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-100 px-2 py-1.5 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0 flex-1"><strong class="block truncate text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block truncate text-[10px] text-gray-500">${s.hora_embarque?`Embarque ${safe(s.hora_embarque)}`:''}${s.hora_desembarque?` · Desembarque ${safe(s.hora_desembarque)}`:''}</span></span><span class="shrink-0 rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${s.a_bordo?'A bordo':'Desceu'}</span></li>`).join('')}</ul>`;
+        return `<ul class="space-y-1.5">${students.map(s=>`<li class="route-student-row gap-2 rounded-lg border border-gray-100 px-2 py-2 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0"><strong class="block break-words text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block whitespace-normal break-words text-[10px] text-gray-500">${s.hora_embarque?`Embarque ${safe(s.hora_embarque)}`:''}${s.hora_desembarque?` · Desembarque ${safe(s.hora_desembarque)}`:''}</span></span><span class="route-student-status rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${s.a_bordo?'A bordo':'Desceu'}</span></li>`).join('')}</ul>`;
     }
     function plannedStudentList(students) {
-        return `<ul class="space-y-1.5">${students.map(s=>`<li class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-100 px-2 py-1.5 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0 flex-1"><strong class="block truncate text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block truncate text-[10px] text-gray-500" title="Embarque: ${safe(s.ponto_embarque)} · Desembarque: ${safe(s.ponto_desembarque)}">Embarque ${safe(s.ponto_embarque)} · Desembarque ${safe(s.ponto_desembarque)}</span></span><span class="shrink-0 rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${safe(s.status)}</span></li>`).join('')}</ul>`;
+        return `<ul class="space-y-1.5">${students.map(s=>`<li class="route-student-row gap-2 rounded-lg border border-gray-100 px-2 py-2 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0"><strong class="block break-words text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block whitespace-normal break-words text-[10px] text-gray-500" title="Embarque: ${safe(s.ponto_embarque)} · Desembarque: ${safe(s.ponto_desembarque)}">Embarque ${safe(s.ponto_embarque)} · Desembarque ${safe(s.ponto_desembarque)}</span></span><span class="route-student-status rounded-full px-1.5 py-1 text-[10px] font-bold ${s.status==='Aguardando embarque'?'bg-amber-100 text-amber-800':s.status==='Ausente'?'bg-rose-100 text-rose-800':s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${safe(s.status)}</span></li>`).join('')}</ul>`;
     }
     function eventList(events) {
-        return `<ol class="space-y-2">${events.map(ev=>`<li class="flex items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">${avatar(ev.foto,ev.aluno,'h-9 w-9')}<span class="min-w-0 flex-1 truncate">${safe(ev.tipo)}: ${safe(ev.aluno)}</span><time class="shrink-0 text-xs text-gray-500">${safe(ev.hora)}</time></li>`).join('')}</ol>`;
+        return `<ol class="space-y-2">${events.map(items=>`<li class="route-event-row gap-3 rounded-lg bg-slate-50 p-2 text-sm">${avatar(items[0].foto,items[0].aluno,'h-9 w-9')}<span class="min-w-0"><strong class="block break-words">${safe(items[0].aluno)}</strong><span class="mt-1 flex flex-wrap gap-2">${items.map(ev=>`<span class="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-xs">${ev.tipo==='Embarque'?'●':'○'} ${safe(ev.tipo)} · ${safe(ev.hora)}</span>`).join('')}</span></span></li>`).join('')}</ol>`;
     }
     document.addEventListener('click', event=>{
         const button=event.target.closest('[data-list-page]');
         if (!button || button.disabled) return;
         detailPages.set(button.dataset.listPage,Number(button.dataset.page));
-        if (selected) fetchData();
+        if (selected && lastSelectedRouteData) renderDetails(lastSelectedRouteData);
     });
     function selectRoute(id) {
         stopSelectedPositionPolling();
@@ -771,6 +815,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(mapFocusTimer){clearTimeout(mapFocusTimer);mapFocusTimer=null;}
         layerBuses.clearLayers();
         $('detalhes-rota').classList.add('hidden');
+        $('legenda-mapa').innerHTML='';
         $('alertas-rota')?.classList.add('hidden');
         layerRoutes.clearLayers();
         fetchData();
@@ -780,7 +825,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!initial){
             searchByTab[tab]=$('pesquisa-rota').value;
             statusByTab[tab]=$('filtro-situacao').value;
-            datesByTab[tab]={inicio:$('data-inicio').value,fim:$('data-fim').value};
+        datesByTab[tab]={inicio:window.faceguardDateToIso?.($('data-inicio').value)||'',fim:window.faceguardDateToIso?.($('data-fim').value)||''};
         }
         tab=which;selected=selectedByTab[tab];page=initial?initialPage:1;routeCards=[];
         stopSelectedPositionPolling();
@@ -799,8 +844,10 @@ document.addEventListener('DOMContentLoaded', () => {
         $('filtro-situacao').value=statusByTab[tab];
         renderSituationOptions();
         setSituationMenuOpen(false);
-        $('data-inicio').value=datesByTab[tab].inicio;
-        $('data-fim').value=datesByTab[tab].fim;
+        if($('data-inicio')._flatpickr)$('data-inicio')._flatpickr.setDate(datesByTab[tab].inicio||'',false,'Y-m-d');
+        else $('data-inicio').value=datesByTab[tab].inicio;
+        if($('data-fim')._flatpickr)$('data-fim')._flatpickr.setDate(datesByTab[tab].fim||'',false,'Y-m-d');
+        else $('data-fim').value=datesByTab[tab].fim;
         layerRoutes.clearLayers();
         layerBuses.clearLayers();
         clearInterval(refreshTimer);
@@ -825,7 +872,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const reloadFiltered = () => {showRouteListLoading();stopSelectedPositionPolling();searchByTab[tab]=$('pesquisa-rota').value;statusByTab[tab]=$('filtro-situacao').value;datesByTab[tab]={inicio:$('data-inicio').value,fim:$('data-fim').value};page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();layerRoutes.clearLayers();layerBuses.clearLayers();$('detalhes-rota').classList.add('hidden');fetchData();};
     let searchTimer; $('pesquisa-rota').oninput=()=>{clearTimeout(searchTimer);showRouteListLoading();searchTimer=setTimeout(reloadFiltered,250);};
     $('filtro-situacao').onchange=reloadFiltered;
-    $('data-inicio').onchange=$('data-fim').onchange=reloadFiltered;
+    $('data-inicio').onchange=$('data-fim').onchange=()=>{
+        const start=window.faceguardDateToIso?.($('data-inicio').value)||'';
+        const end=window.faceguardDateToIso?.($('data-fim').value)||'';
+        if(start&&end&&end<=start){$('data-fim')._flatpickr?.clear();return;}
+        datesByTab[tab]={inicio:start,fim:end};
+        reloadFiltered();
+    };
     $('pagina-anterior').onclick=()=>{if(page>1){showRouteListLoading();stopSelectedPositionPolling();page--;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
     $('pagina-proxima').onclick=()=>{if(page<pages){showRouteListLoading();stopSelectedPositionPolling();page++;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
     let currentSlide=0;

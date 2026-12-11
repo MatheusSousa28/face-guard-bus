@@ -305,14 +305,11 @@ class Command(BaseCommand):
                 visible_points = route_points[:max(2, int(len(route_points) * progress))]
             else:
                 visible_points = route_points
-            step = max(1, len(visible_points) // 10)
+            step = max(1, len(visible_points) // 12)
             for point_index in range(0, len(visible_points), step):
                 lat, lon = visible_points[point_index]
-                timestamp = (
-                    execution.inicio + timedelta(seconds=point_index * 2)
-                    if trip.status == Viagem.STATUS_EM_ANDAMENTO
-                    else execution.inicio + timedelta(seconds=point_index * 2)
-                )
+                duration = max(1, (timezone.now() - execution.inicio).total_seconds()) if trip.status == Viagem.STATUS_EM_ANDAMENTO else 54 * 60
+                timestamp = execution.inicio + timedelta(seconds=duration * point_index / max(1, len(visible_points) - 1))
                 location, _ = Localizacao.objects.get_or_create(
                     rota=execution, latitude=lat, longitude=lon,
                     defaults={'timestamp': timestamp},
@@ -321,24 +318,32 @@ class Command(BaseCommand):
             student_links = list(
                 VinculoTransporte.objects.filter(
                     programacao=programacao, dia_semana=trip.data.weekday(), ativo=True,
-                ).select_related('aluno', 'ponto_embarque', 'ponto_desembarque')[:3]
+                ).select_related('aluno', 'ponto_embarque', 'ponto_desembarque')[:5]
             )
-            if trip.status == Viagem.STATUS_CONCLUIDA:
-                for student_link in student_links:
-                    for kind, stop, minute in (
-                        ('embarque', student_link.ponto_embarque, 12),
-                        ('desembarque', student_link.ponto_desembarque, 48),
-                    ):
-                        event, _ = Evento.objects.get_or_create(
-                            rota=execution, viagem=trip, aluno=student_link.aluno,
-                            tipo=kind, defaults={'autorizado': True},
-                        )
-                        Evento.objects.filter(pk=event.pk).update(
-                            data_hora=execution.inicio + timedelta(minutes=minute),
-                            autorizado=True, parada_prevista=stop,
-                            parada_detectada=stop, latitude_detectada=stop.latitude,
-                            longitude_detectada=stop.longitude,
-                        )
+            for student_index, student_link in enumerate(student_links):
+                event_specs = [('embarque', student_link.ponto_embarque, 8 + student_index)]
+                if trip.status == Viagem.STATUS_CONCLUIDA:
+                    event_specs.append(('desembarque', student_link.ponto_desembarque, 42 + student_index))
+                elif student_index < 3:
+                    event_specs[0] = ('embarque', student_link.ponto_embarque, min(18, 8 + student_index))
+                for kind, stop, minute in event_specs:
+                    event, _ = Evento.objects.get_or_create(
+                        rota=execution, viagem=trip, aluno=student_link.aluno,
+                        tipo=kind, defaults={'autorizado': True},
+                    )
+                    event_time = execution.inicio + timedelta(minutes=minute)
+                    Evento.objects.filter(pk=event.pk).update(
+                        data_hora=event_time,
+                        autorizado=True, parada_prevista=stop,
+                        parada_detectada=stop, latitude_detectada=stop.latitude,
+                        longitude_detectada=stop.longitude,
+                    )
+                    location, _ = Localizacao.objects.get_or_create(
+                        rota=execution, latitude=stop.latitude, longitude=stop.longitude,
+                        timestamp=event_time,
+                    )
+                    if location.timestamp != event_time:
+                        Localizacao.objects.filter(pk=location.pk).update(timestamp=event_time)
             if review:
                 center_index = max(1, int(len(visible_points) * 0.75))
                 lat, lon = visible_points[min(center_index, len(visible_points) - 1)]
