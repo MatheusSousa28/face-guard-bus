@@ -125,7 +125,8 @@
             };
 
             const addCounter = control => {
-                if (!(control.matches(textSelector)) || control.readOnly || control.disabled) return;
+                if (!(control.matches(textSelector)) || control.readOnly || control.disabled
+                    || control.hasAttribute('data-no-counter')) return;
                 const kind = fieldKind(control);
                 const fallbackLimit = control.tagName === 'TEXTAREA' ? 500
                     : kind === 'name' ? 150 : kind === 'cpf' ? 14
@@ -291,22 +292,34 @@
                 const colors = {success: '#15803d', error: '#b91c1c', warning: '#b45309', info: '#1d4ed8'};
                 if (window.Swal) {
                     return Swal.fire({
-                        toast: false, position: 'center', icon: kind, title: message,
-                        showConfirmButton: false, timer: 2800, timerProgressBar: true,
-                        background: colors[kind] || colors.info, color: '#fff',
+                        toast: true, position: 'bottom', icon: kind, title: message,
+                        showConfirmButton: false, showCloseButton: true,
+                        timer: 4200, timerProgressBar: true,
+                        background: '#fff', color: '#0f172a',
                         customClass: {popup: 'faceguard-action-toast'},
                     });
                 }
                 const notice = document.createElement('div');
                 notice.setAttribute('role', 'status');
+                notice.className = 'faceguard-action-toast';
+                const text = document.createElement('span');
+                text.textContent = message;
+                const close = document.createElement('button');
+                close.type = 'button';
+                close.setAttribute('aria-label', 'Fechar aviso');
+                close.textContent = '×';
+                close.className = 'ml-4 shrink-0 text-xl leading-none text-slate-500 hover:text-slate-900';
+                close.addEventListener('click', () => notice.remove());
+                notice.append(text, close);
                 Object.assign(notice.style, {
-                    position: 'fixed', zIndex: '99999', left: '50%', top: '50%',
-                    transform: 'translate(-50%, -50%)', maxWidth: 'min(32rem, calc(100vw - 2rem))',
-                    padding: '1rem 1.5rem', borderRadius: '1rem', color: '#fff',
-                    background: colors[kind] || colors.info, boxShadow: '0 20px 50px #0004',
-                    textAlign: 'center', fontWeight: '700',
+                    position: 'fixed', zIndex: '99999', left: '50%', bottom: '1.25rem',
+                    transform: 'translateX(-50%)', width: 'max-content',
+                    maxWidth: 'min(36rem, calc(100vw - 2rem))',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '.7rem 1rem', borderRadius: '.75rem', color: '#0f172a',
+                    background: '#fff', border: `1px solid ${colors[kind] || colors.info}`,
+                    boxShadow: '0 8px 24px #0002', fontWeight: '600',
                 });
-                notice.textContent = message;
                 document.body.append(notice);
                 return new Promise(resolve => window.setTimeout(() => { notice.remove(); resolve(); }, 2800));
             };

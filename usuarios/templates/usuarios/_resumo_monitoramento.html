@@ -3,7 +3,7 @@
                 <section class="mt-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
                     <div class="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-amber-50 to-white p-5">
                         <div><p class="text-xs font-bold uppercase tracking-wider text-amber-700">Atenção operacional</p><h4 class="mt-1 text-lg font-bold text-gray-900">Interrupções recentes e revisão</h4></div>
-                        <span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">{{ interrupcoes_pendentes }} revisão{{ interrupcoes_pendentes|pluralize }} pendente{{ interrupcoes_pendentes|pluralize }}</span>
+                        <span data-review-pending-count class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">{{ interrupcoes_pendentes }} revisão{{ interrupcoes_pendentes|pluralize }} pendente{{ interrupcoes_pendentes|pluralize }}</span>
                     </div>
                     <div id="carrossel-interrupcoes" class="relative" role="group" aria-roledescription="carrossel" aria-label="Interrupções recentes">
                         {% for item in rotas_interrompidas %}
@@ -55,7 +55,7 @@
                                     {% endif %}
                                 </div>
                                 {% if item.rota.ativa %}
-                                <form method="post" action="{% url 'resolver_rota_interrompida' item.rota.id %}" class="rounded-xl border border-rose-100 bg-rose-50/50 p-4">
+                                <form method="post" action="{% url 'resolver_rota_interrompida' item.rota.id %}" data-async-review class="rounded-xl border border-rose-100 bg-rose-50/50 p-4">
                                     {% csrf_token %}
                                     <h6 class="mb-3 font-bold text-gray-900">Registrar verificação de segurança</h6>
                                     <label for="observacao-rota-{{ item.rota.id }}" class="sr-only">Registro da verificação</label>
@@ -79,6 +79,44 @@
 <script>
 document.querySelectorAll('[data-review-description]').forEach(field => field.addEventListener('input', () => {
     field.parentElement.querySelector('[data-review-count]').textContent = field.value.length;
+}));
+document.querySelectorAll('[data-async-review]').forEach(form => form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+            credentials: 'same-origin',
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.mensagem || 'Não foi possível concluir a revisão.');
+        const slide = form.closest('.interrupcao-slide');
+        const carousel = document.getElementById('carrossel-interrupcoes');
+        const remaining = [...carousel.querySelectorAll('.interrupcao-slide')].filter(item => item !== slide);
+        slide.remove();
+        document.dispatchEvent(new CustomEvent('interruption-reviewed'));
+        const count = remaining.length;
+        const badge = carousel.closest('section')?.querySelector('[data-review-pending-count]');
+        if (badge) badge.textContent = `${count} revisão${count === 1 ? '' : 'ões'} pendente${count === 1 ? '' : 's'}`;
+        const position = document.getElementById('posicao-interrupcao');
+        if (!count) {
+            carousel.innerHTML = '<p class="p-5 text-sm text-gray-600">Todas as rotas foram revisadas.</p>';
+            document.querySelector('[aria-label="Navegação das interrupções"]')?.remove();
+        } else {
+            remaining.forEach((item, index) => {
+                item.hidden = index !== 0;
+                item.setAttribute('aria-label', `Interrupção ${index + 1} de ${count}`);
+            });
+            if (position) position.textContent = `1 de ${count}`;
+        }
+        window.showActionToast?.(result.mensagem, 'success');
+    } catch (error) {
+        window.showActionToast?.(error.message, 'error');
+        button.disabled = false;
+    }
 }));
 </script>
         {% endif %}

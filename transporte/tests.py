@@ -546,6 +546,28 @@ class TransporteFluxosTests(TestCase):
         self.assertIsNotNone(rota.resolvida_em)
         self.assertEqual(rota.observacao_resolucao, 'Aluno localizado e situação confirmada pela instituição.')
 
+    def test_revisao_assincrona_mantem_usuario_no_monitoramento_sem_alunos(self):
+        rota = self.criar_rota()
+        Rota.objects.filter(pk=rota.pk).update(interrompida=True)
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.post(
+            reverse('resolver_rota_interrompida', args=(rota.pk,)),
+            {
+                'observacao': 'Veículo verificado e nenhum aluno estava a bordo.',
+                'confirmacao_seguranca': 'on',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            HTTP_ACCEPT='application/json',
+        )
+
+        rota.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.assertIn('Ação concluída', response.json()['mensagem'])
+        self.assertFalse(rota.ativa)
+        self.assertEqual(rota.resolvida_por, self.instituicao_usuario)
+
     def test_gps_nao_reativa_rota_interrompida_aguardando_revisao(self):
         rota = self.criar_rota()
         Rota.objects.filter(pk=rota.pk).update(inicio=timezone.now() - timedelta(minutes=16))

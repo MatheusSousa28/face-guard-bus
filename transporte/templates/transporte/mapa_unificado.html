@@ -34,7 +34,7 @@
             </div>
             <div class="p-4">
                 <label class="mb-1 block text-sm font-semibold text-gray-700" for="pesquisa-rota">Pesquisar rota, ônibus ou motorista</label>
-                <input id="pesquisa-rota" type="search" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa ou nome">
+                <input id="pesquisa-rota" type="search" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa ou nome" data-no-counter="true">
                 <div id="filtros-historico" class="mb-3 hidden space-y-2">
                     <div class="grid grid-cols-2 gap-2">
                         <label class="text-xs font-semibold text-gray-600">De<input id="data-inicio" type="date" class="mt-1 w-full rounded border p-2 text-sm"></label>
@@ -677,7 +677,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const detailPages = new Map();
     function paginatedList(items, key, renderer) {
         if (!items.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum registro.</p>';
-        const pageSize=5, totalPages=Math.ceil(items.length/pageSize), page=Math.min(detailPages.get(key)||1,totalPages);
+        const pageSize=3, totalPages=Math.ceil(items.length/pageSize), page=Math.min(detailPages.get(key)||1,totalPages);
         detailPages.set(key,page);
         const start=(page-1)*pageSize, controls=totalPages>1
             ? `<div class="mt-3 flex items-center justify-between border-t pt-3"><button type="button" data-list-page="${key}" data-page="${page-1}" ${page===1?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Anterior</button><span class="text-xs text-gray-500">Página ${page} de ${totalPages} · ${items.length} registros</span><button type="button" data-list-page="${key}" data-page="${page+1}" ${page===totalPages?'disabled':''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Próxima</button></div>`
@@ -685,10 +685,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${renderer(items.slice(start,start+pageSize))}${controls}`;
     }
     function studentList(students) {
-        return `<ul class="space-y-2">${students.map(s=>`<li class="flex items-center gap-3 rounded-xl border border-gray-100 p-2.5 text-sm">${avatar(s.foto,s.nome,'h-11 w-11')}<span class="min-w-0 flex-1"><strong class="block truncate text-gray-900">${safe(s.nome)}</strong><span class="mt-0.5 block text-[11px] text-gray-500">Embarque ${safe(s.hora_embarque||'n/d')}${s.hora_desembarque?` · Desembarque ${safe(s.hora_desembarque)}`:''}</span></span><span class="rounded-full px-2 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${s.a_bordo?'A bordo':'Desceu'}</span></li>`).join('')}</ul>`;
+        return `<ul class="space-y-1.5">${students.map(s=>`<li class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-100 px-2 py-1.5 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0 flex-1"><strong class="block truncate text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block truncate text-[10px] text-gray-500">${s.hora_embarque?`Embarque ${safe(s.hora_embarque)}`:''}${s.hora_desembarque?` · Desembarque ${safe(s.hora_desembarque)}`:''}</span></span><span class="shrink-0 rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${s.a_bordo?'A bordo':'Desceu'}</span></li>`).join('')}</ul>`;
     }
     function plannedStudentList(students) {
-        return `<ul class="space-y-2">${students.map(s=>`<li class="flex items-center gap-3 rounded-xl border border-gray-100 p-2.5 text-sm">${avatar(s.foto,s.nome,'h-11 w-11')}<span class="min-w-0 flex-1"><strong class="block truncate text-gray-900">${safe(s.nome)}</strong><span class="mt-0.5 block text-[11px] text-gray-500">Embarque: ${safe(s.ponto_embarque)} · Desembarque: ${safe(s.ponto_desembarque)}</span></span><span class="rounded-full px-2 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${safe(s.status)}</span></li>`).join('')}</ul>`;
+        return `<ul class="space-y-1.5">${students.map(s=>`<li class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-100 px-2 py-1.5 text-sm">${avatar(s.foto,s.nome,'h-8 w-8')}<span class="min-w-0 flex-1"><strong class="block truncate text-xs text-gray-900" title="${safe(s.nome)}">${safe(s.nome)}</strong><span class="block truncate text-[10px] text-gray-500" title="Embarque: ${safe(s.ponto_embarque)} · Desembarque: ${safe(s.ponto_desembarque)}">Embarque ${safe(s.ponto_embarque)} · Desembarque ${safe(s.ponto_desembarque)}</span></span><span class="shrink-0 rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo?'bg-green-100 text-green-800':'bg-gray-100 text-gray-700'}">${safe(s.status)}</span></li>`).join('')}</ul>`;
     }
     function eventList(events) {
         return `<ol class="space-y-2">${events.map(ev=>`<li class="flex items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">${avatar(ev.foto,ev.aluno,'h-9 w-9')}<span class="min-w-0 flex-1 truncate">${safe(ev.tipo)}: ${safe(ev.aluno)}</span><time class="shrink-0 text-xs text-gray-500">${safe(ev.hora)}</time></li>`).join('')}</ol>`;
@@ -828,17 +828,23 @@ document.addEventListener('DOMContentLoaded', () => {
     $('data-inicio').onchange=$('data-fim').onchange=reloadFiltered;
     $('pagina-anterior').onclick=()=>{if(page>1){showRouteListLoading();stopSelectedPositionPolling();page--;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
     $('pagina-proxima').onclick=()=>{if(page<pages){showRouteListLoading();stopSelectedPositionPolling();page++;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
-    const interruptionSlides=[...document.querySelectorAll('.interrupcao-slide')];
-    if(interruptionSlides.length>1){
-        let currentSlide=0;
-        const showSlide=index=>{
-            currentSlide=(index+interruptionSlides.length)%interruptionSlides.length;
-            interruptionSlides.forEach((slide,i)=>slide.hidden=i!==currentSlide);
-            $('posicao-interrupcao').textContent=`${currentSlide+1} de ${interruptionSlides.length}`;
-        };
-        $('interrupcao-anterior')?.addEventListener('click',()=>showSlide(currentSlide-1));
-        $('proxima-interrupcao')?.addEventListener('click',()=>showSlide(currentSlide+1));
-    }
+    let currentSlide=0;
+    const showSlide=index=>{
+        const slides=[...document.querySelectorAll('.interrupcao-slide')];
+        const position=$('posicao-interrupcao');
+        if(!slides.length)return;
+        currentSlide=(index+slides.length)%slides.length;
+        slides.forEach((slide,i)=>{
+            slide.hidden=i!==currentSlide;
+            slide.setAttribute('aria-label',`Interrupção ${i+1} de ${slides.length}`);
+        });
+        if(position)position.textContent=`${currentSlide+1} de ${slides.length}`;
+        $('interrupcao-anterior')?.toggleAttribute('disabled',slides.length<2);
+        $('proxima-interrupcao')?.toggleAttribute('disabled',slides.length<2);
+    };
+    $('interrupcao-anterior')?.addEventListener('click',()=>showSlide(currentSlide-1));
+    $('proxima-interrupcao')?.addEventListener('click',()=>showSlide(currentSlide+1));
+    document.addEventListener('interruption-reviewed',()=>showSlide(0));
     changeTab(tab,true);
 });
 </script>

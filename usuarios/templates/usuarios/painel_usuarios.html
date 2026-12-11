@@ -24,9 +24,9 @@
                 class="hidden absolute inset-y-0 right-0 px-4 text-xl text-blue-600 hover:text-blue-800">&times;</button>
     </div>
     <section id="user-list-panel" class="bg-white rounded-xl shadow border border-gray-200 overflow-hidden" aria-live="polite">
-        <div class="border-b px-5 py-4 flex justify-between items-center">
+        <div class="border-b px-5 py-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 id="list-title" class="text-xl font-bold text-gray-800">Alunos</h2>
-            <div class="flex items-center gap-3">
+            <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
                 <span id="total-count" class="text-sm text-gray-500"></span>
                 <button id="toggle-deleted-users" type="button" role="switch" aria-checked="false" class="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-100">
                     <span>Excluídos</span>
@@ -45,7 +45,7 @@
         </div>
     </section>
     <section id="audit-panel" class="hidden bg-white rounded-xl shadow border border-gray-200 overflow-hidden" aria-live="polite">
-        <div class="border-b px-5 py-4 flex justify-between items-center">
+        <div class="border-b px-5 py-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h2 class="text-xl font-bold text-gray-800">Histórico de ações</h2>
             <span id="audit-total-count" class="text-sm text-gray-500"></span>
         </div>

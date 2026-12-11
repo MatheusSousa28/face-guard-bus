@@ -164,25 +164,32 @@ def finalizar_rota(request):
 def resolver_rota_interrompida(request, rota_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
-    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        messages.error(request, 'Apenas a instituição pode revisar uma rota interrompida.')
+    resposta_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+
+    def erro_revisao(mensagem, status=400):
+        if resposta_ajax:
+            return JsonResponse({'ok': False, 'mensagem': mensagem}, status=status)
+        messages.error(request, mensagem)
         return redirect('home')
+
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return erro_revisao('Apenas a instituição pode revisar uma rota interrompida.', 403)
 
     observacao = request.POST.get('observacao', '').strip()
     if not observacao or len(observacao) > 500:
-        messages.error(request, 'Informe uma observação de até 500 caracteres para registrar a revisão da rota.')
-        return redirect('home')
+        return erro_revisao('Informe uma observação de até 500 caracteres para registrar a revisão da rota.')
     if request.POST.get('confirmacao_seguranca') != 'on':
-        messages.error(request, 'Confirme que a situação dos alunos foi verificada antes de encerrar a rota.')
-        return redirect('home')
+        return erro_revisao('Confirme que a situação dos alunos foi verificada antes de encerrar a rota.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
             pk=rota_id, ativa=True, interrompida=True,
         ).first()
         if not rota:
-            messages.error(request, 'Esta rota não está mais aguardando revisão.')
-            return redirect('home')
+            return erro_revisao('Esta rota não está mais aguardando revisão.', 404)
         agora = timezone.now()
         rota.ativa = False
         rota.fim = agora
@@ -195,6 +202,12 @@ def resolver_rota_interrompida(request, rota_id):
             'responsaveis_notificados_revisao',
         ])
 
+    if resposta_ajax:
+        return JsonResponse({
+            'ok': True,
+            'mensagem': 'Ação concluída. A rota foi revisada e encerrada.',
+            'rota_id': rota.pk,
+        })
     messages.success(request, 'A rota interrompida foi encerrada após revisão.')
     return redirect('home')
 
