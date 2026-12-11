@@ -351,39 +351,59 @@
             };
 
             window.showActionToast = (message, kind = 'success') => {
-                const colors = {success: '#15803d', error: '#b91c1c', warning: '#b45309', info: '#1d4ed8'};
+                const styles = {
+                    success: {background: '#dcfce7', color: '#166534', border: '#86efac', icon: 'success'},
+                    error: {background: '#fee2e2', color: '#991b1b', border: '#fca5a5', icon: 'error'},
+                    warning: {background: '#fef3c7', color: '#92400e', border: '#fcd34d', icon: 'warning'},
+                    info: {background: '#dbeafe', color: '#1e40af', border: '#93c5fd', icon: 'info'},
+                };
+                const style = styles[kind] || styles.info;
+                const text = String(message ?? '').trim();
                 if (window.Swal) {
                     return Swal.fire({
-                        toast: true, position: 'bottom', icon: kind, title: message,
+                        toast: true, position: 'bottom', icon: style.icon, title: text,
                         showConfirmButton: false, showCloseButton: true,
-                        timer: 4200, timerProgressBar: true,
-                        background: '#fff', color: '#0f172a',
-                        customClass: {popup: 'faceguard-action-toast'},
+                        closeButtonAriaLabel: 'Fechar aviso',
+                        timer: 5000, timerProgressBar: true,
+                        background: style.background, color: style.color,
+                        customClass: {
+                            popup: 'faceguard-action-toast',
+                            closeButton: 'faceguard-action-toast-close',
+                            title: 'faceguard-action-toast-title',
+                        },
                     });
                 }
                 const notice = document.createElement('div');
-                notice.setAttribute('role', 'status');
+                notice.setAttribute('role', kind === 'error' ? 'alert' : 'status');
                 notice.className = 'faceguard-action-toast';
-                const text = document.createElement('span');
-                text.textContent = message;
+                const messageText = document.createElement('span');
+                messageText.textContent = text;
                 const close = document.createElement('button');
                 close.type = 'button';
                 close.setAttribute('aria-label', 'Fechar aviso');
                 close.textContent = '×';
-                close.className = 'ml-4 shrink-0 text-xl leading-none text-slate-500 hover:text-slate-900';
                 close.addEventListener('click', () => notice.remove());
-                notice.append(text, close);
+                notice.append(messageText, close);
                 Object.assign(notice.style, {
                     position: 'fixed', zIndex: '99999', left: '50%', bottom: '1.25rem',
                     transform: 'translateX(-50%)', width: 'max-content',
-                    maxWidth: 'min(36rem, calc(100vw - 2rem))',
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '.7rem 1rem', borderRadius: '.75rem', color: '#0f172a',
-                    background: '#fff', border: `1px solid ${colors[kind] || colors.info}`,
+                    maxWidth: 'min(36rem, calc(100vw - 2rem))', boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'center', gap: '.75rem',
+                    padding: '.75rem 1rem', borderRadius: '.75rem', color: style.color,
+                    background: style.background, border: `1px solid ${style.border}`,
                     boxShadow: '0 8px 24px #0002', fontWeight: '600',
                 });
+                Object.assign(messageText.style, {minWidth: '0', overflowWrap: 'anywhere', lineHeight: '1.35'});
+                Object.assign(close.style, {
+                    flex: '0 0 auto', width: '2rem', height: '2rem', border: '0',
+                    background: 'transparent', color: 'inherit', fontSize: '1.5rem',
+                    lineHeight: '1', cursor: 'pointer',
+                });
                 document.body.append(notice);
-                return new Promise(resolve => window.setTimeout(() => { notice.remove(); resolve(); }, 2800));
+                return new Promise(resolve => {
+                    const timeout = window.setTimeout(() => { notice.remove(); resolve(); }, 5000);
+                    close.addEventListener('click', () => { window.clearTimeout(timeout); resolve(); }, {once: true});
+                });
             };
 
             document.addEventListener('DOMContentLoaded', () => window.initFaceguardFormFeedback(document));

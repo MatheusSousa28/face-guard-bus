@@ -98,7 +98,6 @@ def logout_view(request):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
     auth_logout(request)
-    messages.success(request, 'Sessão encerrada. Você já pode entrar com outro perfil.')
     return redirect(f"{reverse('login')}?logout=1")
 
 

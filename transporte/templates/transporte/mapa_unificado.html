@@ -165,7 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const positionApiTemplate = '{% url "api_posicao_rota" 0 %}';
     const mapa = L.map('mapa-frota').setView([-15.7801, -47.9292], 12);
     const mapResizeObserver=new ResizeObserver(()=>mapa.invalidateSize({pan:false}));
-    mapResizeObserver.observe($('mapa-frota-container'));
+    mapResizeObserver.observe(document.getElementById('mapa-frota-container'));
     const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
     const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : '');
     L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(mapa);

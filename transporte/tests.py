@@ -563,6 +563,7 @@ class TransporteFluxosTests(TestCase):
 
         rota.refresh_from_db()
         self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Location', response)
         self.assertTrue(response.json()['ok'])
         self.assertIn('Ação concluída', response.json()['mensagem'])
         self.assertFalse(rota.ativa)

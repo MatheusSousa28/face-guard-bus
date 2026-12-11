@@ -138,6 +138,8 @@ class FluxosCadastroTests(TestCase):
 
         self.assertRedirects(response, reverse('login') + '?logout=1')
         self.assertNotIn('_auth_user_id', self.client.session)
+        login_response = self.client.get(reverse('login'), {'logout': '1'})
+        self.assertNotContains(login_response, 'Sessão encerrada.')
         self.assertRedirects(
             self.client.get(reverse('home')),
             reverse('login') + '?' + urlencode({'next': reverse('home')}),
