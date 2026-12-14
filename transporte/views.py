@@ -203,6 +203,8 @@ def resolver_rota_interrompida(request, rota_id):
             'ativa', 'fim', 'resolvida_por', 'resolvida_em', 'observacao_resolucao',
             'responsaveis_notificados_revisao',
         ])
+        if rota.viagem_id:
+            Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
 
     if resposta_ajax:
         return JsonResponse({
@@ -540,6 +542,9 @@ def api_frota_mapa_unificada(request):
                 autorizado=True,
             )),
         ).distinct()
+    # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
+    possui_ativas = rotas.filter(ativa=True).exists()
+    possui_historico = rotas.filter(ativa=False).exists()
     contexto = request.GET.get('contexto', 'ativas')
     termo = request.GET.get('q', '').strip()[:100]
     estado = request.GET.get('situacao', '').strip()[:40]
@@ -716,7 +721,7 @@ def api_frota_mapa_unificada(request):
             if item.ativa:
                 estado = 'Interrompida · revisão pendente'
             elif item.resolvida_por_id:
-                estado = 'Interrompida · revisão concluída'
+                estado = 'Revisada'
             else:
                 estado = 'Interrompida · encerrada automaticamente'
         elif item.ativa:
@@ -745,6 +750,7 @@ def api_frota_mapa_unificada(request):
             'placa': placa, 'motorista': motorista,
             'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
             'inicio': inicio, 'ativa': item.ativa, 'interrompida': item.interrompida,
+            'revisada': bool(not item.ativa and item.resolvida_por_id),
             'gps_status': gps_status,
             'veiculo_foto': url_imagem(item.veiculo.foto) if item.veiculo_id else '',
             'motorista_foto': url_imagem(item.motorista.foto_perfil) if item.motorista_id else '',
@@ -756,6 +762,8 @@ def api_frota_mapa_unificada(request):
             'rotas': rotas_json,
             'posicoes_ativas': [],
             'contexto': contexto,
+            'possui_ativas': possui_ativas,
+            'possui_historico': possui_historico,
             'total': total_ativas,
             'resumo': {},
             'pagina': pagina,
@@ -790,6 +798,8 @@ def api_frota_mapa_unificada(request):
             'rotas': rotas_json,
             'posicoes_ativas': posicoes_ativas,
             'contexto': contexto,
+            'possui_ativas': possui_ativas,
+            'possui_historico': possui_historico,
             'total': total_historico if contexto == 'historico' else total_ativas,
             'resumo': resumo,
             'pagina': pagina,
@@ -964,6 +974,8 @@ def api_frota_mapa_unificada(request):
         'rotas': rotas_json,
         'posicoes_ativas': posicoes_ativas,
         'contexto': contexto,
+        'possui_ativas': possui_ativas,
+        'possui_historico': possui_historico,
         'total': total_historico if contexto == 'historico' else total_ativas,
         'resumo': resumo,
         'pagina': pagina,
@@ -972,6 +984,7 @@ def api_frota_mapa_unificada(request):
             'id': rota.id,
             'ativa': rota.ativa,
             'interrompida': rota.interrompida,
+            'revisada': bool(not rota.ativa and rota.resolvida_por_id),
             'inicio': timezone.localtime(rota.inicio).strftime('%d/%m/%Y %H:%M:%S') if rota.inicio else None,
             'fim': timezone.localtime(rota.fim).strftime('%d/%m/%Y %H:%M:%S') if rota.fim else None,
             'duracao_segundos': max(0, int(((rota.fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,

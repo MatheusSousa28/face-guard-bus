@@ -467,6 +467,10 @@ class FluxosCadastroTests(TestCase):
         self.assertContains(response, '2 alunos aguardando aprovação')
         self.assertContains(response, '1 rota aguardando revisão')
         self.assertContains(response, 'data-route-review-countdown')
+        self.client.post(reverse('marcar_notificacoes_rotas_vistas'))
+        contexto = self.client.get(reverse('home')).context
+        self.assertEqual(contexto['notificacoes_instituicao_rotas'], [rota])
+        self.assertTrue(contexto['notificacoes_historico'][0]['urgente'])
         self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
             'observacao': 'Situação verificada com a instituição.',
             'confirmacao_seguranca': 'on',

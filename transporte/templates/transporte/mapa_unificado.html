@@ -48,6 +48,24 @@
         <button id="aba-ativas" type="button" role="tab" aria-selected="true" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Rotas ativas</button>
         <button id="aba-historico" type="button" role="tab" aria-selected="false" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Histórico de rotas</button>
     </div>
+    <p id="vazio-ativas" class="mb-5 hidden text-center text-base font-semibold text-gray-600" role="status">Nenhuma rota ativa no momento</p>
+    <div id="vazio-historico" class="hidden flex-col items-center px-4 py-16 text-center" role="status">
+        <svg class="h-28 w-28" viewBox="0 0 96 96" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="48" cy="48" r="44" fill="#eff6ff"/>
+            <path d="M30 24h26l12 12v36a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4Z" fill="#fff" stroke="#93c5fd" stroke-width="2.5"/>
+            <path d="M56 24v12h12" stroke="#93c5fd" stroke-width="2.5"/>
+            <path d="M34 44h20M34 53h12" stroke="#bfdbfe" stroke-width="3" stroke-dasharray="4 5"/>
+            <circle cx="62" cy="66" r="14" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>
+            <path d="M62 59v7l5 3" stroke="#1d4ed8" stroke-width="3"/>
+        </svg>
+        {% if user.instituicao or user.is_superuser %}
+        <p class="mt-5 font-display text-xl font-bold text-gray-900">Nenhuma rota no histórico ainda</p>
+        <p class="mt-1 text-sm text-gray-500">As rotas realizadas aparecerão aqui</p>
+        {% else %}
+        <p class="mt-5 font-display text-xl font-bold text-gray-900">Seus alunos ainda não participaram de nenhuma rota</p>
+        <p class="mt-1 text-sm text-gray-500">As rotas dos seus alunos aparecerão aqui</p>
+        {% endif %}
+    </div>
     <section id="indicadores" class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-live="polite"></section>
     <div id="monitoring-layout" class="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[350px_minmax(0,1fr)]">
         <aside id="painel-lista-rotas" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -62,8 +80,8 @@
                     <input id="pesquisa-rota" type="search" maxlength="100" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa ou nome" data-no-counter="true">
                     <div id="filtros-historico" class="mb-3 hidden space-y-2">
                         <div class="grid grid-cols-2 gap-2">
-                            <label class="text-xs font-semibold text-gray-600">De<input id="data-inicio" type="date" maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
-                            <label class="text-xs font-semibold text-gray-600">Até<input id="data-fim" type="date" maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                            <label class="text-xs font-semibold text-gray-600">De<input id="data-inicio" type="date" data-no-future maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                            <label class="text-xs font-semibold text-gray-600">Até<input id="data-fim" type="date" data-no-future maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
                         </div>
                     </div>
                     <div class="mb-3">
@@ -76,6 +94,7 @@
                                 <p><strong>Em andamento:</strong> rota ativa que ainda não foi interrompida. Pode estar com GPS recente ou temporariamente sem sinal.</p>
                                 <p class="mt-2"><strong>Sem sinal:</strong> rota ativa sem uma posição GPS nos últimos 90 segundos.</p>
                                 <p class="mt-2"><strong>Interrompida:</strong> sem posição GPS por 15 minutos; se nunca recebeu GPS, a contagem começa no início da rota.</p>
+                                <p class="mt-2"><strong>Revisada:</strong> rota interrompida que a instituição verificou e encerrou.</p>
                                 <p class="mt-2"><strong>Concluída:</strong> rota encerrada normalmente, sem interrupção por falta de GPS.</p>
                             </div>
                         </details>
@@ -164,9 +183,9 @@
     {% if user.instituicao or user.is_superuser %}
     <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
     {% endif %}
-    {% if user.instituicao or user.is_superuser %}{% include 'usuarios/_resumo_monitoramento.html' %}{% endif %}
+    {% if user.instituicao or user.is_superuser %}<div id="resumo-monitoramento">{% include 'usuarios/_resumo_monitoramento.html' %}</div>{% endif %}
 </main>
-<div id="carregando-aba" class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
+<div id="carregando-aba" data-lock-scroll class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
     <div class="w-full max-w-sm rounded-2xl border border-slate-100 bg-white p-7 text-center shadow-2xl">
         <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-xl" aria-hidden="true">🚌</div>
         <p class="font-display text-lg font-bold text-slate-900">Carregando dados</p>
@@ -476,6 +495,19 @@ document.addEventListener('DOMContentLoaded', () => {
             `<article class="group w-full rounded-2xl border border-gray-200 border-b-4 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" style="border-bottom-color:${color}"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${name}</p><span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-lg" aria-hidden="true">${icon}</span></div><p class="mt-2 text-2xl font-bold text-gray-900">${value}</p></article>`
         ).join('');
     }
+    // Fica desconhecido (undefined) até a primeira resposta, para não piscar um aviso indevido.
+    let possuiRotas={ativas:undefined,historico:undefined};
+    function aplicarEstadoVazio() {
+        const semAtivas=tab==='ativas' && possuiRotas.ativas===false;
+        const semHistorico=tab==='historico' && possuiRotas.historico===false;
+        $('vazio-ativas').classList.toggle('hidden',!semAtivas);
+        $('vazio-historico').classList.toggle('hidden',!semHistorico);
+        $('vazio-historico').classList.toggle('flex',semHistorico);
+        ['indicadores','monitoring-layout','detalhes-rota','alertas-rota','resumo-monitoramento'].forEach(id=>{
+            if($(id))$(id).style.display=semHistorico?'none':'';
+        });
+        if(semAtivas){$('lista-rotas').innerHTML='';$('mensagem-mapa').textContent='';}
+    }
     function renderCards(cards, append=false) {
         const previousCards=routeCards;
         routeCards = append ? routeCards.concat(cards) : cards;
@@ -510,11 +542,11 @@ document.addEventListener('DOMContentLoaded', () => {
             : routeCards;
         visibleCards.forEach(r => {
             if (append && $('rota-card-' + r.id)) return;
-            const status = r.interrompida ? 'Interrompida' : r.ativa ? (r.gps_status === 'atualizado' ? 'Em andamento' : 'Sem sinal') : 'Concluída';
+            const status = r.revisada ? 'Revisada' : r.interrompida ? 'Interrompida' : r.ativa ? (r.gps_status === 'atualizado' ? 'Em andamento' : 'Sem sinal') : 'Concluída';
             const color = routeColor(r.id);
             const selectedCard = String(selected)===String(r.id);
             $('lista-rotas').insertAdjacentHTML('beforeend', `<button id="rota-card-${r.id}" type="button" data-rota="${r.id}" style="border-color:${selectedCard?color:''};--route-color:${color}" class="group w-full rounded-xl border-2 ${selectedCard?'bg-blue-50 shadow-sm':'border-gray-100 bg-white'} p-3 text-left transition hover:border-[var(--route-color)] hover:shadow-sm">
-                <span class="flex items-center gap-3">${avatar(r.veiculo_foto, r.placa, 'h-12 w-12 rounded-xl')}<span class="min-w-0 flex-1"><span class="flex items-center justify-between gap-2"><strong class="truncate text-sm text-gray-900">Rota #${r.id} · ${safe(r.placa)}</strong><span data-route-status class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-700'}">${status}</span></span>
+                <span class="flex items-center gap-3">${avatar(r.veiculo_foto, r.placa, 'h-12 w-12 rounded-xl')}<span class="min-w-0 flex-1"><span class="flex items-center justify-between gap-2"><strong class="truncate text-sm text-gray-900">Rota #${r.id} · ${safe(r.placa)}</strong><span data-route-status class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-700'}">${status}</span></span>
                 <span class="mt-1 flex items-center gap-1.5 text-xs text-gray-500">${avatar(r.motorista_foto,r.motorista,'h-5 w-5')}<span class="truncate">${safe(r.motorista)}</span></span><span class="mt-1 block text-[11px] text-gray-400">◷ ${safe(r.inicio)}</span></span></span></button>`);
         });
         $('lista-rotas').querySelectorAll('[data-rota]').forEach(b => b.onclick = () => selectRoute(b.dataset.rota));
@@ -554,7 +586,8 @@ document.addEventListener('DOMContentLoaded', () => {
             $('estado-lista').textContent = data.total ? `${data.total} rota(s) encontrada(s)` : '';
             if(!listOnly)showStats(data.rotas, data);
             renderCards(data.rotas, append);
-            if (listOnly) return;
+            possuiRotas={ativas:data.possui_ativas,historico:data.possui_historico};
+            if (listOnly) { aplicarEstadoVazio(); return; }
             lastActivePositions=tab==='ativas'?data.posicoes_ativas:[];
             drawVehicles(tab === 'ativas' ? data.posicoes_ativas : []);
             if (selected) {
@@ -571,6 +604,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (tab === 'ativas' && data.posicoes_ativas.length && !mapFocusTimer) fitVehicles(data.posicoes_ativas);
                 else if (tab === 'historico') { clearRouteLayers(); }
             }
+            aplicarEstadoVazio();
         }).catch(e => {
             if (listOnly ? req === listRequestCounter : req === requestCounter) {
                 $('estado-lista').textContent = e.message;
@@ -807,7 +841,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const groupedEvents=[...eventGroups.values()];
         const maximumCapacity=Number(r.capacidade)||0;
         $('detalhes-rota').classList.remove('hidden');
-        $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Rota #${r.id}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.interrompida?'Interrompida':r.ativa?'Em andamento':'Concluída'}</span></div>
+        $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Rota #${r.id}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.revisada?'Revisada':r.interrompida?'Interrompida':r.ativa?'Em andamento':'Concluída'}</span></div>
          <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span>🟢 ${safe(r.inicio||'Início n/d')}</span><span>⏱ ${duration(r.duracao_segundos)}</span><span data-selected-gps-status>📡 ${safe(r.gps_status)}</span><span>🏁 ${safe(r.fim||'Em andamento')}</span></div></div>
           <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">${[['🟢','Embarques',r.embarques,'#10b981','registros'],['🔵','Desembarques',r.desembarques,'#0ea5e9','registros'],['👥','A bordo',`${r.passageiros_presentes ?? board.length}/${maximumCapacity}`,'#059669','presentes / capacidade máxima'],['🎟️','Vagas reservadas',`${r.vagas_reservadas ?? 0}/${maximumCapacity}`,'#d97706','vínculos / capacidade máxima'],['🧒','Alunos na execução',r.total_alunos,'#7c3aed','alunos únicos com eventos']].map(([icon,label,value,accent,description])=>`<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${label}</span><span>${icon}</span></div><p class="mt-1 text-xl font-bold">${value}</p><p class="mt-0.5 text-[10px] text-gray-500">${description}</p></article>`).join('')}</div>
          ${r.ocupacao_trechos?.length?`<section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 font-bold">Reservas por trecho</h3><div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">${r.ocupacao_trechos.map(t=>`<div class="rounded-lg bg-slate-50 p-3 text-sm"><strong><i class="mr-1 inline-block h-3 w-3 rounded-full" style="background:${safe(t.cor_de)}"></i>${safe(t.de)} a <i class="ml-1 mr-1 inline-block h-3 w-3 rounded-full" style="background:${safe(t.cor_ate)}"></i>${safe(t.ate)}</strong><span class="mt-1 block text-gray-600">${t.alunos} de ${maximumCapacity} vagas reservadas</span></div>`).join('')}</div></section>`:''}
@@ -1125,6 +1159,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else $('data-inicio').value=datesByTab[tab].inicio;
         if($('data-fim')._flatpickr)$('data-fim')._flatpickr.setDate(datesByTab[tab].fim||'',false,'Y-m-d');
         else $('data-fim').value=datesByTab[tab].fim;
+        aplicarEstadoVazio();
         clearRouteLayers();
         layerBuses.clearLayers();
         clearInterval(refreshTimer);

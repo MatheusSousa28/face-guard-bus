@@ -6,6 +6,11 @@ from monitoramento.models import OcorrenciaTransporte
 from transporte.models import Rota
 
 
+def _prioridade_aviso(aviso):
+    enviada_em = aviso['enviada_em']
+    return aviso.get('urgente', False), enviada_em.timestamp() if enviada_em else 0
+
+
 def notificacoes_instituicao(request):
     usuario = request.user
     contexto = {
@@ -32,10 +37,9 @@ def notificacoes_instituicao(request):
                 deleted_at__isnull=True,
             ).select_related('responsavel__usuario').order_by('-instituicao_notificacao_enviada_em', '-pk')
         )
+        # Rota pendente continua no aviso até a revisão, mesmo já visualizada.
         rotas = list(
-            Rota.objects.filter(
-                ativa=True, interrompida=True, instituicao_notificacao_vista=False,
-            )
+            Rota.objects.filter(ativa=True, interrompida=True)
             .select_related('veiculo', 'motorista__usuario')
             .order_by('-interrompida_em', '-pk')
         )
@@ -54,9 +58,11 @@ def notificacoes_instituicao(request):
         ).select_related('responsavel__usuario').order_by(
             '-instituicao_notificacao_enviada_em', '-pk',
         )[:10]
-        historico_rotas = Rota.objects.filter(
+        historico_rotas = rotas + list(Rota.objects.filter(
             interrompida_em__isnull=False,
-        ).select_related('veiculo').order_by('-interrompida_em', '-pk')[:10]
+        ).exclude(pk__in=[rota.pk for rota in rotas]).select_related(
+            'veiculo',
+        ).order_by('-interrompida_em', '-pk')[:10])
         historico = [
             {
                 'tipo': 'aluno_instituicao',
@@ -76,6 +82,7 @@ def notificacoes_instituicao(request):
                 'mensagem': 'Aguardando revisão de segurança' if rota.ativa else 'Interrupção encerrada',
                 'enviada_em': rota.interrompida_em,
                 'vista': rota.instituicao_notificacao_vista,
+                'urgente': rota.ativa and rota.interrompida,
                 'url': f"{reverse('mapa_unificado')}?contexto=ativas&rota={rota.pk}",
                 'url_vista': reverse('marcar_notificacao_rota_vista', args=(rota.pk,)),
             }
@@ -103,10 +110,7 @@ def notificacoes_instituicao(request):
                 '-criada_em', '-pk',
             )[:10]
         )
-        historico.sort(
-            key=lambda aviso: aviso['enviada_em'].timestamp() if aviso['enviada_em'] else 0,
-            reverse=True,
-        )
+        historico.sort(key=_prioridade_aviso, reverse=True)
         contexto.update({
             'exibir_sino_instituicao': True,
             'notificacoes_instituicao_alunos': alunos,
@@ -184,6 +188,7 @@ def notificacoes_instituicao(request):
                 'mensagem': 'A instituição está verificando a situação.',
                 'enviada_em': rota.interrompida_em,
                 'vista': False,
+                'urgente': True,
                 'url': f"{reverse('mapa_unificado')}?contexto=ativas&rota={rota.pk}",
                 'url_vista': '',
             }
@@ -201,10 +206,7 @@ def notificacoes_instituicao(request):
             }
             for rota in rotas_revisadas
         )
-        historico.sort(
-            key=lambda aviso: aviso['enviada_em'].timestamp() if aviso['enviada_em'] else 0,
-            reverse=True,
-        )
+        historico.sort(key=_prioridade_aviso, reverse=True)
         contexto.update({
             'exibir_sino_responsavel': True,
             'notificacoes_responsavel_aprovacoes': aprovados,

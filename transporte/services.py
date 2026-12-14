@@ -308,6 +308,8 @@ def processar_rotas_sem_gps(agora=None, motorista_id=None, veiculo_id=None):
                 rota.fim = agora
                 campos.extend(['ativa', 'fim'])
             rota.save(update_fields=campos)
+            if not rota.ativa and rota.viagem_id:
+                Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
             atualizadas.append(rota.pk)
 
     return atualizadas

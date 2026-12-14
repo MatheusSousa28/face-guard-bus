@@ -1,10 +1,14 @@
 import base64
 import json
 from datetime import date, time, timedelta
+from importlib import import_module
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -20,10 +24,12 @@ from transporte.services import (
     criar_vinculo_transporte,
     distancia_ate_trajeto,
     gerar_viagens_programadas,
+    processar_rotas_sem_gps,
     registrar_desvio_gps,
     validar_disponibilidade_programacao,
     validar_conflito_viagem,
 )
+from usuarios.dashboard import contexto_dashboard_instituicao
 from usuarios.models import Instituicao, Motorista, Responsavel
 
 
@@ -365,6 +371,75 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.assertRedirects(response, reverse('painel_gestao_transporte'))
         self.assertEqual(self.aluno_a.vinculos_transporte.filter(ativo=True).count(), 2)
         self.assertEqual(self.aluno_a.veiculos.count(), 1)
+
+    def test_revisao_e_encerramento_automatico_concluem_a_viagem(self):
+        def iniciar_viagem(dia):
+            viagem = Viagem.objects.create(
+                programacao=self.programacao, data=date(2026, 12, dia),
+                horario_saida=time(7, 0), status=Viagem.STATUS_EM_ANDAMENTO,
+            )
+            rota = Rota.objects.create(
+                viagem=viagem, veiculo=self.veiculo, motorista=self.motorista,
+                inicio=timezone.now() - timedelta(minutes=20), ativa=True,
+            )
+            return viagem, rota
+
+        sem_alunos, _ = iniciar_viagem(7)
+        processar_rotas_sem_gps()
+        sem_alunos.refresh_from_db()
+        self.assertEqual(sem_alunos.status, Viagem.STATUS_CONCLUIDA)
+
+        com_aluno, rota = iniciar_viagem(8)
+        Evento.objects.create(rota=rota, aluno=self.aluno_a, tipo='embarque', autorizado=True)
+        processar_rotas_sem_gps()
+        com_aluno.refresh_from_db()
+        self.assertEqual(com_aluno.status, Viagem.STATUS_EM_ANDAMENTO)
+
+        self.client.force_login(self.instituicao)
+        self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
+            'observacao': 'Situação verificada.', 'confirmacao_seguranca': 'on',
+        })
+        com_aluno.refresh_from_db()
+        self.assertEqual(com_aluno.status, Viagem.STATUS_CONCLUIDA)
+
+    def test_migracao_conclui_apenas_viagens_de_rotas_interrompidas_e_encerradas(self):
+        casos = {7: (False, True), 8: (True, True), 9: (False, False)}
+        viagens = {}
+        for dia, (ativa, interrompida) in casos.items():
+            viagens[dia] = Viagem.objects.create(
+                programacao=self.programacao, data=date(2026, 12, dia),
+                horario_saida=time(7, 0), status=Viagem.STATUS_EM_ANDAMENTO,
+            )
+            Rota.objects.create(
+                viagem=viagens[dia], ativa=ativa, interrompida=interrompida,
+            )
+        migracao = import_module(
+            'transporte.migrations.0012_concluir_viagens_de_rotas_encerradas'
+        )
+
+        migracao.concluir_viagens(apps, SimpleNamespace(connection=connection))
+
+        status = {
+            dia: Viagem.objects.get(pk=viagem.pk).status for dia, viagem in viagens.items()
+        }
+        self.assertEqual(status, {
+            7: Viagem.STATUS_CONCLUIDA,
+            8: Viagem.STATUS_EM_ANDAMENTO,
+            9: Viagem.STATUS_EM_ANDAMENTO,
+        })
+
+    def test_dashboard_lista_saida_de_rota_nos_alertas_recentes(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),
+        )
+        OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+        )
+
+        alertas = contexto_dashboard_instituicao()['alertas_recentes']
+
+        self.assertEqual([alerta['tipo'] for alerta in alertas], ['desvio'])
+        self.assertEqual(alertas[0]['veiculo'], self.programacao.veiculo)
 
     def test_justificativa_de_ocorrencia_so_e_permitida_ao_motorista_escalado(self):
         viagem = Viagem.objects.create(

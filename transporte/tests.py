@@ -369,6 +369,40 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(resposta_formato_brasileiro.status_code, 200)
         self.assertEqual(resposta_formato_brasileiro.json()['total'], 1)
 
+    def test_api_distingue_historico_vazio_de_busca_sem_resultado(self):
+        self.client.force_login(self.instituicao_usuario)
+        url = reverse('api_mapa_unificado')
+
+        vazio = self.client.get(url, {'contexto': 'historico'}).json()
+        self.assertFalse(vazio['possui_historico'])
+        self.assertFalse(vazio['possui_ativas'])
+
+        Rota.objects.create(
+            veiculo=self.veiculo, motorista=self.motorista,
+            inicio=timezone.now(), fim=timezone.now(), ativa=False,
+        )
+        filtrado = self.client.get(url, {'contexto': 'historico', 'q': 'inexistente'}).json()
+        self.assertEqual(filtrado['total'], 0)
+        self.assertTrue(filtrado['possui_historico'])
+
+    def test_rota_interrompida_entra_no_historico_como_revisada_apos_revisao(self):
+        rota = self.criar_rota()
+        Rota.objects.filter(pk=rota.pk).update(interrompida=True, interrompida_em=timezone.now())
+        self.client.force_login(self.instituicao_usuario)
+        url = reverse('api_mapa_unificado')
+
+        self.assertEqual(self.client.get(url, {'contexto': 'historico'}).json()['rotas'], [])
+        self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
+            'observacao': 'Situação verificada.', 'confirmacao_seguranca': 'on',
+        })
+        historico = self.client.get(url, {'contexto': 'historico', 'rota': rota.pk}).json()
+
+        self.assertTrue(historico['rotas'][0]['revisada'])
+        self.assertTrue(historico['rota']['revisada'])
+        lista = self.client.get(url, {'somente_lista': '1'}).json()
+        self.assertFalse(lista['possui_ativas'])
+        self.assertTrue(lista['possui_historico'])
+
     def test_historico_carrega_cinco_rotas_por_pagina(self):
         for minutos in range(6):
             Rota.objects.create(

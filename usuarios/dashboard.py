@@ -5,9 +5,38 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from alunos.models import Aluno
-from monitoramento.models import Evento
+from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte.models import Localizacao, Rota, Veiculo
 from usuarios.models import Motorista, Responsavel
+
+
+def alertas_recentes_dashboard(limite=5):
+    """Faces desconhecidas e saídas de rota, da mais recente para a mais antiga."""
+    faces = Evento.objects.filter(tipo='desconhecido').select_related(
+        'rota__veiculo',
+    ).order_by('-data_hora', '-pk')[:limite]
+    desvios = OcorrenciaTransporte.objects.filter(
+        tipo=OcorrenciaTransporte.TIPO_DESVIO,
+    ).select_related('viagem__programacao__veiculo').order_by('-criada_em', '-pk')[:limite]
+    alertas = [
+        {
+            'tipo': 'face',
+            'titulo': 'Face não identificada',
+            'veiculo': evento.rota.veiculo if evento.rota else None,
+            'data_hora': evento.data_hora,
+            'rota_id': evento.rota_id,
+        }
+        for evento in faces
+    ] + [
+        {
+            'tipo': 'desvio',
+            'titulo': 'Ônibus fora da rota',
+            'veiculo': ocorrencia.viagem.programacao.veiculo,
+            'data_hora': ocorrencia.criada_em,
+        }
+        for ocorrencia in desvios
+    ]
+    return sorted(alertas, key=lambda alerta: alerta['data_hora'], reverse=True)[:limite]
 
 
 def contexto_dashboard_instituicao():
@@ -70,8 +99,7 @@ def contexto_dashboard_instituicao():
         ).count(),
         'alunos_a_bordo': alunos_a_bordo,
         'rotas_ativas_lista': rotas_ativas,
-        'alertas_recentes': Evento.objects.filter(tipo='desconhecido')
-        .select_related('rota__veiculo').order_by('-data_hora', '-pk')[:5],
+        'alertas_recentes': alertas_recentes_dashboard(),
     }
 
 

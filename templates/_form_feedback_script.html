@@ -175,10 +175,20 @@
                     if (control.dataset.datePickerReady === 'true') return;
                     control.dataset.datePickerReady = 'true';
                     const initialValue = control.value;
-                    const maxDate = isoToLocalDate(control.getAttribute('max'));
+                    let maxDate = isoToLocalDate(control.getAttribute('max'));
                     const minDate = isoToLocalDate(control.getAttribute('min'));
                     const name = `${control.name || ''} ${control.id || ''}`.toLowerCase();
                     const birthDate = name.includes('data_nascimento') || name.includes('birth');
+                    if (birthDate) {
+                        // Nascimento precisa ser anterior a hoje.
+                        const yesterday = new Date();
+                        yesterday.setHours(0, 0, 0, 0);
+                        yesterday.setDate(yesterday.getDate() - 1);
+                        if (!maxDate || maxDate > yesterday) maxDate = yesterday;
+                    }
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    if (control.hasAttribute('data-no-future')) maxDate = today;
                     control.dataset.datePicker = 'true';
                     if (birthDate) control.dataset.filter = 'birth-date';
                     control.type = 'text';
@@ -211,7 +221,7 @@
                                 if (start) endControl._flatpickr.set('minDate',new Date(start.getFullYear(),start.getMonth(),start.getDate()+1));
                                 else endControl._flatpickr.set('minDate',null);
                                 if (end) startControl._flatpickr.set('maxDate',new Date(end.getFullYear(),end.getMonth(),end.getDate()-1));
-                                else startControl._flatpickr.set('maxDate',null);
+                                else startControl._flatpickr.set('maxDate',startControl.hasAttribute('data-no-future')?today:null);
                                 if (selectedDates.length) {
                                     const selected=selectedDates[0];
                                     if (rangeStart && end && selected>=end) instance.clear();
@@ -246,12 +256,30 @@
                 let mode='month', yearPage=Math.floor(instance.currentYear/12)*12;
                 const render=()=>{
                     const years=Array.from({length:12},(_,i)=>yearPage+i);
+                    // Os limites são os do próprio calendário (minDate/maxDate); sem limite, nada é bloqueado.
+                    const {minDate,maxDate}=instance.config;
+                    const minYear=minDate?minDate.getFullYear():-Infinity, maxYear=maxDate?maxDate.getFullYear():Infinity;
+                    const monthOutOfRange=month=>{
+                        const year=instance.currentYear;
+                        return Boolean((minDate&&new Date(year,month+1,0,23,59,59,999)<minDate)
+                            ||(maxDate&&new Date(year,month,1)>maxDate));
+                    };
                     const months=window.flatpickr.l10ns?.pt?.months?.longhand||[];
                     picker.innerHTML=mode==='month'
                         ? `<div class="faceguard-calendar-grid">${months.map((label,index)=>`<button type="button" data-month="${index}" class="faceguard-calendar-option">${label}</button>`).join('')}</div>`
                         : `<div class="faceguard-calendar-year-controls"><button type="button" data-year-page="-1" aria-label="Anos anteriores">Anterior</button><span>${years[0]}–${years[11]}</span><button type="button" data-year-page="1" aria-label="Anos seguintes">Próxima</button></div><div class="faceguard-calendar-grid">${years.map(year=>`<button type="button" data-year="${year}" class="faceguard-calendar-option">${year}</button>`).join('')}</div>`;
-                    picker.querySelectorAll('[data-month]').forEach(button=>button.classList.toggle('is-selected',Number(button.dataset.month)===instance.currentMonth));
-                    picker.querySelectorAll('[data-year]').forEach(button=>button.classList.toggle('is-selected',Number(button.dataset.year)===instance.currentYear));
+                    picker.querySelectorAll('[data-month]').forEach(button=>{
+                        button.disabled=monthOutOfRange(Number(button.dataset.month));
+                        button.classList.toggle('is-selected',Number(button.dataset.month)===instance.currentMonth);
+                    });
+                    picker.querySelectorAll('[data-year]').forEach(button=>{
+                        const year=Number(button.dataset.year);
+                        button.disabled=year<minYear||year>maxYear;
+                        button.classList.toggle('is-selected',year===instance.currentYear);
+                    });
+                    picker.querySelectorAll('[data-year-page]').forEach(button=>{
+                        button.disabled=button.dataset.yearPage==='1'?years[11]>=maxYear:years[0]<=minYear;
+                    });
                     picker.classList.remove('hidden');
                 };
                 calendar.addEventListener('click',event=>{
@@ -374,7 +402,7 @@
                 const validate = (show = false) => {
                     const kind = fieldKind(control);
                     const value = control.value || '';
-                    const charactersError = control.matches(textSelector) ? invalidCharacters(value, kind) : '';
+                    const charactersError = control.matches(textSelector) && !control.hasAttribute('data-option-picker') ? invalidCharacters(value, kind) : '';
                     let message = charactersError;
                     if (!message && (kind === 'birth-date' || kind === 'date') && value) {
                         const isoDate = dateToIso(value);
@@ -395,6 +423,9 @@
                     }
                     if (!message && (value || control.checked || control.required)) {
                         message = readableNativeError(control);
+                    }
+                    if (!message && control.validity.customError) {
+                        message = control.validationMessage;
                     }
                     const shouldShow = show || control.dataset.validationTouched === 'true';
                     const showMessage=shouldShow && !control.hasAttribute('data-no-validation-message');

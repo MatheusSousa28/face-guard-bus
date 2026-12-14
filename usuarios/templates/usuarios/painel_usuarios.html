@@ -463,7 +463,7 @@
         if (category === 'aluno') {
             fields = `${profilePhotoMarkup(user, isNew)}${isNew ? '<p class="-mt-5 mb-4 text-center text-xs text-gray-500">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></p>' : ''}<div class="grid sm:grid-cols-2 gap-4">${field('Nome do aluno','nome',user.nome)}${field('Data de nascimento','data_nascimento',user.data_nascimento,'date')}</div>
                 ${isNew ? `<label class="block text-sm font-semibold text-gray-700">Responsável <span class="text-red-600" aria-hidden="true">*</span><div class="relative mt-1">
-                    <input id="guardian-search" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="guardian-options" required placeholder="Digite para pesquisar responsável" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm shadow-[0_4px_12px_rgba(15,23,42,0.12)] outline-none focus:ring-2 focus:ring-slate-300">
+                    <input id="guardian-search" data-option-picker type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="guardian-options" required placeholder="Digite para pesquisar responsável" class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-blue-500">
                     <input type="hidden" name="responsavel_id">
                     <div id="guardian-options" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="listbox"></div>
                 </div></label>
@@ -546,13 +546,35 @@
             options.classList.remove('hidden');
             search.setAttribute('aria-expanded', 'true');
         };
+        // Texto digitado não preenche o campo: só uma opção escolhida na lista.
+        const syncValidity = () => search.setCustomValidity(selected.value ? '' : 'Selecione um responsável da lista.');
+        syncValidity();
         search.addEventListener('focus', render);
-        search.addEventListener('input', () => { selected.value = ''; render(); updateStudentFormSubmit(); });
+        search.addEventListener('input', () => {
+            selected.value = '';
+            syncValidity();
+            search._faceguardValidate?.(true);
+            render();
+            updateStudentFormSubmit();
+        });
+        // Mantém o foco no campo ao clicar na lista, para o texto não sumir antes da escolha.
+        options.addEventListener('mousedown', event => event.preventDefault());
+        search.parentElement.addEventListener('focusout', event => {
+            if (search.parentElement.contains(event.relatedTarget)) return;
+            options.classList.add('hidden');
+            search.setAttribute('aria-expanded', 'false');
+            if (selected.value || !search.value) return;
+            search.value = '';
+            search.dispatchEvent(new Event('change', { bubbles: true }));
+            updateStudentFormSubmit();
+        });
         options.addEventListener('click', event => {
             const option = event.target.closest('[data-guardian-id]');
             if (!option) return;
             selected.value = option.dataset.guardianId;
             search.value = option.dataset.guardianLabel;
+            syncValidity();
+            search.dispatchEvent(new Event('change', { bubbles: true }));
             options.classList.add('hidden');
             search.setAttribute('aria-expanded', 'false');
             updateStudentFormSubmit();
@@ -934,6 +956,14 @@
     photoViewer.addEventListener('click', event => { if (event.target === photoViewer) closePhotoViewer(); });
     document.getElementById('close-password-modal').addEventListener('click', closePasswordModal);
     document.getElementById('cancel-password').addEventListener('click', closePasswordModal);
+    ['password-modal', 'delete-modal'].forEach(id => {
+        const overlay = document.getElementById(id);
+        overlay.addEventListener('click', event => {
+            if (event.target !== overlay) return;
+            if (id === 'password-modal') closePasswordModal();
+            else overlay.classList.add('hidden');
+        });
+    });
     function closePasswordModal() {
         document.getElementById('password-modal').classList.add('hidden');
         document.body.classList.remove('overflow-hidden');
