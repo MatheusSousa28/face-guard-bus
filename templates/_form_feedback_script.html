@@ -1,3 +1,126 @@
+<style>
+        .swal2-container.swal2-bottom {
+            padding: 0 1rem calc(1rem + env(safe-area-inset-bottom)) !important;
+        }
+        .swal2-container.swal2-bottom:has(.faceguard-action-toast) {
+            width: max-content !important;
+            max-width: 100vw !important;
+            overflow: visible !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast {
+            position: relative !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: .65rem !important;
+            width: max-content !important;
+            min-width: min(20rem, calc(100vw - 2rem)) !important;
+            max-width: min(36rem, calc(100vw - 2rem)) !important;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+            padding: .8rem .75rem 1rem 1rem !important;
+            border: 0 !important;
+            border-radius: .85rem !important;
+            color: #fff !important;
+            box-shadow: 0 12px 28px rgb(15 23 42 / 28%) !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast--success { background: #16a34a !important; }
+        .swal2-popup.swal2-toast.faceguard-action-toast--error { background: #dc2626 !important; }
+        .swal2-popup.swal2-toast.faceguard-action-toast--info { background: #2563eb !important; }
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon {
+            order: 1;
+            flex: 0 0 auto;
+            margin: 0 !important;
+            border-color: rgb(255 255 255 / 85%) !important;
+            color: #fff !important;
+            transform: scale(.8);
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon.swal2-success [class^="swal2-success-circular-line"],
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon.swal2-success .swal2-success-fix {
+            background-color: transparent !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon.swal2-success .swal2-success-ring {
+            border-color: rgb(255 255 255 / 45%) !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon.swal2-success [class^="swal2-success-line"],
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-icon.swal2-error [class^="swal2-x-mark-line"] {
+            background-color: #fff !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .faceguard-action-toast-title {
+            order: 2;
+            display: block !important;
+            flex: 1 1 auto;
+            min-width: 0;
+            margin: 0 !important;
+            padding: 0 !important;
+            color: #fff !important;
+            font-size: .92rem !important;
+            font-weight: 700 !important;
+            line-height: 1.35 !important;
+            text-align: left !important;
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .faceguard-action-toast-close {
+            position: static !important;
+            order: 3;
+            flex: 0 0 2rem;
+            align-self: center;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            visibility: visible !important;
+            width: 2rem !important;
+            height: 2rem !important;
+            margin: 0 0 0 auto !important;
+            padding: 0 !important;
+            border-radius: 9999px !important;
+            color: #fff !important;
+            font-size: 1.5rem !important;
+            line-height: 1 !important;
+            opacity: .9 !important;
+            transition: background-color .15s, opacity .15s;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .faceguard-action-toast-close:hover,
+        .swal2-popup.swal2-toast.faceguard-action-toast .faceguard-action-toast-close:focus-visible {
+            background: rgb(255 255 255 / 22%) !important;
+            opacity: 1 !important;
+            box-shadow: none !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .swal2-timer-progress-bar-container {
+            position: absolute !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            height: .3rem !important;
+            background: rgb(0 0 0 / 18%) !important;
+            border-radius: 0 !important;
+        }
+        .swal2-popup.swal2-toast.faceguard-action-toast .faceguard-action-toast-progress {
+            height: .3rem !important;
+            background: rgb(255 255 255 / 90%) !important;
+        }
+        .faceguard-fallback-toast {
+            position: fixed; z-index: 99999; left: 50%; bottom: 1.25rem;
+            transform: translateX(-50%); width: max-content;
+            min-width: min(20rem, calc(100vw - 2rem)); max-width: min(36rem, calc(100vw - 2rem));
+            box-sizing: border-box; display: flex; align-items: center; gap: .75rem;
+            overflow: hidden; padding: .8rem .75rem 1rem 1rem; border-radius: .85rem;
+            color: #fff; font-weight: 700; box-shadow: 0 12px 28px rgb(15 23 42 / 28%);
+        }
+        .faceguard-fallback-toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+        .faceguard-fallback-toast-close {
+            flex: 0 0 auto; width: 2rem; height: 2rem; margin-left: auto; border: 0; border-radius: 9999px;
+            background: transparent; color: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer;
+        }
+        .faceguard-fallback-toast-close:hover, .faceguard-fallback-toast-close:focus-visible { background: rgb(255 255 255 / 22%); }
+        .faceguard-fallback-toast-progress {
+            position: absolute; left: 0; bottom: 0; width: 100%; height: .3rem;
+            background: rgb(255 255 255 / 90%); transform-origin: left;
+            animation: faceguard-toast-progress linear forwards;
+        }
+        .faceguard-fallback-toast:hover .faceguard-fallback-toast-progress { animation-play-state: paused; }
+        @keyframes faceguard-toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+</style>
 <script>
         (() => {
             const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u{1F1E6}-\u{1F1FF}]|[#*0-9]\uFE0F?\u20E3/gu;
@@ -342,67 +465,71 @@
                 updateButtons();
             };
 
+            const insideAlert = element => Boolean(element?.closest?.('.swal2-container'));
             window.initFaceguardFormFeedback = root => {
                 const scope = root || document;
+                if (insideAlert(scope)) return;
                 initDatePickers(scope);
-                scope.querySelectorAll?.(controlSelector).forEach(initControl);
+                scope.querySelectorAll?.(controlSelector).forEach(control => {
+                    if (!insideAlert(control)) initControl(control);
+                });
                 if (scope.matches?.('form')) initForm(scope);
                 scope.querySelectorAll?.('form:not([data-skip-live-validation])').forEach(initForm);
             };
 
+            const toastDuration = 5000;
+            const toastStyles = {
+                success: {background: '#16a34a', icon: 'success', role: 'status'},
+                error: {background: '#dc2626', icon: 'error', role: 'alert'},
+                info: {background: '#2563eb', icon: 'info', role: 'status'},
+            };
+            const toastKind = kind => (kind === 'success' || kind === 'error') ? kind : 'info';
+
             window.showActionToast = (message, kind = 'success') => {
-                const styles = {
-                    success: {background: '#dcfce7', color: '#166534', border: '#86efac', icon: 'success'},
-                    error: {background: '#fee2e2', color: '#991b1b', border: '#fca5a5', icon: 'error'},
-                    warning: {background: '#fef3c7', color: '#92400e', border: '#fcd34d', icon: 'warning'},
-                    info: {background: '#dbeafe', color: '#1e40af', border: '#93c5fd', icon: 'info'},
-                };
-                const style = styles[kind] || styles.info;
+                const variant = toastKind(kind);
+                const style = toastStyles[variant];
                 const text = String(message ?? '').trim();
                 if (window.Swal) {
                     return Swal.fire({
-                        toast: true, position: 'bottom', icon: style.icon, title: text,
+                        toast: true, position: 'bottom', icon: style.icon, iconColor: '#ffffff', title: text,
                         showConfirmButton: false, showCloseButton: true,
                         closeButtonAriaLabel: 'Fechar aviso',
-                        timer: 5000, timerProgressBar: true,
-                        background: style.background, color: style.color,
+                        timer: toastDuration, timerProgressBar: true,
+                        background: style.background, color: '#ffffff',
                         customClass: {
-                            popup: 'faceguard-action-toast',
+                            popup: `faceguard-action-toast faceguard-action-toast--${variant}`,
                             closeButton: 'faceguard-action-toast-close',
                             title: 'faceguard-action-toast-title',
+                            timerProgressBar: 'faceguard-action-toast-progress',
+                        },
+                        didOpen: popup => {
+                            popup.setAttribute('role', style.role);
+                            popup.addEventListener('mouseenter', Swal.stopTimer);
+                            popup.addEventListener('mouseleave', Swal.resumeTimer);
                         },
                     });
                 }
                 const notice = document.createElement('div');
-                notice.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-                notice.className = 'faceguard-action-toast';
+                notice.setAttribute('role', style.role);
+                notice.className = `faceguard-fallback-toast faceguard-action-toast--${variant}`;
+                notice.style.background = style.background;
                 const messageText = document.createElement('span');
+                messageText.className = 'faceguard-fallback-toast-text';
                 messageText.textContent = text;
                 const close = document.createElement('button');
                 close.type = 'button';
+                close.className = 'faceguard-fallback-toast-close';
                 close.setAttribute('aria-label', 'Fechar aviso');
                 close.textContent = '×';
-                close.addEventListener('click', () => notice.remove());
-                notice.append(messageText, close);
-                Object.assign(notice.style, {
-                    position: 'fixed', zIndex: '99999', left: '50%', bottom: '1.25rem',
-                    transform: 'translateX(-50%)', width: 'max-content',
-                    maxWidth: 'min(36rem, calc(100vw - 2rem))', boxSizing: 'border-box',
-                    display: 'flex', alignItems: 'center', gap: '.75rem',
-                    padding: '.75rem 1rem', borderRadius: '.75rem', color: style.color,
-                    background: style.background, border: `1px solid ${style.border}`,
-                    boxShadow: '0 8px 24px #0002', fontWeight: '600',
-                });
-                Object.assign(messageText.style, {minWidth: '0', overflowWrap: 'anywhere', lineHeight: '1.35'});
-                Object.assign(close.style, {
-                    flex: '0 0 auto', width: '2rem', height: '2rem', border: '0',
-                    background: 'transparent', color: 'inherit', fontSize: '1.5rem',
-                    lineHeight: '1', cursor: 'pointer',
-                });
+                const progress = document.createElement('span');
+                progress.className = 'faceguard-fallback-toast-progress';
+                progress.style.animationDuration = `${toastDuration}ms`;
+                notice.append(messageText, close, progress);
                 document.body.append(notice);
                 return new Promise(resolve => {
-                    const timeout = window.setTimeout(() => { notice.remove(); resolve(); }, 5000);
-                    close.addEventListener('click', () => { window.clearTimeout(timeout); resolve(); }, {once: true});
+                    const dismiss = () => { notice.remove(); resolve(); };
+                    progress.addEventListener('animationend', dismiss, {once: true});
+                    close.addEventListener('click', dismiss, {once: true});
                 });
             };
 

@@ -1,7 +1,7 @@
 {% if messages %}
 <div class="hidden" aria-live="polite">
     {% for message in messages %}
-    <span data-action-message data-kind="{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warning{% elif 'success' in message.tags or 'pending' in message.tags %}success{% else %}info{% endif %}">{{ message }}</span>
+    <span data-action-message data-kind="{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}info{% elif 'success' in message.tags or 'pending' in message.tags %}success{% else %}info{% endif %}">{{ message }}</span>
     {% endfor %}
 </div>
 <script>

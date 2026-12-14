@@ -94,9 +94,9 @@ def iniciar_rota(request):
                     motorista=motorista, ativa=True, interrompida=True,
                 ).exists()
                 if pendente:
-                    messages.warning(request, 'Sua rota foi interrompida e aguarda revisão da instituição.')
+                    messages.error(request, 'Sua rota foi interrompida e aguarda revisão da instituição.')
                 else:
-                    messages.warning(request, 'Você já possui uma rota em andamento.')
+                    messages.error(request, 'Você já possui uma rota em andamento.')
                 return redirect('home')
             if Rota.objects.filter(veiculo=veiculo, ativa=True).exists():
                 pendente = Rota.objects.filter(
@@ -216,12 +216,21 @@ def resolver_rota_interrompida(request, rota_id):
 def confirmar_ciencia_rota_encerrada(request, rota_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
+    resposta_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+
+    def erro_ciencia(mensagem, status=400):
+        if resposta_ajax:
+            return JsonResponse({'ok': False, 'mensagem': mensagem}, status=status)
+        messages.error(request, mensagem)
+        return redirect('home')
+
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        messages.error(request, 'Apenas a instituição pode confirmar ciência de uma rota encerrada.')
-        return redirect('home')
+        return erro_ciencia('Apenas a instituição pode confirmar ciência de uma rota encerrada.', 403)
     if request.POST.get('confirmacao_ciencia') != 'on':
-        messages.error(request, 'Marque a confirmação de ciência para ocultar este aviso.')
-        return redirect('home')
+        return erro_ciencia('Marque a confirmação de ciência para ocultar este aviso.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
@@ -232,11 +241,16 @@ def confirmar_ciencia_rota_encerrada(request, rota_id):
             instituicao_ciente_encerramento=False,
         ).first()
         if not rota:
-            messages.error(request, 'Esta rota não possui um aviso pendente de ciência.')
-            return redirect('home')
+            return erro_ciencia('Esta rota não possui um aviso pendente de ciência.', 404)
         rota.instituicao_ciente_encerramento = True
         rota.save(update_fields=['instituicao_ciente_encerramento'])
 
+    if resposta_ajax:
+        return JsonResponse({
+            'ok': True,
+            'mensagem': 'Ciência registrada. O aviso da rota foi dispensado.',
+            'rota_id': rota.pk,
+        })
     messages.success(request, 'Ciência registrada; o aviso da rota foi dispensado.')
     return redirect('home')
 

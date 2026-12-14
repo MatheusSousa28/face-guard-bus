@@ -486,6 +486,46 @@ class TransporteFluxosTests(TestCase):
         self.assertRedirects(response, reverse('home'))
         self.assertFalse(rota.instituicao_ciente_encerramento)
 
+    def test_confirmar_ciencia_via_ajax_responde_json_sem_redirecionar(self):
+        rota = self.criar_rota()
+        Rota.objects.filter(pk=rota.pk).update(
+            ativa=False, interrompida=True, fim=timezone.now(),
+        )
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.post(
+            reverse('confirmar_ciencia_rota_encerrada', args=(rota.pk,)),
+            {'confirmacao_ciencia': 'on'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        rota.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.assertTrue(rota.instituicao_ciente_encerramento)
+
+    def test_monitoramento_lista_apenas_interrupcoes_pendentes(self):
+        revisada = self.criar_rota()
+        Rota.objects.filter(pk=revisada.pk).update(
+            ativa=False, interrompida=True, interrompida_em=timezone.now(), fim=timezone.now(),
+            resolvida_por=self.instituicao_usuario, resolvida_em=timezone.now(),
+            observacao_resolucao='Alunos verificados',
+        )
+        pendente = self.criar_rota()
+        Rota.objects.filter(pk=pendente.pk).update(
+            interrompida=True, interrompida_em=timezone.now(),
+        )
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.get(reverse('mapa_unificado'))
+
+        conteudo = response.content.decode()
+        self.assertEqual(conteudo.count('class="interrupcao-slide'), 1)
+        self.assertIn(f'>Rota #{pendente.pk}<', conteudo)
+        self.assertNotIn(f'>Rota #{revisada.pk}<', conteudo)
+        self.assertNotContains(response, 'Revisada por')
+        self.assertContains(response, '1 revisão pendente')
+
     def test_rota_sem_gps_com_aluno_a_bordo_fica_pendente_e_reserva_recursos(self):
         rota = self.criar_rota()
         Rota.objects.filter(pk=rota.pk).update(inicio=timezone.now() - timedelta(minutes=16))
