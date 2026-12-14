@@ -21,6 +21,7 @@ from .services import (
     validar_disponibilidade_programacao,
     validar_conflito_viagem,
 )
+from .previsao import calcular_previsao
 from usuarios.models import Motorista, CORES_AVATAR
 from usuarios.monitoramento import obter_contexto_monitoramento
 from alunos.models import Aluno
@@ -994,7 +995,12 @@ def api_frota_mapa_unificada(request):
             'passageiros_presentes': len(alunos_abordo),
             'ocorrencias': sum(1 for evento in Evento.objects.filter(rota=rota, tipo='desconhecido')),
         },
-        'trajeto': [{'latitude': float(p.latitude), 'longitude': float(p.longitude)} for p in pontos],
+        'trajeto': [{
+            'id': p.pk,
+            'latitude': float(p.latitude),
+            'longitude': float(p.longitude),
+            'hora': timezone.localtime(p.timestamp).strftime('%H:%M:%S'),
+        } for p in pontos],
         'eventos': eventos_json, 'paradas': paradas, 'pontos_trecho': pontos_trecho_json,
         'alertas': alertas_json,
         'alunos_abordo': alunos_abordo,
@@ -1006,6 +1012,45 @@ def api_frota_mapa_unificada(request):
     })
 
 
+def _rota_visivel(usuario, rota_id):
+    rotas = Rota.objects.filter(pk=rota_id)
+    is_admin = hasattr(usuario, 'instituicao') or usuario.is_superuser
+    if not is_admin:
+        rotas = rotas.filter(
+            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
+            | Exists(Evento.objects.filter(
+                rota_id=OuterRef('pk'),
+                aluno__responsavel=usuario.responsavel,
+                autorizado=True,
+            )),
+        ).distinct()
+    return rotas.first()
+
+
+@login_required(login_url='login')
+def api_previsao_rota(request, rota_id):
+    # POST para que a localização do usuário não apareça em URLs nem em logs de acesso.
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    usuario = request.user
+    if not (hasattr(usuario, 'instituicao') or usuario.is_superuser or hasattr(usuario, 'responsavel')):
+        return JsonResponse({'error': 'Acesso negado'}, status=403)
+    rota = _rota_visivel(usuario, rota_id)
+    if rota is None:
+        return JsonResponse({'error': 'Rota não encontrada.'}, status=404)
+
+    # As estimativas são opcionais e exigem que o usuário compartilhe a localização.
+    try:
+        dados = json.loads(request.body)
+        latitude, longitude = float(dados['latitude']), float(dados['longitude'])
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ValueError
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError, ValueError):
+        return JsonResponse({'error': 'Compartilhe uma localização válida para receber estimativas.'}, status=400)
+
+    return JsonResponse(calcular_previsao(rota, (latitude, longitude)))
+
+
 @login_required(login_url='login')
 def api_posicao_rota(request, rota_id):
     usuario = request.user
@@ -1014,17 +1059,7 @@ def api_posicao_rota(request, rota_id):
     if not (is_admin or is_responsavel):
         return JsonResponse({'error': 'Acesso negado'}, status=403)
 
-    rota_qs = Rota.objects.filter(pk=rota_id)
-    if is_responsavel and not is_admin:
-        rota_qs = rota_qs.filter(
-            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-            | Exists(Evento.objects.filter(
-                rota_id=OuterRef('pk'),
-                aluno__responsavel=usuario.responsavel,
-                autorizado=True,
-            )),
-        ).distinct()
-    rota = rota_qs.first()
+    rota = _rota_visivel(usuario, rota_id)
     if rota is None:
         return JsonResponse({'error': 'Rota não encontrada.'}, status=404)
 
@@ -1042,6 +1077,7 @@ def api_posicao_rota(request, rota_id):
             'latitude': float(ultima_posicao.latitude),
             'longitude': float(ultima_posicao.longitude),
             'atualizado_em': timezone.localtime(ultima_posicao.timestamp).strftime('%H:%M:%S'),
+            'id': ultima_posicao.pk,
         } if ultima_posicao else None,
     })
 

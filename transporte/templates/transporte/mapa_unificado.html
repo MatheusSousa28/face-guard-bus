@@ -34,6 +34,8 @@
     .fleet-bus-glyph { width:22px; height:22px; display:block; transform:rotate(45deg); background:#fff; -webkit-mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; }
     .fleet-bus-cluster { display:grid; width:46px; height:46px; place-items:center; border:3px solid #fff; border-radius:50%; background:#1d4ed8; color:#fff; font-size:14px; font-weight:800; box-shadow:0 3px 12px #0f172a66; }
     @media (prefers-reduced-motion:reduce) { .fleet-progress::after { animation-duration:2.5s; } }
+    .gps-seta { display:block; }
+    .gps-seta svg { display:block; overflow:visible; }
 </style>
 <main class="mx-auto max-w-[1600px] px-4 py-6">
     <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='home' %}</div>
@@ -139,6 +141,19 @@
                     <div class="rounded-xl bg-white px-6 py-4 text-center shadow-lg"><span class="text-sm font-bold text-slate-800">Carregando rota...</span><div class="fleet-progress mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-blue-100"></div></div>
                 </div>
             </div>
+            <div id="previsao-rota" class="mt-3 hidden rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-slate-800">
+                {% csrf_token %}
+                <label class="flex cursor-pointer items-center justify-between gap-3">
+                    <span class="font-semibold">Estimativas de tempo com minha localização</span>
+                    <input id="previsao-ativar" type="checkbox" role="switch" data-no-validation-message="true" class="h-5 w-5 shrink-0 accent-blue-700">
+                </label>
+                <p id="previsao-estado" class="mt-1 text-xs text-slate-600" aria-live="polite"></p>
+                <div id="previsao-conteudo" class="mt-3 hidden border-t border-blue-200 pt-3">
+                    <p id="previsao-fim" class="font-semibold" aria-live="polite"></p>
+                    <div id="previsao-espera" class="mt-2" aria-live="polite"></div>
+                    <p class="mt-2 text-xs text-slate-500">Estimativa pelo trajeto, horário programado e GPS do ônibus. Não considera o trânsito.</p>
+                </div>
+            </div>
             <div id="legenda-mapa" class="route-map-legend mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600" aria-live="polite">
             </div>
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
@@ -168,7 +183,24 @@ document.addEventListener('DOMContentLoaded', () => {
     mapResizeObserver.observe(document.getElementById('mapa-frota-container'));
     const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
     const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : '');
-    L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(mapa);
+    // O Django envia Referrer-Policy "same-origin"; os provedores de mapa exigem o referer.
+    const referrerPolicy='strict-origin-when-cross-origin';
+    const baseLayers={
+        'Padrão':L.tileLayer(tiles,{attribution:'&copy; OpenStreetMap contributors &copy; CARTO',subdomains:'abcd',maxZoom:20,referrerPolicy}),
+        'Satélite':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Imagens &copy; Esri, Maxar, Earthstar Geographics',maxZoom:20,maxNativeZoom:19,referrerPolicy}),
+        'Relevo':L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors, SRTM &copy; OpenTopoMap (CC-BY-SA)',maxZoom:20,maxNativeZoom:17,referrerPolicy})
+    };
+    let savedLayer=null;
+    try{savedLayer=localStorage.getItem('faceguard-camada-mapa');}catch(_){}
+    (baseLayers[savedLayer]||baseLayers['Padrão']).addTo(mapa);
+    L.control.layers(baseLayers).addTo(mapa);
+    mapa.on('baselayerchange',event=>{try{localStorage.setItem('faceguard-camada-mapa',event.name);}catch(_){}});
+    // Linha e setas ficam abaixo dos marcadores de início, fim, eventos e paradas.
+    mapa.createPane('trajeto').style.zIndex=390;
+    mapa.createPane('setas').style.zIndex=395;
+    const layerArrows=L.layerGroup().addTo(mapa);
+    const layerUser=L.layerGroup().addTo(mapa);
+    let trail=null;
     const layerRoutes = L.layerGroup().addTo(mapa);
     const layerBuses = L.markerClusterGroup({
         showCoverageOnHover:false,
@@ -301,7 +333,7 @@ document.addEventListener('DOMContentLoaded', () => {
             input.value=option.dataset.filterLabel;
             page=1;selected=null;selectedByTab[tab]=null;
             stopSelectedPositionPolling();
-            layerRoutes.clearLayers();layerBuses.clearLayers();
+            clearRouteLayers();layerBuses.clearLayers();
             $('detalhes-rota').classList.add('hidden');
             hideOptions();syncRouteUrl();showRouteListLoading();fetchData();
         });
@@ -535,7 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 $('legenda-mapa').innerHTML='';
                 $('mensagem-mapa').textContent = tab === 'ativas' ? 'Selecione uma rota para exibir sua posição e trajeto no mapa.' : 'Selecione uma rota histórica para carregar o trajeto completo.';
                 if (tab === 'ativas' && data.posicoes_ativas.length && !mapFocusTimer) fitVehicles(data.posicoes_ativas);
-                else if (tab === 'historico') { layerRoutes.clearLayers(); }
+                else if (tab === 'historico') { clearRouteLayers(); }
             }
         }).catch(e => {
             if (listOnly ? req === listRequestCounter : req === requestCounter) {
@@ -585,15 +617,16 @@ document.addEventListener('DOMContentLoaded', () => {
             else mapa.fitBounds(bounds,{padding:[60,60],maxZoom:14});
         }
     }
+    const MAP_REFOCUS_DELAY=15000;
     function scheduleMapRefocus() {
         if(mapFocusTimer)clearTimeout(mapFocusTimer);
         mapFocusTimer=setTimeout(()=>{
             mapFocusTimer=null;
-            if(Date.now()-lastMapInteraction<5000){scheduleMapRefocus();return;}
+            if(Date.now()-lastMapInteraction<MAP_REFOCUS_DELAY){scheduleMapRefocus();return;}
             if(selected){
                 if(lastSelectedRouteData)focusRoute(lastSelectedRouteData,true);
             } else if(lastActivePositions.length)fitVehicles(lastActivePositions,true);
-        },5000);
+        },MAP_REFOCUS_DELAY);
     }
     function markMapInteraction() {
         lastMapInteraction=Date.now();
@@ -619,6 +652,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function focusRoute(data,animate=false) {
         const coords=data?.trajeto?.map(point=>[point.latitude,point.longitude])||[];
+        // Mantém visíveis a posição do responsável e o local de espera indicado.
+        layerUser.eachLayer(marker=>coords.push(marker.getLatLng()));
         if(coords.length)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16,animate});
     }
     const distanceMeters = (a,b) => {
@@ -629,6 +664,66 @@ document.addEventListener('DOMContentLoaded', () => {
     function eventAvatarStack(events) {
         const items = events.slice(0,4).map(e => avatar(e.foto,e.aluno,'h-9 w-9'));
         return `<span class="flex items-center py-1">${items.map((img,i)=>`<span class="${i?' -ml-3':''} relative rounded-full ring-2 ring-white">${img}</span>`).join('')}</span>`;
+    }
+    // Cor da seta escolhida para contrastar com a cor do trajeto (âmbar e lima pedem seta escura).
+    const arrowStyle=color=>['#d97706','#65a30d'].includes(color)
+        ? {fill:'#111827',outline:'#fff'} : {fill:'#fde047',outline:'#111827'};
+    const arrowSvg=({fill,outline},angle=0)=>`<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${angle}deg)" aria-hidden="true"><path d="M5 3l7 5-7 5" fill="none" stroke="${outline}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 3l7 5-7 5" fill="none" stroke="${fill}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    // Ângulo em graus, a partir do norte, no sentido horário.
+    const bearing=(a,b)=>{
+        const rad=x=>x*Math.PI/180, dLon=rad(b.longitude-a.longitude);
+        const y=Math.sin(dLon)*Math.cos(rad(b.latitude));
+        const x=Math.cos(rad(a.latitude))*Math.sin(rad(b.latitude))-Math.sin(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.cos(dLon);
+        return (Math.atan2(y,x)*180/Math.PI+360)%360;
+    };
+    // Cada leitura aponta para a próxima posição a mais de 5 m; parado, mantém o último sentido.
+    function headings(points) {
+        const result=new Array(points.length).fill(null);
+        let next=1, last=null;
+        points.forEach((point,index)=>{
+            next=Math.max(next,index+1);
+            while(next<points.length && distanceMeters(point,points[next])<5)next++;
+            if(next<points.length)last=bearing(point,points[next]);
+            result[index]=last;
+        });
+        return result;
+    }
+    function drawArrows() {
+        layerArrows.clearLayers();
+        if(!trail)return;
+        const {points,angles,style}=trail, bounds=mapa.getBounds().pad(.2);
+        let previous=null;
+        points.forEach((point,index)=>{
+            if(angles[index]===null)return;
+            const latlng=L.latLng(point.latitude,point.longitude);
+            if(!bounds.contains(latlng))return;
+            // Com o mapa afastado, leituras sobrepostas são omitidas; o zoom revela todas.
+            const pixel=mapa.latLngToLayerPoint(latlng);
+            if(previous && pixel.distanceTo(previous)<18)return;
+            previous=pixel;
+            L.marker(latlng,{pane:'setas',keyboard:false,icon:L.divIcon({className:'gps-seta',html:arrowSvg(style,angles[index]-90),iconSize:[16,16]})})
+                .bindTooltip(`<div class="p-3"><strong>Posição ${index+1} de ${points.length}</strong><p class="mt-1 text-xs text-slate-600">${safe(point.hora)}</p></div>`,{className:'fleet-tooltip',direction:'top',offset:[0,-8]})
+                .addTo(layerArrows);
+        });
+    }
+    function setTrail(points,color) {
+        trail=points.length?{points,angles:headings(points),style:arrowStyle(color)}:null;
+        drawArrows();
+    }
+    function clearRouteLayers() {
+        layerRoutes.clearLayers();
+        setTrail([]);
+    }
+    mapa.on('moveend',drawArrows);
+    // Acrescenta ao trajeto desenhado a leitura recebida durante o acompanhamento.
+    function extendTrail(position) {
+        const points=lastSelectedRouteData?.trajeto;
+        if(!trail || !points?.length || points.some(point=>point.id===position.id))return;
+        points.push({id:position.id,latitude:position.latitude,longitude:position.longitude,hora:position.atualizado_em});
+        trail.line?.addLatLng([position.latitude,position.longitude]);
+        trail.end?.setLatLng([position.latitude,position.longitude]);
+        trail.angles=headings(points);
+        drawArrows();
     }
     function addRouteEvents(events, color) {
         const groups=[];
@@ -658,6 +753,7 @@ document.addEventListener('DOMContentLoaded', () => {
             entries.push(legendItem('#ffffff','Início da rota',false));
             if(data.trajeto.length>1)entries.push(legendItem(r.ativa?'#2563eb':'#111827',r.ativa?'Posição GPS atual':'Fim da rota'));
             entries.push(`<span class="flex items-center gap-2"><i class="h-1 w-4 rounded" style="background:${color}"></i>Trajeto</span>`);
+            entries.push(`<span class="flex items-center gap-2">${arrowSvg(arrowStyle(color))}Sentido do ônibus em cada posição GPS</span>`);
         }
         (data.pontos_trecho||[]).forEach(point=>entries.push(legendItem(point.cor,point.nome)));
         if(data.eventos.some(e=>e.tipo==='Embarque'))entries.push(legendItem('#10b981','Embarque'));
@@ -678,13 +774,16 @@ document.addEventListener('DOMContentLoaded', () => {
             oldImages.get(url).push(image);
         });
         updateLegend(data,color);
-        layerRoutes.clearLayers();
+        clearRouteLayers();
         const coords = data.trajeto.map(p=>[p.latitude,p.longitude]);
         if (coords.length) {
-            L.polyline(coords,{color,weight:6,opacity:.9}).addTo(layerRoutes);
+            const line=L.polyline(coords,{color,weight:6,opacity:.9,pane:'trajeto'}).addTo(layerRoutes);
+            let end=null;
             L.circleMarker(coords[0],{radius:9,color,weight:3,fillColor:'#fff',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>🚩 Início do trajeto</strong><p class="mt-1 text-xs text-slate-600">${safe(r.inicio||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
-            if (coords.length > 1) L.circleMarker(coords[coords.length-1],{radius:9,color:r.ativa?'#2563eb':'#111827',weight:3,fillColor:r.ativa?'#2563eb':'#111827',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>${r.ativa?'Posição GPS atual':'Fim da rota'}</strong><p class="mt-1 text-xs text-slate-600">${safe(r.fim||r.ultima_atualizacao||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
+            if (coords.length > 1) end=L.circleMarker(coords[coords.length-1],{radius:9,color:r.ativa?'#2563eb':'#111827',weight:3,fillColor:r.ativa?'#2563eb':'#111827',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>${r.ativa?'Posição GPS atual':'Fim da rota'}</strong><p class="mt-1 text-xs text-slate-600">${safe(r.fim||r.ultima_atualizacao||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
             if(focusMap)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16});
+            setTrail(data.trajeto,color);
+            Object.assign(trail,{line,end});
         } else $('mensagem-mapa').textContent='Esta rota não possui coordenadas GPS registradas.';
         (data.pontos_trecho||[]).filter(point=>point.ordem!==1&&point.ordem!==Math.max(...data.pontos_trecho.map(item=>item.ordem))).forEach(point=>L.circleMarker([point.latitude,point.longitude],{radius:7,color:'#fff',weight:2,fillColor:point.cor,fillOpacity:1})
             .bindTooltip(`<div class="p-3"><strong>${safe(point.nome)}</strong></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
@@ -708,6 +807,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if(!matches?.length)return;
             image.replaceWith(matches.shift());
         });
+        if(r.ativa && !r.interrompida && tab==='ativas')startForecast(r.id);
+        else stopForecast();
         $('mensagem-mapa').textContent = coords.length ? 'Trajeto e eventos da rota selecionada.' : 'Trajeto indisponível: não há coordenadas para esta rota.';
         $('lista-rotas').querySelectorAll('[data-rota]').forEach(b=>{
             const isSelected=b.dataset.rota===String(selected), cardColor=routeColor(b.dataset.rota);
@@ -743,8 +844,138 @@ document.addEventListener('DOMContentLoaded', () => {
         detailPages.set(button.dataset.listPage,Number(button.dataset.page));
         if (selected && lastSelectedRouteData) renderDetails(lastSelectedRouteData);
     });
+    const forecastApiTemplate='{% url "api_previsao_rota" 0 %}';
+    let forecastRoute=null, forecastTimer=null, userPosition=null, userWatch=null, forecastRequest=0, framedTarget=null, forecastEnabled=false, permissionAttempt=0;
+    const forecastPreference='faceguard-estimativas-{{ user.pk }}';
+    const locationDenied='Sem acesso à localização. Permita o acesso nas configurações do navegador para usar as estimativas.';
+    const minutesText=item=>`cerca de ${duration(item.minutos*60)} (às ${safe(item.horario)})`;
+    const metersText=meters=>meters<1000?`${meters} m`:`${(meters/1000).toFixed(1).replace('.',',')} km`;
+    function renderWait(wait) {
+        const box=$('previsao-espera');
+        layerUser.clearLayers();
+        if(userPosition)L.circleMarker(userPosition,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).bindTooltip('Você está aqui').addTo(layerUser);
+        if(!wait){box.innerHTML='';return;}
+        if(wait.situacao==='encerrado'){box.innerHTML='<p class="font-semibold text-amber-900">O ônibus já percorreu todo o trajeto.</p>';return;}
+        const target=wait.destino, name=safe(target.nome);
+        const stop=wait.parada_proxima;
+        let html;
+        if(wait.situacao==='no_trajeto'){
+            html=`<p>Você está no trajeto. Espera estimada: <strong>${minutesText(target)}</strong>.</p>`
+                +(stop?`<p class="mt-1 text-xs text-slate-600">Ponto de parada mais próximo: ${safe(stop.nome)}, a ${metersText(stop.distancia_metros)}.</p>`:'');
+        } else {
+            const warning=wait.situacao==='ja_passou'
+                ?'O ônibus já passou por onde você está.'
+                :'Você está fora do trajeto: o ônibus não passará aí.';
+            html=`<p class="font-semibold text-amber-900">${warning}</p><p class="mt-1">Vá até <strong>${name}</strong>, a ${metersText(target.distancia_metros)} em linha reta. O ônibus deve chegar lá em <strong>${minutesText(target)}</strong>.</p>`;
+        }
+        box.innerHTML=html;
+        L.circleMarker([target.latitude,target.longitude],{radius:11,color:'#111827',weight:3,fillColor:'#fde047',fillOpacity:1}).bindTooltip(name).addTo(layerUser);
+        // Enquadra o mapa apenas quando o local indicado muda, sem desfazer o zoom a cada atualização.
+        const key=`${wait.situacao}:${target.nome}`;
+        if(key!==framedTarget){framedTarget=key;focusRoute(lastSelectedRouteData,true);}
+    }
+    function refreshForecast() {
+        if(!forecastEnabled || !forecastRoute || !userPosition)return;
+        const route=forecastRoute, request=++forecastRequest;
+        const endpoint=new URL(forecastApiTemplate,location.origin);
+        endpoint.pathname=endpoint.pathname.replace('/0/',`/${encodeURIComponent(route)}/`);
+        const token=document.querySelector('#previsao-rota [name="csrfmiddlewaretoken"]').value;
+        fetch(endpoint,{method:'POST',headers:{'X-CSRFToken':token,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/json'},body:JSON.stringify({latitude:userPosition[0],longitude:userPosition[1]})})
+            .then(response=>{if(!response.ok)throw new Error();return response.json();})
+            .then(data=>{
+                if(request!==forecastRequest || route!==forecastRoute)return;
+                $('previsao-fim').textContent=data.disponivel
+                    ?`Chegada estimada ao fim da rota: em cerca de ${duration(data.fim.minutos*60)} (às ${data.fim.horario}).${data.onibus_fora_do_trajeto?' O ônibus está fora do trajeto, a previsão pode mudar.':''}`
+                    :`Previsão indisponível. ${data.motivo}`;
+                renderWait(data.espera);
+            })
+            .catch(()=>{
+                if(request!==forecastRequest || route!==forecastRoute)return;
+                $('previsao-fim').textContent='Não foi possível calcular a previsão agora.';
+                renderWait(null);
+            });
+    }
+    function showForecastState(message) {
+        $('previsao-conteudo').classList.toggle('hidden',!forecastEnabled || !forecastRoute);
+        $('previsao-estado').textContent=message || (!forecastEnabled
+            ?'Desligado. Ao ligar, o navegador pedirá acesso à sua localização.'
+            :forecastRoute?'Ligado. Sua localização é usada apenas no cálculo e não é gravada.'
+            :'Ligado. Selecione uma rota em andamento para ver as estimativas.');
+    }
+    function pauseForecast() {
+        clearInterval(forecastTimer);
+        if(userWatch!==null)navigator.geolocation.clearWatch(userWatch);
+        userWatch=null;
+        forecastRequest++;
+        framedTarget=null;
+        layerUser.clearLayers();
+        $('previsao-fim').textContent='';
+        $('previsao-espera').innerHTML='';
+    }
+    function resumeForecast() {
+        showForecastState();
+        if(!forecastEnabled || !forecastRoute)return;
+        $('previsao-fim').textContent='Calculando previsão de chegada…';
+        userWatch=navigator.geolocation.watchPosition(
+            position=>{userPosition=[position.coords.latitude,position.coords.longitude];},
+            error=>{if(error.code===error.PERMISSION_DENIED)disableForecast(locationDenied);},
+            {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+        refreshForecast();
+        forecastTimer=setInterval(refreshForecast,15000);
+    }
+    function startForecast(routeId) {
+        if(forecastRoute===String(routeId))return;
+        pauseForecast();
+        forecastRoute=String(routeId);
+        resumeForecast();
+    }
+    function stopForecast() {
+        pauseForecast();
+        forecastRoute=null;
+        showForecastState();
+    }
+    function disableForecast(message) {
+        permissionAttempt++;
+        forecastEnabled=false;
+        userPosition=null;
+        $('previsao-ativar').checked=false;
+        $('previsao-ativar').disabled=false;
+        try{localStorage.removeItem(forecastPreference);}catch(_){}
+        pauseForecast();
+        showForecastState(message);
+    }
+    // As estimativas só são ligadas depois que o navegador entrega a localização.
+    function enableForecast() {
+        const toggle=$('previsao-ativar'), attempt=++permissionAttempt;
+        if(!navigator.geolocation){disableForecast('Este navegador não permite obter a localização.');return;}
+        toggle.checked=true;
+        toggle.disabled=true;
+        showForecastState('Aguardando a permissão de localização…');
+        navigator.geolocation.getCurrentPosition(position=>{
+            if(attempt!==permissionAttempt)return;
+            forecastEnabled=true;
+            userPosition=[position.coords.latitude,position.coords.longitude];
+            toggle.disabled=false;
+            try{localStorage.setItem(forecastPreference,'1');}catch(_){}
+            pauseForecast();
+            resumeForecast();
+        },error=>{
+            if(attempt!==permissionAttempt)return;
+            disableForecast(error.code===error.PERMISSION_DENIED?locationDenied:'Não foi possível obter sua localização. Tente ligar novamente.');
+        },{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+    }
+    $('previsao-ativar').addEventListener('change',event=>event.target.checked?enableForecast():disableForecast());
+    navigator.permissions?.query({name:'geolocation'}).then(status=>status.addEventListener('change',()=>{
+        if(status.state!=='granted' && forecastEnabled)disableForecast(locationDenied);
+    })).catch(()=>{});
+    showForecastState();
+    try{if(localStorage.getItem(forecastPreference)==='1')enableForecast();}catch(_){}
+    // Qualquer ação que oculte os detalhes da rota também encerra a previsão.
+    new MutationObserver(()=>{if($('detalhes-rota').classList.contains('hidden'))stopForecast();})
+        .observe($('detalhes-rota'),{attributes:true,attributeFilter:['class']});
     function selectRoute(id) {
         stopSelectedPositionPolling();
+        stopForecast();
         selected = String(id);
         selectedByTab[tab]=selected;
         syncRouteUrl();
@@ -782,6 +1013,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if(gpsStatus)gpsStatus.textContent=`📡 ${data.gps_status==='atualizado'?'GPS atualizado':'Sem sinal'}${data.posicao?` às ${data.posicao.atualizado_em}`:''}`;
                 if(data.posicao){
                     const route=routeCards.find(item=>String(item.id)===routeId);
+                    extendTrail(data.posicao);
                     drawVehicles([{
                         rota_id:data.rota_id,
                         latitude:data.posicao.latitude,
@@ -817,7 +1049,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('detalhes-rota').classList.add('hidden');
         $('legenda-mapa').innerHTML='';
         $('alertas-rota')?.classList.add('hidden');
-        layerRoutes.clearLayers();
+        clearRouteLayers();
         fetchData();
     }
     window.selecionarRota = selectRoute;
@@ -828,6 +1060,8 @@ document.addEventListener('DOMContentLoaded', () => {
         datesByTab[tab]={inicio:window.faceguardDateToIso?.($('data-inicio').value)||'',fim:window.faceguardDateToIso?.($('data-fim').value)||''};
         }
         tab=which;selected=selectedByTab[tab];page=initial?initialPage:1;routeCards=[];
+        stopForecast();
+        $('previsao-rota').classList.toggle('hidden',tab!=='ativas');
         stopSelectedPositionPolling();
         $('pesquisa-rota').value=searchByTab[tab];
         $('aba-ativas').setAttribute('aria-selected',String(tab==='ativas'));
@@ -848,7 +1082,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else $('data-inicio').value=datesByTab[tab].inicio;
         if($('data-fim')._flatpickr)$('data-fim')._flatpickr.setDate(datesByTab[tab].fim||'',false,'Y-m-d');
         else $('data-fim').value=datesByTab[tab].fim;
-        layerRoutes.clearLayers();
+        clearRouteLayers();
         layerBuses.clearLayers();
         clearInterval(refreshTimer);
         mapRequestCounter++;
@@ -869,7 +1103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(event.target.closest('button,input,select,textarea,label,a,[data-rota]'))return;
         clearRouteSelection();
     });
-    const reloadFiltered = () => {showRouteListLoading();stopSelectedPositionPolling();searchByTab[tab]=$('pesquisa-rota').value;statusByTab[tab]=$('filtro-situacao').value;datesByTab[tab]={inicio:$('data-inicio').value,fim:$('data-fim').value};page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();layerRoutes.clearLayers();layerBuses.clearLayers();$('detalhes-rota').classList.add('hidden');fetchData();};
+    const reloadFiltered = () => {showRouteListLoading();stopSelectedPositionPolling();searchByTab[tab]=$('pesquisa-rota').value;statusByTab[tab]=$('filtro-situacao').value;datesByTab[tab]={inicio:$('data-inicio').value,fim:$('data-fim').value};page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();clearRouteLayers();layerBuses.clearLayers();$('detalhes-rota').classList.add('hidden');fetchData();};
     let searchTimer; $('pesquisa-rota').oninput=()=>{clearTimeout(searchTimer);showRouteListLoading();searchTimer=setTimeout(reloadFiltered,250);};
     $('filtro-situacao').onchange=reloadFiltered;
     $('data-inicio').onchange=$('data-fim').onchange=()=>{

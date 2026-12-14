@@ -8,6 +8,8 @@ class AuditoriaMiddleware:
 
     METODOS_AUDITAVEIS = {'POST', 'PUT', 'PATCH', 'DELETE'}
     ROTAS_EXCLUIDAS = {'/transporte/api/gps/'}
+    # Consultas enviadas por POST: não alteram dados e se repetem automaticamente.
+    VIEWS_EXCLUIDAS = {'api_previsao_rota'}
     ACOES = {
         'login': 'Entrou no sistema',
         'logout': 'Saiu do sistema',
@@ -39,6 +41,11 @@ class AuditoriaMiddleware:
         if request.method not in self.METODOS_AUDITAVEIS or request.path_info in self.ROTAS_EXCLUIDAS:
             return response
 
+        match = getattr(request, 'resolver_match', None)
+        nome_view = match.url_name if match else ''
+        if nome_view in self.VIEWS_EXCLUIDAS:
+            return response
+
         usuario_depois = getattr(request, 'user', None)
         id_depois = getattr(usuario_depois, 'pk', None) if getattr(usuario_depois, 'is_authenticated', False) else None
         email_depois = getattr(usuario_depois, 'email', '') if id_depois else ''
@@ -48,8 +55,6 @@ class AuditoriaMiddleware:
             return response
 
         usuario = get_user_model().objects.filter(pk=usuario_id).first()
-        match = getattr(request, 'resolver_match', None)
-        nome_view = match.url_name if match else ''
         acao = self.ACOES.get(nome_view)
         if nome_view in {'api_usuarios', 'api_usuario_detalhe'}:
             if request.method == 'DELETE':
