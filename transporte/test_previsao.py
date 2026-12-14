@@ -112,6 +112,12 @@ class PrevisaoRotaTests(TestCase):
         self.assertEqual(resposta.json()['espera']['situacao'], 'no_trajeto')
         self.assertEqual(RegistroAuditoria.objects.filter(metodo='POST').count(), antes)
 
+    def test_mapa_envia_o_trajeto_predefinido(self):
+        self.client.force_login(self.responsavel.usuario)
+        dados = self.client.get(reverse('api_mapa_unificado'), {'rota': self.rota.pk}).json()
+        self.assertEqual(dados['trajeto_previsto'], self.PONTOS)
+        self.assertEqual(dados['tolerancia_trajeto_metros'], 100)
+
     def test_api_exige_localizacao(self):
         self.posicionar_onibus(-48.00)
         for corpo in ({}, {'latitude': -16}, {'latitude': None, 'longitude': None}, []):

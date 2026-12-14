@@ -36,6 +36,7 @@
     @media (prefers-reduced-motion:reduce) { .fleet-progress::after { animation-duration:2.5s; } }
     .gps-seta { display:block; }
     .gps-seta svg { display:block; overflow:visible; }
+    .usuario-pin svg { display:block; filter:drop-shadow(0 2px 3px #0f172a88); }
 </style>
 <main class="mx-auto max-w-[1600px] px-4 py-6">
     <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='home' %}</div>
@@ -200,6 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
     mapa.createPane('setas').style.zIndex=395;
     const layerArrows=L.layerGroup().addTo(mapa);
     const layerUser=L.layerGroup().addTo(mapa);
+    const layerUserPosition=L.layerGroup().addTo(mapa);
     let trail=null;
     const layerRoutes = L.layerGroup().addTo(mapa);
     const layerBuses = L.markerClusterGroup({
@@ -652,8 +654,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function focusRoute(data,animate=false) {
         const coords=data?.trajeto?.map(point=>[point.latitude,point.longitude])||[];
-        // Mantém visíveis a posição do responsável e o local de espera indicado.
-        layerUser.eachLayer(marker=>coords.push(marker.getLatLng()));
+        coords.push(...(data?.trajeto_previsto||[]));
+        // Mantém visíveis a posição do usuário e o local de espera indicado.
+        [layerUser,layerUserPosition].forEach(group=>group.eachLayer(layer=>{if(layer.getLatLng)coords.push(layer.getLatLng());}));
         if(coords.length)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16,animate});
     }
     const distanceMeters = (a,b) => {
@@ -752,9 +755,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if(data.trajeto.length) {
             entries.push(legendItem('#ffffff','Início da rota',false));
             if(data.trajeto.length>1)entries.push(legendItem(r.ativa?'#2563eb':'#111827',r.ativa?'Posição GPS atual':'Fim da rota'));
-            entries.push(`<span class="flex items-center gap-2"><i class="h-1 w-4 rounded" style="background:${color}"></i>Trajeto</span>`);
+            entries.push(`<span class="flex items-center gap-2"><i class="h-1 w-4 rounded" style="background:${color}"></i>Trajeto percorrido</span>`);
             entries.push(`<span class="flex items-center gap-2">${arrowSvg(arrowStyle(color))}Sentido do ônibus em cada posição GPS</span>`);
         }
+        if(data.trajeto_previsto?.length>1)entries.push('<span class="flex items-center gap-2"><i class="w-5 border-t-2 border-dashed border-slate-900"></i>Trajeto predefinido</span>');
         (data.pontos_trecho||[]).forEach(point=>entries.push(legendItem(point.cor,point.nome)));
         if(data.eventos.some(e=>e.tipo==='Embarque'))entries.push(legendItem('#10b981','Embarque'));
         if(data.eventos.some(e=>e.tipo==='Desembarque'))entries.push(legendItem('#f43f5e','Desembarque'));
@@ -785,6 +789,14 @@ document.addEventListener('DOMContentLoaded', () => {
             setTrail(data.trajeto,color);
             Object.assign(trail,{line,end});
         } else $('mensagem-mapa').textContent='Esta rota não possui coordenadas GPS registradas.';
+        const plannedPath=data.trajeto_previsto||[];
+        if(plannedPath.length>1){
+            // Desenhado sobre a linha percorrida, com contorno claro para aparecer no satélite.
+            const dashes={pane:'trajeto',dashArray:'8 10',interactive:false,opacity:1};
+            L.polyline(plannedPath,{...dashes,color:'#fff',weight:5}).addTo(layerRoutes);
+            L.polyline(plannedPath,{...dashes,color:'#111827',weight:2.5}).addTo(layerRoutes);
+            if(focusMap)focusRoute(data);
+        }
         (data.pontos_trecho||[]).filter(point=>point.ordem!==1&&point.ordem!==Math.max(...data.pontos_trecho.map(item=>item.ordem))).forEach(point=>L.circleMarker([point.latitude,point.longitude],{radius:7,color:'#fff',weight:2,fillColor:point.cor,fillOpacity:1})
             .bindTooltip(`<div class="p-3"><strong>${safe(point.nome)}</strong></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
         addRouteEvents(data.eventos,color);
@@ -808,7 +820,7 @@ document.addEventListener('DOMContentLoaded', () => {
             image.replaceWith(matches.shift());
         });
         if(r.ativa && !r.interrompida && tab==='ativas')startForecast(r.id);
-        else stopForecast();
+        else stopForecast(r.ativa && r.interrompida ? interruptedNotice : '');
         $('mensagem-mapa').textContent = coords.length ? 'Trajeto e eventos da rota selecionada.' : 'Trajeto indisponível: não há coordenadas para esta rota.';
         $('lista-rotas').querySelectorAll('[data-rota]').forEach(b=>{
             const isSelected=b.dataset.rota===String(selected), cardColor=routeColor(b.dataset.rota);
@@ -845,15 +857,44 @@ document.addEventListener('DOMContentLoaded', () => {
         if (selected && lastSelectedRouteData) renderDetails(lastSelectedRouteData);
     });
     const forecastApiTemplate='{% url "api_previsao_rota" 0 %}';
-    let forecastRoute=null, forecastTimer=null, userPosition=null, userWatch=null, forecastRequest=0, framedTarget=null, forecastEnabled=false, permissionAttempt=0;
+    let forecastRoute=null, forecastTimer=null, userPosition=null, userWatch=null, forecastRequest=0, framedTarget=null, forecastEnabled=false, permissionAttempt=0, forecastNotice='';
+    const interruptedNotice='Rota interrompida: não há previsão. {% if user.responsavel %}Aguarde o contato da instituição.{% else %}Verifique os alunos e registre a revisão da rota.{% endif %}';
     const forecastPreference='faceguard-estimativas-{{ user.pk }}';
     const locationDenied='Sem acesso à localização. Permita o acesso nas configurações do navegador para usar as estimativas.';
     const minutesText=item=>`cerca de ${duration(item.minutos*60)} (às ${safe(item.horario)})`;
     const metersText=meters=>meters<1000?`${meters} m`:`${(meters/1000).toFixed(1).replace('.',',')} km`;
+    const userPinIcon=L.divIcon({className:'usuario-pin',iconSize:[30,40],iconAnchor:[15,39],
+        html:'<svg width="30" height="40" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7.3 1 1 7.2 1 14.9C1 25 15 39 15 39s14-14 14-24.1C29 7.2 22.7 1 15 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5" fill="#fff"/></svg>'});
+    // Ponto do trajeto predefinido mais próximo de uma coordenada.
+    function closestOnRoute(position,path) {
+        const zoom=18, target=mapa.project(position,zoom);
+        let best=null;
+        for(let i=1;i<path.length;i++){
+            const point=L.LineUtil.closestPointOnSegment(target,mapa.project(path[i-1],zoom),mapa.project(path[i],zoom));
+            const distance=target.distanceTo(point);
+            if(!best || distance<best.distance)best={distance,point};
+        }
+        return best && mapa.unproject(best.point,zoom);
+    }
+    // Pin do usuário e, quando há trajeto predefinido, a distância até ele.
+    function drawUser() {
+        layerUserPosition.clearLayers();
+        if(!userPosition || !forecastRoute)return;
+        const data=lastSelectedRouteData, path=data?.trajeto_previsto||[];
+        let label='Você está aqui';
+        const nearest=path.length>1 && closestOnRoute(userPosition,path);
+        if(nearest){
+            const meters=Math.round(mapa.distance(userPosition,nearest));
+            label=meters<=data.tolerancia_trajeto_metros?`Você, no trajeto (a ${metersText(meters)})`:`Você, a ${metersText(meters)} do trajeto`;
+            L.polyline([userPosition,nearest],{color:'#dc2626',weight:3,dashArray:'2 7',interactive:false}).addTo(layerUserPosition);
+        }
+        L.marker(userPosition,{icon:userPinIcon,keyboard:false,zIndexOffset:1000})
+            .bindTooltip(label,{permanent:true,direction:'top',offset:[0,-38]}).addTo(layerUserPosition);
+    }
     function renderWait(wait) {
         const box=$('previsao-espera');
         layerUser.clearLayers();
-        if(userPosition)L.circleMarker(userPosition,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).bindTooltip('Você está aqui').addTo(layerUser);
+        drawUser();
         if(!wait){box.innerHTML='';return;}
         if(wait.situacao==='encerrado'){box.innerHTML='<p class="font-semibold text-amber-900">O ônibus já percorreu todo o trajeto.</p>';return;}
         const target=wait.destino, name=safe(target.nome);
@@ -900,7 +941,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('previsao-estado').textContent=message || (!forecastEnabled
             ?'Desligado. Ao ligar, o navegador pedirá acesso à sua localização.'
             :forecastRoute?'Ligado. Sua localização é usada apenas no cálculo e não é gravada.'
-            :'Ligado. Selecione uma rota em andamento para ver as estimativas.');
+            :forecastNotice || 'Ligado. Selecione uma rota em andamento para ver as estimativas.');
     }
     function pauseForecast() {
         clearInterval(forecastTimer);
@@ -909,6 +950,7 @@ document.addEventListener('DOMContentLoaded', () => {
         forecastRequest++;
         framedTarget=null;
         layerUser.clearLayers();
+        layerUserPosition.clearLayers();
         $('previsao-fim').textContent='';
         $('previsao-espera').innerHTML='';
     }
@@ -917,7 +959,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!forecastEnabled || !forecastRoute)return;
         $('previsao-fim').textContent='Calculando previsão de chegada…';
         userWatch=navigator.geolocation.watchPosition(
-            position=>{userPosition=[position.coords.latitude,position.coords.longitude];},
+            position=>{userPosition=[position.coords.latitude,position.coords.longitude];drawUser();},
             error=>{if(error.code===error.PERMISSION_DENIED)disableForecast(locationDenied);},
             {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
         refreshForecast();
@@ -929,9 +971,10 @@ document.addEventListener('DOMContentLoaded', () => {
         forecastRoute=String(routeId);
         resumeForecast();
     }
-    function stopForecast() {
+    function stopForecast(notice='') {
         pauseForecast();
         forecastRoute=null;
+        forecastNotice=notice;
         showForecastState();
     }
     function disableForecast(message) {

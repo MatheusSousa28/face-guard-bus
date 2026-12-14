@@ -11,6 +11,7 @@ from .models import (
     Veiculo, Viagem, VinculoTransporte,
 )
 from .services import (
+    TOLERANCIA_DESVIO_METROS,
     contar_alunos_a_bordo,
     criar_vinculo_transporte,
     gerar_viagens_programadas,
@@ -1002,6 +1003,8 @@ def api_frota_mapa_unificada(request):
             'hora': timezone.localtime(p.timestamp).strftime('%H:%M:%S'),
         } for p in pontos],
         'eventos': eventos_json, 'paradas': paradas, 'pontos_trecho': pontos_trecho_json,
+        'trajeto_previsto': rota.viagem.programacao.rota.trajeto if rota.viagem_id else [],
+        'tolerancia_trajeto_metros': TOLERANCIA_DESVIO_METROS,
         'alertas': alertas_json,
         'alunos_abordo': alunos_abordo,
         'posicao_atual': ({
