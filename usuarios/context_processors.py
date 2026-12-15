@@ -79,11 +79,15 @@ def notificacoes_instituicao(request):
             {
                 'tipo': 'rota_instituicao',
                 'titulo': f"Rota #{rota.pk}" + (f" · {rota.veiculo.placa}" if rota.veiculo_id else ''),
-                'mensagem': 'Aguardando revisão de segurança' if rota.ativa else 'Interrupção encerrada',
+                'mensagem': (
+                    'Aguardando revisão de segurança' if rota.ativa
+                    else 'Revisada pela instituição' if rota.resolvida_por_id
+                    else 'Encerrada automaticamente, sem alunos a bordo'
+                ),
                 'enviada_em': rota.interrompida_em,
                 'vista': rota.instituicao_notificacao_vista,
                 'urgente': rota.ativa and rota.interrompida,
-                'url': f"{reverse('mapa_unificado')}?contexto=ativas&rota={rota.pk}",
+                'url': f"{reverse('mapa_unificado')}?contexto={'ativas' if rota.ativa else 'historico'}&rota={rota.pk}",
                 'url_vista': reverse('marcar_notificacao_rota_vista', args=(rota.pk,)),
             }
             for rota in historico_rotas

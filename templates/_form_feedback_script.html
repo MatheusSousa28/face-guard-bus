@@ -122,6 +122,51 @@
         @keyframes faceguard-toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 </style>
 <script>
+        // Maiúscula no começo do texto e depois de ponto; nomes, em cada palavra.
+        (() => {
+            const campos = 'input:not([type]), input[type="text"], textarea';
+            const excluidos = /e-?mail|login|usuario|username|senha|password|cpf|placa|plate|telefone|phone|codigo|url/i;
+            const nomes = /first_name|last_name|sobrenome|nome|modelo|\bcor\b/i;
+            const particulas = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+
+            const modo = campo => {
+                if (!campo.matches?.(campos) || campo.readOnly || campo.hasAttribute('data-no-capitalize')
+                    || campo.hasAttribute('data-option-picker') || campo.dataset.datePicker === 'true') return null;
+                const identificacao = `${campo.name || ''} ${campo.id || ''} ${campo.autocomplete || ''}`;
+                if (excluidos.test(identificacao)) return null;
+                return nomes.test(identificacao) ? 'words' : 'sentences';
+            };
+            const capitalizar = (texto, tipo) => tipo === 'words'
+                ? texto.replace(/(^|[\s\-.])(\p{Ll}[\p{L}\p{M}'’]*)/gu, (trecho, antes, palavra) =>
+                    antes && particulas.has(palavra) ? trecho : antes + palavra[0].toLocaleUpperCase('pt-BR') + palavra.slice(1))
+                    // A inicial sobe antes de a palavra terminar; "da", "de" e afins voltam ao terminar.
+                    .replace(/(?<=\s)(Da|De|Do|Das|Dos|E)(?=\s)/g, palavra => palavra.toLocaleLowerCase('pt-BR'))
+                : texto.replace(/(^\s*|[.!?]\s+)(\p{Ll})/gu, (trecho, antes, letra) => antes + letra.toLocaleUpperCase('pt-BR'));
+
+            const aplicar = campo => {
+                const tipo = modo(campo);
+                if (!tipo) return;
+                const novo = capitalizar(campo.value, tipo);
+                if (novo === campo.value || novo.length !== campo.value.length) return;
+                const inicio = campo.selectionStart, fim = campo.selectionEnd;
+                campo.value = novo;
+                if (document.activeElement === campo) campo.setSelectionRange(inicio, fim);
+            };
+
+            // Na captura, para a validação já enxergar o texto corrigido.
+            document.addEventListener('input', event => {
+                // Apagar não deve desfazer uma escolha da pessoa.
+                if (event.isComposing || String(event.inputType || '').startsWith('delete')) return;
+                aplicar(event.target);
+            }, true);
+            document.addEventListener('compositionend', event => aplicar(event.target), true);
+            // No celular, o teclado já começa na maiúscula certa.
+            document.addEventListener('focusin', event => {
+                const tipo = modo(event.target);
+                if (tipo) event.target.setAttribute('autocapitalize', tipo);
+            });
+        })();
+
         (() => {
             const emojiPattern = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u{1F1E6}-\u{1F1FF}]|[#*0-9]\uFE0F?\u20E3/gu;
             const textSelector = 'input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="password"], input[type="tel"], input[type="url"], textarea';

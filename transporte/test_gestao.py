@@ -11,6 +11,7 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
+from transporte.models import Rota
 from django.utils import timezone
 
 from alunos.models import Aluno
@@ -458,6 +459,23 @@ class GestaoProgramacaoTransporteTests(TestCase):
         })
 
         self.assertTrue(Viagem.objects.filter(extra=True, data=date(2026, 12, 12)).exists())
+
+    def test_rota_encerrada_abre_no_historico_e_na_pagina_em_que_esta(self):
+        antiga, *recentes = [
+            Rota.objects.create(veiculo=self.veiculo, ativa=False, interrompida=True)
+            for _ in range(7)
+        ]
+        self.client.force_login(self.instituicao)
+        mapa = reverse('mapa_unificado')
+
+        redirecionado = self.client.get(mapa, {'contexto': 'ativas', 'rota': antiga.pk})
+        dados = self.client.get(reverse('api_mapa_unificado'), {
+            'contexto': 'historico', 'rota': antiga.pk, 'localizar': '1',
+        }).json()
+
+        self.assertRedirects(redirecionado, f'{mapa}?contexto=historico&rota={antiga.pk}')
+        self.assertEqual(dados['pagina'], 2)
+        self.assertIn(antiga.pk, [item['id'] for item in dados['rotas']])
 
     def test_migracao_conclui_apenas_viagens_de_rotas_interrompidas_e_encerradas(self):
         casos = {7: (False, True), 8: (True, True), 9: (False, False)}

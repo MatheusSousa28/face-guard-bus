@@ -74,6 +74,12 @@ def login_view(request):
         email = request.POST.get('email')
         senha = request.POST.get('senha')
 
+        # O e-mail não diferencia maiúsculas; o cadastro grava em minúsculas.
+        email = (email or '').strip()
+        if not Usuario.objects.filter(username=email).exists():
+            conta = Usuario.objects.filter(username__iexact=email).first()
+            email = conta.username if conta else email
+
         #checando se email e senha batem com os do banco, a função autenticate ja faz o hash p comparação
         usuario = authenticate(request, username=email, password=senha)
 

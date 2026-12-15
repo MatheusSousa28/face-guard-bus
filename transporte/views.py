@@ -521,6 +521,15 @@ def simulador_catraca(request):
         return redirect('home')
     return render(request, 'transporte/catraca.html')
 
+def _pagina_da_rota(request, rotas):
+    """Com ``localizar``, devolve a página (de 5 em 5) que contém a rota pedida."""
+    rota_id = request.GET.get('rota', '')
+    if request.GET.get('localizar') != '1' or not rota_id.isdigit():
+        return None
+    ids = list(rotas.order_by('-inicio', '-pk').values_list('pk', flat=True))
+    return ids.index(int(rota_id)) // 5 + 1 if int(rota_id) in ids else None
+
+
 @login_required(login_url='login')
 def api_frota_mapa_unificada(request):
     usuario = request.user
@@ -625,6 +634,7 @@ def api_frota_mapa_unificada(request):
             pagina = max(1, int(request.GET.get('pagina', '1')))
         except (TypeError, ValueError):
             pagina = 1
+        pagina = _pagina_da_rota(request, rotas) or pagina
         rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * 5:pagina * 5])
     else:
         rotas = rotas.filter(ativa=True)
@@ -672,7 +682,7 @@ def api_frota_mapa_unificada(request):
         except (TypeError, ValueError):
             pagina = 1
         paginas_ativas = max(1, (total_ativas + 4) // 5)
-        pagina = min(pagina, paginas_ativas)
+        pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
         if not somente_lista:
             resumo['embarques'] = Evento.objects.filter(
                 rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
@@ -1176,6 +1186,16 @@ def tela_mapa_unificado(request):
     contexto = {}
     if hasattr(request.user, 'instituicao') or request.user.is_superuser:
         contexto = obter_contexto_monitoramento()
+    rota_id = request.GET.get('rota', '')
+    if rota_id.isdigit():
+        ativa = Rota.objects.filter(pk=rota_id).values_list('ativa', flat=True).first()
+        aba = 'ativas' if ativa else 'historico'
+        if ativa is not None and request.GET.get('contexto', 'ativas') != aba:
+            parametros = request.GET.copy()
+            parametros['contexto'] = aba
+            parametros.pop('pagina', None)
+            parametros.pop('situacao', None)
+            return redirect(f'{request.path}?{parametros.urlencode()}')
     contexto['carto_api_key'] = settings.CARTO_API_KEY
     return render(request, 'transporte/mapa_unificado.html', contexto)
 

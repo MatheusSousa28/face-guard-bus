@@ -1,7 +1,8 @@
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from monitoramento.models import Evento
-from transporte.models import Rota
+from transporte.models import Localizacao, Rota
 from transporte.services import obter_estado_gps, processar_rotas_sem_gps
 
 
@@ -54,8 +55,18 @@ def obter_contexto_monitoramento():
 
     agora = timezone.now()
 
+    # Última posição de todas as rotas em duas consultas, em vez de uma por rota.
+    ultima = Localizacao.objects.filter(rota_id=OuterRef('pk')).order_by('-timestamp', '-pk')
+    ids = Rota.objects.filter(
+        pk__in=[rota.pk for rota in rotas_ativas + rotas_interrompidas],
+    ).values_list(Subquery(ultima.values('pk')[:1]), flat=True)
+    ultimas_localizacoes = {
+        item.rota_id: item
+        for item in Localizacao.objects.filter(pk__in=[pk for pk in ids if pk])
+    }
+
     def montar_resumo_rota(rota):
-        ultima_localizacao = rota.coordenadas.order_by('-timestamp').first()
+        ultima_localizacao = ultimas_localizacoes.get(rota.pk)
         alunos_abordo = sum(
             1 for (rota_id, _), tipo in estado_alunos.items()
             if rota_id == rota.id and tipo == 'embarque'

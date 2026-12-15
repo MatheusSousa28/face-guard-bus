@@ -49,6 +49,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -87,7 +88,8 @@ CARTO_API_KEY = os.environ.get("CARTO_API_KEY", "")
 
 if SUPABASE_URL:
     DATABASES = {
-        'default': dj_database_url.parse(SUPABASE_URL, conn_max_age=0)
+        # Abrir conexão com o Supabase a cada requisição custa várias idas e voltas.
+        'default': dj_database_url.parse(SUPABASE_URL, conn_max_age=600, conn_health_checks=True)
     }
 # Se a variável não existir (PC local), usa o SQLite local
 else:
@@ -145,6 +147,13 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 AUTH_USER_MODEL = 'usuarios.Usuario'
+AUTHENTICATION_BACKENDS = ['usuarios.backends.PerfilBackend']
+
+# Sessão lida da memória, com cópia no banco. Exige um único processo do servidor.
+SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
+
+# Arquivos estáticos ficam no navegador por uma hora (só fora do modo de depuração).
+WHITENOISE_MAX_AGE = 0 if DEBUG else 3600
 
 # Puxa as chaves do ambiente 
 AWS_ACCESS_KEY_ID = os.environ.get('SUPABASE_S3_ACCESS_KEY_ID')

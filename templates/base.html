@@ -406,6 +406,39 @@
                 if(!response.ok)throw new Error('Não foi possível atualizar a notificação.');
                 return response;
             };
+            // Os botões que abrem o monitoramento travam a tela até a rota carregar.
+            let routeLoading=null;
+            const hideRouteLoading=()=>{
+                if(!routeLoading)return;
+                const {screen,link,label,blocked}=routeLoading;
+                screen.remove();
+                blocked.forEach(element=>element.inert=false);
+                link.innerHTML=label;
+                link.removeAttribute('aria-busy');
+                routeLoading=null;
+            };
+            const showRouteLoading=link=>{
+                const spinner=size=>`<span class="${size} animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>`;
+                const screen=document.createElement('div');
+                screen.id='route-loading';
+                screen.tabIndex=-1;
+                screen.className='fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4';
+                screen.innerHTML=`<div role="status" class="flex items-center gap-3 rounded-2xl bg-white px-6 py-4 font-bold text-blue-800 shadow-2xl">${spinner('h-5 w-5')}<span class="text-slate-800">Carregando rota...</span></div>`;
+                const blocked=[...document.body.children].filter(element=>!element.inert);
+                blocked.forEach(element=>element.inert=true);
+                document.body.append(screen);
+                routeLoading={screen,link,label:link.innerHTML,blocked};
+                link.innerHTML=`<span class="inline-flex items-center gap-2">${spinner('h-3.5 w-3.5')}Carregando</span>`;
+                link.setAttribute('aria-busy','true');
+                screen.focus();
+            };
+            document.addEventListener('click',event=>{
+                const link=event.target.closest('#institution-notification-overlay a[href*="{% url 'mapa_unificado' %}"]');
+                if(!link||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey)return;
+                showRouteLoading(link);
+            },true);
+            // Ao voltar pelo navegador a página pode ser restaurada como estava.
+            window.addEventListener('pageshow',hideRouteLoading);
             document.querySelectorAll('[data-mark-institution-notifications]').forEach(link=>link.addEventListener('click',async event=>{
                 event.preventDefault();
                 link.setAttribute('aria-busy','true');
@@ -414,6 +447,7 @@
                     try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
                     window.location.assign(link.href);
                 } catch (error) {
+                    hideRouteLoading();
                     link.removeAttribute('aria-busy');
                     window.alert(error.message);
                 }
@@ -426,6 +460,7 @@
                     try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
                     window.location.assign(link.href);
                 } catch (error) {
+                    hideRouteLoading();
                     link.removeAttribute('aria-busy');
                     window.alert(error.message);
                 }

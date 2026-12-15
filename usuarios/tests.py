@@ -149,6 +149,14 @@ class FluxosCadastroTests(TestCase):
         self.assertNotContains(response, '<button type="submit" disabled')
         self.assertContains(response, 'returningFromLogout')
 
+    def test_login_nao_diferencia_maiusculas_no_email(self):
+        response = self.client.post(reverse('login'), {
+            'email': self.responsavel_usuario.email.upper(), 'senha': 'SenhaForte123!',
+        })
+
+        self.assertEqual(int(self.client.session['_auth_user_id']), self.responsavel_usuario.pk)
+        self.assertEqual(response.status_code, 302)
+
     def test_usuario_edita_perfil_e_retorna_para_inicio(self):
         self.client.force_login(self.responsavel_usuario)
 

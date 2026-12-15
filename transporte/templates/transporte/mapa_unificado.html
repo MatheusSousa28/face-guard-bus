@@ -308,6 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const searchByTab={ativas:initialQuery.get('q')||'',historico:initialQuery.get('q')||''};
     const statusByTab={ativas:initialTab==='ativas'?(initialQuery.get('situacao')||''):'',historico:initialTab==='historico'?(initialQuery.get('situacao')||''):''};
     const datesByTab={ativas:{inicio:'',fim:''},historico:{inicio:initialQuery.get('data_inicio')||'',fim:initialQuery.get('data_fim')||''}};
+    let localizarRota = Boolean(initialRoute && !initialQuery.get('pagina'));
     ['aluno','motorista','veiculo'].forEach(key => {
         const input=$(`busca-${key}-filtro`), selectedFilter=$(`filtro-${key}`), options=$(`opcoes-${key}-filtro`);
         if(!input || !selectedFilter || !options)return;
@@ -573,11 +574,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const p = params();
         if(listOnly)p.set('somente_lista','1');
         if (!listOnly && selected) p.set('rota', selected);
+        if (!listOnly && localizarRota) p.set('localizar', '1');
         const url = new URL(api); url.search = p.toString();
         if(listOnly) $('estado-lista').textContent='Atualizando rotas…';
         return fetch(url, {headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r => {if(!r.ok) throw new Error('Não foi possível carregar os dados da frota.'); return r.json();}).then(data => {
             if (listOnly ? req !== listRequestCounter : req !== requestCounter) return;
             pages = data.paginas || 1;
+            if (!listOnly && localizarRota) { localizarRota = false; page = data.pagina || page; syncRouteUrl(); }
             window.totalRotasHistorico = data.total || 0;
             window.totalRotasAtivas = tab==='ativas' ? (data.total||0) : 0;
             $('paginacao-historico').classList.toggle('hidden', pages <= 1);

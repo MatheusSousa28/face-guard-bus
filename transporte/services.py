@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.db.models import Q
 from django.utils import timezone
 
@@ -292,7 +293,19 @@ def processar_rotas_sem_gps(agora=None, motorista_id=None, veiculo_id=None):
     if veiculo_id is not None:
         rotas = rotas.filter(veiculo_id=veiculo_id)
 
+    # Descobre em uma consulta quais parecem paradas; só elas são bloqueadas e conferidas.
+    ultima = Localizacao.objects.filter(rota_id=OuterRef('pk')).order_by('-timestamp')
+    limite = agora - ROTA_INTERROMPIDA_APOS
+    paradas = [
+        pk for pk, inicio, sinal in rotas.values_list(
+            'pk', 'inicio', Subquery(ultima.values('timestamp')[:1]),
+        )
+        if not (sinal or inicio) or (sinal or inicio) <= limite
+    ]
     atualizadas = []
+    if not paradas:
+        return atualizadas
+    rotas = rotas.filter(pk__in=paradas)
     with transaction.atomic():
         for rota in rotas.select_for_update():
             ultima_localizacao = Localizacao.objects.filter(rota=rota).order_by('-timestamp').first()

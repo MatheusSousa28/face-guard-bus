@@ -90,15 +90,39 @@
         <div id="trend-error" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert"><span>Não foi possível carregar a atividade agora.</span> <button id="trend-retry" type="button" class="ml-2 font-bold underline">Tentar novamente</button></div>
     </section>
 
-    <nav aria-label="Atalhos de gerenciamento" class="rounded-2xl bg-blue-950 p-5 text-white sm:p-6">
-        <h2 class="font-display text-xl font-bold">Acesso rápido</h2><p class="mt-1 text-sm text-slate-300">Atalhos para as tarefas administrativas mais usadas.</p>
-        <div class="mt-4 flex flex-wrap gap-3">
-            <a href="{% url 'painel_aprovacoes' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Aprovar cadastros</a>
-            <a href="{% url 'painel_veiculos' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Gerenciar frota</a>
-            <a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Programações e viagens</a>
-            <a href="{% url 'painel_usuarios' %}" class="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/20">Gerenciar usuários</a>
-        </div>
+    {% with cadastros_pendentes=alunos_pendentes|add:responsaveis_pendentes %}
+    <nav aria-label="Ações rápidas" class="fixed inset-x-2 bottom-3 z-40 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2">
+        <ul class="flex items-stretch gap-1 rounded-3xl border border-white/10 bg-blue-950/95 p-2 shadow-2xl shadow-blue-950/40 backdrop-blur">
+            <li class="flex-1 sm:flex-none"><a href="{% url 'mapa_unificado' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
+                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>{% if interrupcoes_pendentes %}<span class="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white ring-2 ring-blue-950">{{ interrupcoes_pendentes }}</span><span class="sr-only">rotas interrompidas para revisar</span>{% endif %}</span>
+                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Mapa</span>
+            </a></li>
+            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_aprovacoes' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
+                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="m15.5 11 2 2 4-4"/></svg>{% if cadastros_pendentes %}<span class="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white ring-2 ring-blue-950">{{ cadastros_pendentes }}</span><span class="sr-only">cadastros aguardando aprovação</span>{% endif %}</span>
+                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Aprovações</span>
+            </a></li>
+            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_veiculos' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
+                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v2M16 18v2M8 14.5h.01M16 14.5h.01"/></svg></span>
+                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Frota</span>
+            </a></li>
+            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_gestao_transporte' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
+                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 15h3M14 15h2"/></svg></span>
+                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Transporte</span>
+            </a></li>
+            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_usuarios' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
+                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M17 14.5c2.4.2 4 2 4 4.5"/></svg></span>
+                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Usuários</span>
+            </a></li>
+        </ul>
     </nav>
+    {% endwith %}
+    <style>
+        body { padding-bottom: 6.5rem; }
+        .dock-icone { transition: transform .18s ease, background-color .18s ease, color .18s ease; }
+        .dock-item:hover .dock-icone, .dock-item:focus-visible .dock-icone { transform: translateY(-6px) scale(1.08); }
+        .dock-item:focus-visible { outline: 2px solid #fff; }
+        @media (prefers-reduced-motion: reduce) { .dock-icone { transition: none; } .dock-item:hover .dock-icone { transform: none; } }
+    </style>
 
 </div>
 

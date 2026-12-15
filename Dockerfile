@@ -17,5 +17,8 @@ COPY --chown=user . /app
 
 RUN python manage.py collectstatic --noinput
 
+# Sem páginas de depuração no ar. Definido depois do collectstatic de propósito.
+ENV AMBIENTE_PRODUCAO=True
+
 EXPOSE 7860
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py povoar_cenario_transporte --confirmar-dados-ficticios --permitir-banco-compartilhado --pular-se-ja-carregado && python manage.py aplicar_fotos_referencia_veiculos && exec python manage.py runserver 0.0.0.0:7860"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py povoar_cenario_transporte --confirmar-dados-ficticios --permitir-banco-compartilhado --pular-se-ja-carregado && python manage.py aplicar_fotos_referencia_veiculos && exec gunicorn core.wsgi:application --bind 0.0.0.0:7860 --workers 1 --threads 8 --timeout 120"]
