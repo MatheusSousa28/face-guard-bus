@@ -348,7 +348,7 @@
         modalContent.querySelector('#capture-face').classList.add('hidden');
         message.classList.add('hidden');
         stopFaceCamera();
-        updateStudentFormSubmit();
+        updateUserFormSubmit();
     }
     function resetFaceCapture() {
         const data = modalContent.querySelector('#face-data');
@@ -359,7 +359,7 @@
         modalContent.querySelector('#capture-face')?.classList.remove('hidden');
         modalContent.querySelector('#capture-face').disabled = true;
         activateFaceCamera();
-        updateStudentFormSubmit();
+        updateUserFormSubmit();
     }
     function initialsFor(user) {
         const safeName = value => String(value || '').replace(/[^\p{L}\p{M}\s'’-]/gu, '').trim();
@@ -455,6 +455,14 @@
         </section>`;
     }
 
+    function passwordFieldMarkup() {
+        const eye = document.querySelector('#password-form [data-toggle-password]').innerHTML;
+        return `<div><label class="block text-sm font-semibold text-gray-700">Senha inicial <span class="text-red-600" aria-hidden="true">*</span>
+                <span class="relative mt-1 block"><input name="senha" type="password" required maxlength="128" autocomplete="new-password" data-no-counter="true" data-no-validation-message class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-12 focus:ring-2 focus:ring-blue-500"><button type="button" data-toggle-password aria-label="Mostrar senha" title="Mostrar senha" class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700">${eye}</button></span>
+            </label>
+            <ul id="password-checklist" class="mt-2 grid gap-1 text-xs sm:grid-cols-2" aria-live="polite">${resetPasswordRules.map(rule => `<li></li>`).join('')}</ul></div>`;
+    }
+
     function formMarkup(user={}, isNew=false) {
         const readOnly = !editing && !isNew ? 'readonly' : '';
         const maxLength = {nome:100, first_name:150, last_name:150, email:254, cpf:14, senha:128};
@@ -471,16 +479,16 @@
                 <label class="flex gap-2 text-sm text-gray-700"><input type="checkbox" name="termo_consentimento" required> <span>Confirmo que há consentimento para coleta e armazenamento dos dados faciais para segurança escolar. <span class="text-red-600" aria-hidden="true">*</span></span></label>` : `<p class="text-sm text-gray-600">Responsável: ${escapeHtml(user.responsavel)} · ${escapeHtml(user.email)}</p>`}
                 <input type="hidden" name="atualizar_veiculos" value="1"><section class="rounded-xl border border-gray-200 bg-gray-50 p-4"><div class="flex items-center justify-between gap-3"><div><h3 class="font-semibold text-gray-800">Veículos vinculados</h3><p id="motorista-vehicle-count" class="mt-1 text-sm text-gray-600">0 ônibus vinculados</p></div><button id="open-vehicle-selector" type="button" ${editing || isNew ? '' : 'disabled'} class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 disabled:opacity-50">Selecionar veículos</button></div></section>`;
         } else if (category === 'instituicao') {
-            fields = `${profilePhotoMarkup(user, isNew)}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email)}
-                ${isNew ? `${field('Senha inicial','senha','','password')}<p class="text-xs text-gray-500">Mínimo de 8 caracteres, com maiúscula, minúscula, número e símbolo.</p>` : ''}`;
+            fields = `${profilePhotoMarkup(user, isNew)}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email,'email')}
+                ${isNew ? passwordFieldMarkup() : ''}`;
         } else if (category === 'motorista') {
             const vehicleDisabled = editing || isNew ? '' : 'disabled';
             fields = `${profilePhotoMarkup(user, isNew)}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email,'email')}${field('CPF','cpf',user.cpf)}
-                ${isNew ? `${field('Senha inicial','senha','','password')}<p class="text-xs text-gray-500">Mínimo de 8 caracteres, com maiúscula, minúscula, número e símbolo.</p>` : ''}
+                ${isNew ? passwordFieldMarkup() : ''}
                 <input type="hidden" name="atualizar_veiculos" value="1"><section class="rounded-xl border border-gray-200 bg-gray-50 p-4"><div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 class="font-semibold text-gray-800">Veículos vinculados</h3><p id="motorista-vehicle-count" class="mt-1 text-sm text-gray-600">0 ônibus vinculados</p></div><button id="open-vehicle-selector" type="button" ${vehicleDisabled} class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">Selecionar veículos</button></div></section>`;
         } else {
             fields = `${profilePhotoMarkup(user, isNew)}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email,'email')}${field('CPF','cpf',user.cpf)}
-                ${isNew ? `${field('Senha inicial','senha','','password')}<p class="text-xs text-gray-500">Mínimo de 8 caracteres, com maiúscula, minúscula, número e símbolo.</p>` : ''}`;
+                ${isNew ? passwordFieldMarkup() : ''}`;
         }
         return `<form id="user-form" data-async-submit="true" class="space-y-4" enctype="multipart/form-data">${fields}
             <p id="form-error" class="hidden text-sm text-red-700" role="alert"></p>
@@ -530,7 +538,7 @@
                 input.disabled = true;
             }
         }
-        updateStudentFormSubmit();
+        updateUserFormSubmit();
     }
     function setupGuardianPicker() {
         const search = modalContent.querySelector('#guardian-search');
@@ -555,7 +563,7 @@
             syncValidity();
             search._faceguardValidate?.(true);
             render();
-            updateStudentFormSubmit();
+            updateUserFormSubmit();
         });
         // Mantém o foco no campo ao clicar na lista, para o texto não sumir antes da escolha.
         options.addEventListener('mousedown', event => event.preventDefault());
@@ -566,7 +574,7 @@
             if (selected.value || !search.value) return;
             search.value = '';
             search.dispatchEvent(new Event('change', { bubbles: true }));
-            updateStudentFormSubmit();
+            updateUserFormSubmit();
         });
         options.addEventListener('click', event => {
             const option = event.target.closest('[data-guardian-id]');
@@ -577,7 +585,7 @@
             search.dispatchEvent(new Event('change', { bubbles: true }));
             options.classList.add('hidden');
             search.setAttribute('aria-expanded', 'false');
-            updateStudentFormSubmit();
+            updateUserFormSubmit();
         });
         search.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
@@ -593,28 +601,69 @@
         });
         if (!guardianOptions.length) render();
     }
-    function updateStudentFormSubmit() {
+    function updateUserFormSubmit() {
         const form = modalContent.querySelector('#user-form');
         const submit = form?.querySelector('[type="submit"]');
-        if (!form || !submit || category !== 'aluno' || !editing) return;
+        if (!form || !submit || !editing) return;
+        const value = name => (form.elements[name]?.value || '').trim();
+        const isStudent = category === 'aluno';
         const photo = form.querySelector('[name="foto_perfil"]');
-        const guardianId = form.querySelector('[name="responsavel_id"]');
-        const vehiclesChanged = creating
-            ? true
-            : [...selectedVehicleIds].sort().join(',') !== (currentUser.veiculos || []).map(vehicle => String(vehicle.id)).sort().join(',');
-        const changed = creating || form.elements.nome.value !== currentUser.nome
-            || window.faceguardDateToIso?.(form.elements.data_nascimento.value) !== currentUser.data_nascimento
-            || photo.files.length > 0 || vehiclesChanged;
-        const birthIso = window.faceguardDateToIso?.(form.elements.data_nascimento.value);
-        const validBirthDate = Boolean(birthIso && birthIso < window.faceguardTodayIso?.());
-        const valid = form.checkValidity()
-            && form.elements.nome.value.trim()
-            && validBirthDate
-            && (!creating || photo.files.length > 0)
-            && (!creating || form.elements.foto_base64.value)
-            && (!creating || guardianId?.value)
-            && (!creating || form.elements.termo_consentimento.checked);
-        submit.disabled = !valid || !changed;
+        const missing = [];
+
+        if (isStudent) {
+            if (!value('nome')) missing.push('nome do aluno');
+            const birthIso = window.faceguardDateToIso?.(value('data_nascimento'));
+            if (!birthIso || birthIso >= window.faceguardTodayIso?.()) missing.push('data de nascimento válida');
+        } else {
+            if (!value('first_name')) missing.push('nome');
+            if (!value('last_name')) missing.push('sobrenome');
+            if (!value('email') || !form.elements.email.validity.valid) missing.push('e-mail válido');
+            if (category !== 'instituicao' && value('cpf').replace(/\D/g, '').length !== 11) missing.push('CPF com 11 números');
+        }
+
+        const password = form.elements.senha;
+        if (password) {
+            const unmet = resetPasswordRules.filter(rule => !rule.test(password.value));
+            form.querySelectorAll('#password-checklist li').forEach((item, index) => {
+                const rule = resetPasswordRules[index];
+                const met = !unmet.includes(rule);
+                item.textContent = `${met ? '✔' : '✘'} ${rule.label}`;
+                item.className = met ? 'text-green-700' : 'text-red-700';
+            });
+            password.setCustomValidity(password.value && unmet.length ? 'A senha ainda não atende aos requisitos.' : '');
+            if (password.value) password._faceguardValidate?.(true);
+            if (unmet.length) missing.push('senha completa');
+        }
+
+        if (creating && !photo.files.length) missing.push('foto de perfil');
+        if (creating && isStudent) {
+            if (!value('responsavel_id')) missing.push('responsável selecionado na lista');
+            if (!value('foto_base64')) missing.push('captura facial');
+            if (!form.elements.termo_consentimento.checked) missing.push('consentimento');
+        }
+
+        let note = form.querySelector('#form-missing');
+        if (!note) {
+            note = document.createElement('p');
+            note.id = 'form-missing';
+            note.setAttribute('aria-live', 'polite');
+            form.querySelector('#form-error').before(note);
+        }
+        const text = missing.length ? `Falta: ${missing.join(', ')}.` : '';
+        if (note.textContent !== text) note.textContent = text;
+        note.className = missing.length ? 'rounded-lg bg-amber-50 p-3 text-sm text-amber-900' : 'hidden';
+
+        // Na edição, o botão só habilita quando algo mudou.
+        const snapshot = JSON.stringify([value('cor_avatar'), value('remover_foto')]);
+        form.dataset.initial ||= snapshot;
+        const birth = form.elements.data_nascimento;
+        const changed = creating
+            || ['nome', 'first_name', 'last_name', 'email', 'cpf'].some(name => form.elements[name] && form.elements[name].value !== form.elements[name].defaultValue)
+            || (birth && window.faceguardDateToIso?.(birth.value) !== currentUser.data_nascimento)
+            || photo.files.length > 0 || snapshot !== form.dataset.initial
+            || (['aluno', 'motorista'].includes(category)
+                && [...selectedVehicleIds].sort().join(',') !== (currentUser.veiculos || []).map(vehicle => String(vehicle.id)).sort().join(','));
+        submit.disabled = missing.length > 0 || !changed;
     }
     function updateVehicleCount() {
         const count = [...selectedVehicleIds].filter(id => vehicleOptions.some(veiculo => String(veiculo.id) === id)).length;
@@ -848,6 +897,10 @@
             modalContent.querySelector('#profile-photo-input').click();
             return;
         }
+        // Cor, foto e início da edição também mudam o estado do botão.
+        window.setTimeout(updateUserFormSubmit);
+        const eyeButton = event.target.closest('[data-toggle-password]');
+        if (eyeButton) { togglePassword(eyeButton); return; }
         if (event.target.closest('#activate-face-camera')) { activateFaceCamera(); return; }
         if (event.target.closest('#capture-face')) { captureFace(); return; }
         if (event.target.closest('#retake-face')) { resetFaceCapture(); return; }
@@ -861,7 +914,7 @@
     });
     modalContent.addEventListener('input', event => {
         if (event.target.matches('[name="first_name"], [name="last_name"], [name="nome"]')) updateModalAvatar();
-        updateStudentFormSubmit();
+        updateUserFormSubmit();
     });
     modalContent.addEventListener('change', event => {
         if (event.target.matches('[data-vehicle-choice]')) {
@@ -873,11 +926,11 @@
             event.target.closest('label').classList.toggle('border-gray-200', !event.target.checked);
             event.target.closest('label').classList.toggle('bg-white', !event.target.checked);
             updateVehicleCount();
-            updateStudentFormSubmit();
+            updateUserFormSubmit();
             return;
         }
         if (event.target.id !== 'profile-photo-input' || !event.target.files.length) {
-            updateStudentFormSubmit();
+            updateUserFormSubmit();
             return;
         }
         const file = event.target.files[0];
@@ -900,7 +953,7 @@
         modalContent.querySelector('#profile-photo-name').textContent = file.name;
         modalContent.querySelector('#view-profile-photo').disabled = false;
         const reader = new FileReader();
-        reader.onload = loadEvent => { preview.innerHTML = `<img id="profile-photo-image" src="${loadEvent.target.result}" alt="Pré-visualização da foto" class="h-full w-full object-cover">`; updateStudentFormSubmit(); };
+        reader.onload = loadEvent => { preview.innerHTML = `<img id="profile-photo-image" src="${loadEvent.target.result}" alt="Pré-visualização da foto" class="h-full w-full object-cover">`; updateUserFormSubmit(); };
         reader.readAsDataURL(file);
     });
     vehicleSelectionList.addEventListener('change', event => {
@@ -914,6 +967,7 @@
         card.classList.toggle('border-gray-200', !event.target.checked);
         card.classList.toggle('bg-white', !event.target.checked);
         updateVehicleCount();
+        updateUserFormSubmit();
     });
     const closeVehicleSelection = () => vehicleSelectionModal.classList.add('hidden');
     document.getElementById('close-vehicle-selection').addEventListener('click', closeVehicleSelection);
@@ -922,10 +976,12 @@
     document.getElementById('select-all-vehicles').addEventListener('click', () => {
         selectedVehicleIds = new Set(vehicleOptions.map(veiculo => String(veiculo.id)));
         renderVehicleOptions();
+        updateUserFormSubmit();
     });
     document.getElementById('clear-all-vehicles').addEventListener('click', () => {
         selectedVehicleIds.clear();
         renderVehicleOptions();
+        updateUserFormSubmit();
     });
     modalContent.addEventListener('submit', async event => {
         if (event.target.id !== 'user-form') return;
@@ -982,7 +1038,7 @@
             button.querySelector('[data-eye-hidden]').classList.add('hidden');
         });
     }
-    document.querySelectorAll('#password-form [data-toggle-password]').forEach(button => button.addEventListener('click', () => {
+    function togglePassword(button) {
         const input = button.parentElement.querySelector('input');
         const mostrar = input.type === 'password';
         input.type = mostrar ? 'text' : 'password';
@@ -990,7 +1046,8 @@
         button.title = mostrar ? 'Ocultar senha' : 'Mostrar senha';
         button.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
         button.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
-    }));
+    }
+    document.querySelectorAll('#password-form [data-toggle-password]').forEach(button => button.addEventListener('click', () => togglePassword(button)));
     document.getElementById('password-form').addEventListener('submit', async event => {
         event.preventDefault();
         if (!passwordTarget) return;

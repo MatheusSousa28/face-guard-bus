@@ -107,10 +107,10 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Senha <span class="text-red-600" aria-hidden="true">*</span></label>
                     
                     <div class="relative">
-                        <input type="password" id="senha" name="senha" required maxlength="128"
+                        <input type="password" id="senha" name="senha" required maxlength="128" data-no-counter="true" data-no-validation-message
                             class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 pr-10">
                         
-                        <button type="button" onclick="toggleSenha('senha', 'eye-senha', 'eye-slash-senha')" 
+                        <button type="button" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha" onclick="toggleSenha('senha', 'eye-senha', 'eye-slash-senha')" 
                                 class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center">
                             
                             <svg id="eye-senha" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
@@ -128,10 +128,10 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Confirmar Senha <span class="text-red-600" aria-hidden="true">*</span></label>
                     
                     <div class="relative">
-                        <input type="password" id="confirmar_senha" name="confirmar_senha" required maxlength="128"
+                        <input type="password" id="confirmar_senha" name="confirmar_senha" required maxlength="128" data-no-counter="true" data-no-validation-message
                             class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 pr-10">
                         
-                        <button type="button" onclick="toggleSenha('confirmar_senha', 'eye-conf', 'eye-slash-conf')" 
+                        <button type="button" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha" onclick="toggleSenha('confirmar_senha', 'eye-conf', 'eye-slash-conf')" 
                                 class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center">
                             
                             <svg id="eye-conf" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
@@ -274,7 +274,10 @@
             const mismatch = registrationConfirm.value.length > 0 && !passwordsMatch;
             passwordMatchError.textContent = mismatch ? 'As senhas não coincidem.' : '';
             passwordMatchError.classList.toggle('hidden', !mismatch);
-            registrationConfirm.classList.toggle('border-red-500', mismatch);
+            // Sem isto o campo fica verde mesmo com senha incompleta.
+            registrationPassword.setCustomValidity(registrationPassword.value && !passwordValid ? 'A senha ainda não atende aos requisitos.' : '');
+            registrationConfirm.setCustomValidity(mismatch ? 'As senhas não coincidem.' : '');
+            [registrationPassword, registrationConfirm].forEach(input => { if (input.value) input._faceguardValidate?.(true); });
             registrationButton.disabled = !registrationInputs.every(input => input.type === 'file' ? input.files.length > 0 : input.value.trim() && input.validity.valid) || !passwordValid || !passwordsMatch;
         };
         updateAvatarPreview();
