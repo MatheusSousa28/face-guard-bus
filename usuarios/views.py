@@ -139,6 +139,8 @@ def editar_perfil(request):
                     messages.error(request, 'Este e-mail já está cadastrado.')
                 elif foto and not _imagem_valida(foto):
                     messages.error(request, 'Envie uma foto válida em JPEG, PNG ou WebP com até 5 MB.')
+                elif tipo_perfil == 'Responsável' and not foto and (remover_foto or not perfil.foto_perfil):
+                    messages.error(request, 'A foto de perfil é obrigatória para responsáveis.')
                 else:
                     cores_validas = {cor for cor, _ in Responsavel.CORES_AVATAR}
                     if cor_avatar not in cores_validas:
@@ -319,7 +321,11 @@ def cadastro_responsavel(request):
             messages.error(request, 'Este CPF já está cadastrado no sistema.')
             return render(request, 'usuarios/cadastro.html')
 
-        if foto and not _imagem_valida(foto):
+        if not foto:
+            messages.error(request, 'A foto de perfil é obrigatória.')
+            return render(request, 'usuarios/cadastro.html')
+
+        if not _imagem_valida(foto):
             messages.error(request, 'Envie uma foto válida em JPEG, PNG ou WebP com até 5 MB.')
             return render(request, 'usuarios/cadastro.html')
 
@@ -809,6 +815,8 @@ def api_usuarios(request, tipo, obj_id=None):
                     validate_email(email)
                 except ValidationError:
                     return JsonResponse({'erro': 'Informe um e-mail válido.'}, status=400)
+                if tipo == 'responsavel' and not foto and (criando or remover_foto or not item.foto_perfil):
+                    return JsonResponse({'erro': 'A foto de perfil é obrigatória para responsáveis.'}, status=400)
                 cpf = ''
                 if tipo != 'instituicao':
                     cpf = re.sub(r'\D', '', data.get('cpf', ''))
@@ -819,8 +827,8 @@ def api_usuarios(request, tipo, obj_id=None):
                     return JsonResponse({'erro': 'Este e-mail já está cadastrado.'}, status=400)
                 if criando:
                     senha = data.get('senha', '')
-                    if not _senha_valida(senha) or not foto:
-                        return JsonResponse({'erro': 'Senha forte e foto de perfil são obrigatórias.'}, status=400)
+                    if not _senha_valida(senha):
+                        return JsonResponse({'erro': 'A senha não atende aos requisitos.'}, status=400)
                     usuario = Usuario.objects.create_user(username=email, email=email, password=senha,
                         first_name=nome, last_name=sobrenome, is_aprovado=True)
                     item = (Instituicao(usuario=usuario, foto_perfil=foto)

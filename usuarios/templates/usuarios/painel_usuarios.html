@@ -371,6 +371,10 @@
         return words.length > 1 ? `${words[0].slice(0, 1)}${words[words.length - 1].slice(0, 1)}`.toLocaleUpperCase('pt-BR')
             : (words[0] || '').slice(0, 1).toLocaleUpperCase('pt-BR');
     }
+    function photoRequired() {
+        return category === 'aluno' || category === 'responsavel';
+    }
+
     function profilePhotoMarkup(user, isNew) {
         const supportsAvatarColor = category !== 'aluno';
         const disabledControl = !editing && !isNew ? 'disabled' : '';
@@ -396,7 +400,7 @@
                 </div>
                 <p class="mt-2 text-xs text-gray-500">As cores aparecem quando o avatar usa iniciais.</p>
             </fieldset>` : '';
-        const canUseInitials = supportsAvatarColor;
+        const canUseInitials = supportsAvatarColor && !photoRequired();
         const accepted = isNew ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png';
         return `<section class="mb-6 flex flex-col items-center gap-3 text-center">
             <div id="profile-photo-preview" data-has-photo="${hasPhoto}" class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 text-2xl font-bold text-white" style="background-color:${avatarColor}">${avatar}</div>
@@ -487,7 +491,7 @@
                 ${isNew ? passwordFieldMarkup() : ''}
                 <input type="hidden" name="atualizar_veiculos" value="1"><section class="rounded-xl border border-gray-200 bg-gray-50 p-4"><div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 class="font-semibold text-gray-800">Veículos vinculados</h3><p id="motorista-vehicle-count" class="mt-1 text-sm text-gray-600">0 ônibus vinculados</p></div><button id="open-vehicle-selector" type="button" ${vehicleDisabled} class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">Selecionar veículos</button></div></section>`;
         } else {
-            fields = `${profilePhotoMarkup(user, isNew)}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email,'email')}${field('CPF','cpf',user.cpf)}
+            fields = `${profilePhotoMarkup(user, isNew)}${isNew ? '<p class="-mt-5 mb-4 text-center text-xs text-gray-500">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></p>' : ''}<div class="grid sm:grid-cols-2 gap-4">${field('Nome','first_name',user.first_name)}${field('Sobrenome','last_name',user.last_name)}</div>${field('E-mail','email',user.email,'email')}${field('CPF','cpf',user.cpf)}
                 ${isNew ? passwordFieldMarkup() : ''}`;
         }
         return `<form id="user-form" data-async-submit="true" class="space-y-4" enctype="multipart/form-data">${fields}
@@ -635,7 +639,7 @@
             if (unmet.length) missing.push('senha completa');
         }
 
-        if (creating && !photo.files.length) missing.push('foto de perfil');
+        if (photoRequired() && !photo.files.length && (creating || !currentUser.foto)) missing.push('foto de perfil');
         if (creating && isStudent) {
             if (!value('responsavel_id')) missing.push('responsável selecionado na lista');
             if (!value('foto_base64')) missing.push('captura facial');
@@ -988,11 +992,8 @@
         event.preventDefault();
         const errorBox = event.target.querySelector('#form-error');
         const formData = new FormData(event.target);
-        if (category === 'aluno' && !formData.get('foto_perfil')?.size && !currentUser?.foto) {
-            errorBox.textContent = 'A foto do aluno é obrigatória para identificação. Adicione uma foto antes de salvar.'; errorBox.classList.remove('hidden'); return;
-        }
-        if (creating && !formData.get('foto_perfil')?.size) {
-            errorBox.textContent = 'Adicione uma foto de perfil antes de cadastrar.'; errorBox.classList.remove('hidden'); return;
+        if (photoRequired() && !formData.get('foto_perfil')?.size && (creating || !currentUser?.foto)) {
+            errorBox.textContent = 'A foto de perfil é obrigatória. Adicione uma foto antes de salvar.'; errorBox.classList.remove('hidden'); return;
         }
         if (creating && category === 'aluno' && !formData.get('foto_base64')) {
             errorBox.textContent = 'Ative a câmera e capture os dados faciais do aluno.'; errorBox.classList.remove('hidden'); return;

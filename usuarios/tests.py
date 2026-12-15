@@ -82,24 +82,21 @@ class FluxosCadastroTests(TestCase):
         self.assertTrue(usuario.check_password('SenhaForte123!'))
         self.assertTrue(Responsavel.objects.filter(usuario=usuario).exists())
 
-    def test_responsavel_pode_cadastrar_sem_foto_com_avatar_de_iniciais(self):
+    def test_cadastro_de_responsavel_exige_foto(self):
         response = self.client.post(reverse('cadastro'), {
             'first_name': 'Ana', 'last_name': 'Silva', 'email': 'ana@example.test',
-            'cpf': '12345678902', 'senha': 'SenhaForte123!',
-            'confirmar_senha': 'SenhaForte123!',
-            'cor_avatar': '#6d28d9',
+            'cpf': '12345678902', 'senha': 'SenhaForte123!', 'confirmar_senha': 'SenhaForte123!',
         })
 
-        self.assertRedirects(response, reverse('login'))
-        responsavel = Responsavel.objects.get(usuario__email='ana@example.test')
-        self.assertFalse(responsavel.foto_perfil)
-        self.assertEqual(responsavel.cor_avatar, '#6d28d9')
+        self.assertContains(response, 'A foto de perfil é obrigatória.')
+        self.assertFalse(Usuario.objects.filter(email='ana@example.test').exists())
 
-    def test_responsavel_sem_foto_usa_cor_padrao_quando_cor_for_invalida(self):
+    def test_cadastro_usa_cor_padrao_quando_cor_for_invalida(self):
         self.client.post(reverse('cadastro'), {
             'first_name': 'Bea', 'last_name': 'Lima', 'email': 'bea@example.test',
             'cpf': '12345678912', 'senha': 'SenhaForte123!',
             'confirmar_senha': 'SenhaForte123!', 'cor_avatar': 'red; background: url(x)',
+            'foto_perfil': self.imagem_png(),
         })
 
         responsavel = Responsavel.objects.get(usuario__email='bea@example.test')
@@ -157,7 +154,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('editar_perfil'), {
             'first_name': 'Rita', 'last_name': 'Silva', 'email': 'rita@example.test',
-            'cpf': '123.456.789-11', 'cor_avatar': '#6d28d9', 'remover_foto': '1',
+            'cpf': '123.456.789-11', 'cor_avatar': '#6d28d9',
         })
 
         self.assertRedirects(response, reverse('home'))
@@ -167,7 +164,19 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(self.responsavel_usuario.email, 'rita@example.test')
         self.assertEqual(self.responsavel.cpf, '12345678911')
         self.assertEqual(self.responsavel.cor_avatar, '#6d28d9')
-        self.assertFalse(self.responsavel.foto_perfil)
+        self.assertTrue(self.responsavel.foto_perfil)
+
+    def test_responsavel_nao_pode_remover_a_propria_foto(self):
+        self.client.force_login(self.responsavel_usuario)
+
+        response = self.client.post(reverse('editar_perfil'), {
+            'first_name': 'Rita', 'last_name': 'Silva', 'email': 'rita@example.test',
+            'cpf': '12345678911', 'remover_foto': '1',
+        })
+
+        self.assertContains(response, 'A foto de perfil é obrigatória para responsáveis.')
+        self.responsavel.refresh_from_db()
+        self.assertTrue(self.responsavel.foto_perfil)
 
     def test_pagina_de_edicao_de_perfil_carrega_para_usuario_logado(self):
         self.client.force_login(self.responsavel_usuario)
@@ -852,6 +861,17 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertContains(response, '✘ Pelo menos 8 caracteres.')
         self.assertContains(response, "met ? '✔' : '✘'")
         self.assertContains(response, 'class="hidden rounded-lg border border-red-200 bg-red-50')
+
+    def test_api_exige_foto_no_cadastro_apenas_de_responsavel(self):
+        self.client.force_login(self.instituicao_usuario)
+        esperado = {'instituicao': 201, 'motorista': 201, 'responsavel': 400}
+
+        for numero, (tipo, status) in enumerate(esperado.items()):
+            response = self.client.post(reverse('api_usuarios', args=(tipo,)), {
+                'first_name': 'Novo', 'last_name': 'Cadastro', 'email': f'novo.{tipo}@test.local',
+                'cpf': f'9876543210{numero}', 'senha': 'SenhaForte123!',
+            })
+            self.assertEqual(response.status_code, status, f'{tipo}: {response.content!r}')
 
     def test_api_lista_e_pesquisa_perfis_institucionais(self):
         outro_usuario = Usuario.objects.create_user(

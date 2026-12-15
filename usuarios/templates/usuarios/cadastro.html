@@ -76,15 +76,15 @@
             </div>
             
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Foto de Perfil</label>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Foto de Perfil <span class="text-red-600" aria-hidden="true">*</span></label>
                 <div class="flex flex-col items-center gap-3">
                     <div id="photo-preview" class="w-28 h-28 rounded-full bg-[#1d4ed8] border-2 border-dashed border-blue-300 flex items-center justify-center overflow-hidden text-white text-4xl"><img src="{% static 'img/icone_pessoa.png' %}" alt="Ícone padrão de perfil" class="h-12 w-12 object-contain brightness-0 invert"></div>
                     <div class="flex flex-wrap justify-center gap-2">
                         <button type="button" id="add-photo" class="rounded-lg bg-blue-50 px-5 py-2 font-semibold text-blue-700 hover:bg-blue-100">Adicionar foto</button>
-                        <button type="button" id="remove-photo" class="hidden rounded-lg border border-gray-300 px-4 py-2 font-semibold text-gray-600 hover:bg-gray-50">Usar iniciais</button>
+                        <button type="button" id="remove-photo" class="hidden rounded-lg border border-gray-300 px-4 py-2 font-semibold text-gray-600 hover:bg-gray-50">Remover foto</button>
                     </div>
-                    <input id="photo-input" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp" class="hidden">
-                    <span id="photo-name" class="text-xs text-gray-500">Foto opcional · JPEG, PNG ou WebP até 5 MB</span>
+                    <input id="photo-input" type="file" name="foto_perfil" required data-no-validation-message accept="image/jpeg,image/png,image/webp" class="hidden">
+                    <span id="photo-name" class="text-xs text-gray-500">Foto obrigatória · JPEG, PNG ou WebP até 5 MB</span>
                 </div>
                 <fieldset id="avatar-color-options" class="mt-4 text-center">
                         <legend class="mb-2 text-sm font-medium text-gray-700">Cor do avatar das iniciais</legend>
@@ -158,6 +158,8 @@
                 </ul>
             </div>
                     
+            <p id="form-missing" class="hidden rounded-lg bg-amber-50 p-3 text-sm text-amber-900" aria-live="polite"></p>
+
             <button type="submit" disabled
                     class="submit-button w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-2 px-4 rounded transition duration-200 mt-4 disabled:cursor-not-allowed disabled:opacity-50">
                 <span class="button-label">Cadastrar</span>
@@ -208,7 +210,7 @@
         removePhoto.addEventListener('click', () => {
             photoInput.value = '';
             avatarColorOptions.classList.remove('hidden');
-            photoName.textContent = 'Foto opcional · JPEG, PNG ou WebP até 5 MB';
+            photoName.textContent = 'Foto obrigatória · JPEG, PNG ou WebP até 5 MB';
             removePhoto.classList.add('hidden');
             updateAvatarPreview();
             updateRegistrationButton();
@@ -278,6 +280,14 @@
             registrationPassword.setCustomValidity(registrationPassword.value && !passwordValid ? 'A senha ainda não atende aos requisitos.' : '');
             registrationConfirm.setCustomValidity(mismatch ? 'As senhas não coincidem.' : '');
             [registrationPassword, registrationConfirm].forEach(input => { if (input.value) input._faceguardValidate?.(true); });
+            const labels = {first_name: 'nome', last_name: 'sobrenome', cpf: 'CPF', email: 'e-mail válido', senha: 'senha completa', confirmar_senha: 'confirmação igual à senha', foto_perfil: 'foto de perfil'};
+            const missing = registrationInputs
+                .filter(input => input.type === 'file' ? !input.files.length : !input.value.trim() || !input.validity.valid)
+                .map(input => labels[input.name] || input.name);
+            const note = document.getElementById('form-missing');
+            note.textContent = `Falta: ${missing.join(', ')}.`;
+            // Só aparece depois que a pessoa começa a preencher.
+            note.classList.toggle('hidden', !missing.length || !registrationInputs.some(input => input.value));
             registrationButton.disabled = !registrationInputs.every(input => input.type === 'file' ? input.files.length > 0 : input.value.trim() && input.validity.valid) || !passwordValid || !passwordsMatch;
         };
         updateAvatarPreview();
