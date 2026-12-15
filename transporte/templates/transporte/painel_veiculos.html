@@ -11,8 +11,8 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         {% for veiculo in veiculos %}
             <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-200 flex flex-col">
-                <div class="flex h-48 items-center justify-center" style="background-color:{{ veiculo.cor_avatar }}">
-                    {% if veiculo.foto %}<img src="{{ veiculo.foto.url }}" alt="Foto de {{ veiculo.modelo }}" class="h-32 w-32 rounded-full border-4 border-white/70 object-cover shadow">
+                <div class="flex h-48 items-center justify-center" style="background-color:{{ veiculo.tom_azul }}">
+                    {% if veiculo.foto %}<div class="h-32 w-32 overflow-hidden rounded-full border-4 border-white/70 bg-white shadow"><img src="{{ veiculo.foto.url }}" alt="Foto de {{ veiculo.modelo }}" class="h-full w-full object-contain p-[10%]"></div>
                     {% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="Ônibus sem foto" class="h-24 w-24 object-contain brightness-0 invert">{% endif %}
                 </div>
                 <div class="p-5 flex-1">

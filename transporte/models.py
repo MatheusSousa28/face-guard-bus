@@ -4,6 +4,10 @@ from usuarios.models import Motorista
 from alunos.models import Aluno
 from usuarios.models import CORES_AVATAR
 
+# Tons usados no ícone e no fundo do card de ônibus sem foto, na linha dos cards do painel.
+TONS_AZUIS_VEICULO = ('#1e3a8a', '#1d4ed8', '#0369a1', '#2563eb', '#0284c7', '#172554', '#3b82f6')
+
+
 class Veiculo(models.Model):
     modelo = models.CharField(max_length=100)
     capacidade = models.IntegerField()
@@ -16,6 +20,10 @@ class Veiculo(models.Model):
     # Muitos-para-Muitos: Cria a tabela intermediária automaticamente
     alunos_autorizados = models.ManyToManyField(Aluno, related_name='veiculos', blank=True)
     motoristas_autorizados = models.ManyToManyField(Motorista, related_name='veiculos', blank=True)
+
+    @property
+    def tom_azul(self):
+        return TONS_AZUIS_VEICULO[(self.pk or 1) % len(TONS_AZUIS_VEICULO)]
 
     def __str__(self):
         return f"{self.modelo} ({self.placa})"

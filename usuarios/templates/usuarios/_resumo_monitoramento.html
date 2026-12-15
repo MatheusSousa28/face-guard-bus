@@ -12,9 +12,9 @@
                                 <div>
                                     <div class="flex items-center gap-4 {% if not item.rota.ativa and not item.rota.resolvida_por %}justify-center{% endif %}">
                                         {% if item.rota.veiculo.foto %}
-                                            <img src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-cache-image="{{ item.rota.veiculo.foto.url }}" alt="Veículo {{ item.rota.veiculo.placa }}" class="h-16 w-16 rounded-2xl border border-slate-200 object-cover shadow-sm">
+                                            <img src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-cache-image="{{ item.rota.veiculo.foto.url }}" alt="Veículo {{ item.rota.veiculo.placa }}" class="h-16 w-16 rounded-2xl border border-slate-200 bg-white object-contain p-1 shadow-sm">
                                         {% else %}
-                                            <span class="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-700"><img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-9 w-9 object-contain brightness-0 invert"></span>
+                                            <span class="flex h-16 w-16 items-center justify-center rounded-2xl" style="background-color:{{ item.rota.veiculo.tom_azul|default:'#1d4ed8' }}"><img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-9 w-9 object-contain brightness-0 invert"></span>
                                         {% endif %}
                                         <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Rota #{{ item.rota.id }}</p><h5 class="truncate text-xl font-bold text-gray-900">{{ item.rota.veiculo.placa|default:'Veículo não informado' }}</h5><p class="truncate text-sm text-gray-500">{{ item.rota.veiculo.modelo|default:'Veículo indisponível' }}</p></div>
                                         <span class="{% if item.rota.ativa or item.rota.resolvida_por %}ml-auto {% endif %}hidden shrink-0 rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800 sm:inline-flex">Interrompida</span>
@@ -27,7 +27,7 @@
                                         {% endif %}
                                         <div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="truncate text-sm font-semibold text-slate-900">{{ item.rota.motorista.usuario.first_name|default:'Não informado' }}</p></div>
                                         <div class="flex gap-2">
-                                            <div class="rounded-lg border-b-2 border-emerald-500 bg-white px-3 py-2 text-center shadow-sm"><p class="text-lg font-bold text-slate-900">{{ item.alunos_abordo }}</p><p class="text-[10px] text-slate-500">A bordo</p></div>
+                                            <div class="rounded-lg border-b-2 border-sky-500 bg-white px-3 py-2 text-center shadow-sm"><p class="text-lg font-bold text-slate-900">{{ item.alunos_abordo }}</p><p class="text-[10px] text-slate-500">A bordo</p></div>
                                             <div class="min-w-32 rounded-lg border-b-2 border-blue-500 bg-white px-3 py-2 text-center shadow-sm">
                                                 {% if item.ultima_localizacao %}
                                                     <p class="text-sm font-bold text-slate-900">Sem atualização há {{ item.tempo_sem_atualizacao }}</p>

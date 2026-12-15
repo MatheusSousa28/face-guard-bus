@@ -29,7 +29,7 @@ from .services import (
     validar_conflito_viagem,
 )
 from .previsao import calcular_previsao
-from usuarios.models import Motorista, CORES_AVATAR
+from usuarios.models import Motorista
 from usuarios.monitoramento import obter_contexto_monitoramento
 from alunos.models import Aluno
 from django.contrib import messages
@@ -800,7 +800,7 @@ def api_frota_mapa_unificada(request):
                 'longitude': float(ultima_posicao.longitude),
                 'veiculo': str(rota.veiculo),
                 'placa': rota.veiculo.placa,
-                'cor': rota.veiculo.cor_avatar,
+                'cor': rota.veiculo.tom_azul,
                 'veiculo_foto': url_imagem(rota.veiculo.foto),
                 'motorista_foto': url_imagem(rota.motorista.foto_perfil) if rota.motorista_id else '',
                 'motorista': (
@@ -1254,7 +1254,6 @@ def gerenciar_veiculo(request, id=None):
     } for aluno in veiculo.alunos_autorizados.filter(
         is_aprovado=True, deleted_at__isnull=True
     ).select_related('responsavel__usuario')] if veiculo else [])
-    avatar_colors = CORES_AVATAR
 
     if request.method == 'POST':
         modelo = request.POST.get('modelo', '').strip()
@@ -1277,20 +1276,17 @@ def gerenciar_veiculo(request, id=None):
             messages.error(request, 'Preencha todos os campos obrigatórios do veículo.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
         if len(modelo) > 100 or len(cor) > 30 or len(placa) > 10:
             messages.error(request, 'Modelo, cor ou placa excede o limite de caracteres permitido.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
         placa = re.sub(r'[\s-]', '', placa)
         if (not veiculo or placa != veiculo.placa) and not re.fullmatch(r'[A-Z]{3}\d[A-Z0-9]\d{2}', placa):
             messages.error(request, 'Informe a placa no padrão brasileiro, como ABC1D23 ou ABC1234.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
         try:
             capacidade = int(capacidade)
@@ -1300,7 +1296,6 @@ def gerenciar_veiculo(request, id=None):
             messages.error(request, 'A capacidade deve estar entre 1 e 100 alunos.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
         if veiculo:
             try:
@@ -1310,7 +1305,6 @@ def gerenciar_veiculo(request, id=None):
                 return render(request, 'transporte/form_veiculo.html', {
                     'veiculo': veiculo, 'motoristas': motoristas,
                     'alunos_selecionados': alunos_selecionados,
-                    'avatar_colors': avatar_colors,
                 })
             if (
                 request.POST.get('ativo') == '0'
@@ -1323,7 +1317,6 @@ def gerenciar_veiculo(request, id=None):
                 return render(request, 'transporte/form_veiculo.html', {
                     'veiculo': veiculo, 'motoristas': motoristas,
                     'alunos_selecionados': alunos_selecionados,
-                    'avatar_colors': avatar_colors,
                 })
 
         placa_em_uso = Veiculo.objects.filter(placa=placa)
@@ -1333,7 +1326,6 @@ def gerenciar_veiculo(request, id=None):
             messages.error(request, 'Já existe um veículo cadastrado com esta placa.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
 
         if foto:
@@ -1341,7 +1333,6 @@ def gerenciar_veiculo(request, id=None):
                 messages.error(request, 'A foto deve ter até 5 MB.')
                 return render(request, 'transporte/form_veiculo.html', {
                     'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                    'avatar_colors': avatar_colors,
                 })
             imagem_valida = True
             try:
@@ -1357,18 +1348,14 @@ def gerenciar_veiculo(request, id=None):
                 messages.error(request, 'A foto deve ser JPEG, PNG ou WebP válida e ter até 5 MB.')
                 return render(request, 'transporte/form_veiculo.html', {
                     'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                    'avatar_colors': avatar_colors,
                 })
 
         try:
             with transaction.atomic():
                 if not veiculo:
-                    cor_avatar = request.POST.get('cor_avatar')
-                    if cor_avatar not in {cor for cor, _ in CORES_AVATAR}:
-                        cor_avatar = CORES_AVATAR[0][0]
                     veiculo = Veiculo.objects.create(
                         modelo=modelo, capacidade=capacidade, placa=placa,
-                        cor=cor, cor_avatar=cor_avatar,
+                        cor=cor,
                         ativo=request.POST.get('ativo', '1') == '1',
                     )
                 else:
@@ -1376,9 +1363,6 @@ def gerenciar_veiculo(request, id=None):
                     veiculo.capacidade = capacidade
                     veiculo.placa = placa
                     veiculo.cor = cor
-                    cor_avatar = request.POST.get('cor_avatar')
-                    if cor_avatar in {cor for cor, _ in CORES_AVATAR}:
-                        veiculo.cor_avatar = cor_avatar
                     if 'ativo' in request.POST:
                         veiculo.ativo = request.POST.get('ativo') == '1'
                     veiculo.save()
@@ -1400,14 +1384,13 @@ def gerenciar_veiculo(request, id=None):
             messages.error(request, 'Não foi possível salvar o veículo. Verifique os dados e tente novamente.')
             return render(request, 'transporte/form_veiculo.html', {
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                'avatar_colors': avatar_colors,
             })
 
         messages.success(request, 'Veículo e vínculos salvos com sucesso.')
 
         return redirect('painel_veiculos')
 
-    return render(request, 'transporte/form_veiculo.html', {'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados, 'avatar_colors': avatar_colors})
+    return render(request, 'transporte/form_veiculo.html', {'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados})
 
 @login_required(login_url='login')
 def deletar_veiculo(request, id):
