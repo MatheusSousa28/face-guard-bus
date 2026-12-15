@@ -1,0 +1,12 @@
+<div id="extra-trip-modal" class="fixed inset-0 z-[115] hidden items-center justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-trip-title">
+    <form method="post" action="{% url 'criar_viagem_extra' %}" class="my-auto w-full max-w-xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        {% csrf_token %}
+        <div class="flex items-start justify-between gap-4"><div><h2 id="extra-trip-title" class="text-xl font-bold text-gray-900">Cadastrar viagem extra</h2><p class="mt-1 text-sm text-gray-600">Use este cadastro para uma reposição ou imprevisto.</p></div><button type="button" id="close-extra-trip" class="text-2xl text-gray-500" aria-label="Fechar">&times;</button></div>
+        <label class="block text-sm font-semibold">Programação<select name="programacao" id="extra-programacao" required class="mt-1 w-full rounded-lg border p-2">{% for item in programacoes_ativas %}<option value="{{ item.pk }}">{{ item.rota }} · {{ item.veiculo.placa }} · {{ item.get_turno_display }}</option>{% endfor %}</select></label>
+        <label class="block text-sm font-semibold">Data<input type="date" id="extra-date" name="data" required class="mt-1 w-full rounded-lg border p-2"></label>
+        <label class="block text-sm font-semibold">Horário de saída<input type="time" name="horario_saida" required class="mt-1 w-full rounded-lg border p-2"></label>
+        <label class="block text-sm font-semibold">Motivo<textarea name="motivo_extra" maxlength="500" required rows="3" class="mt-1 w-full rounded-lg border p-2"></textarea></label>
+        <input type="hidden" name="substitui" id="extra-replaces">
+        <div class="flex justify-end gap-3"><button type="button" id="cancel-extra-trip" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold">Cancelar</button><button class="rounded-lg bg-blue-700 px-4 py-2 font-bold text-white hover:bg-blue-800">Salvar viagem extra</button></div>
+    </form>
+</div>

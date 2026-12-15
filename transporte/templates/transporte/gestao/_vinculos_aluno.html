@@ -1,0 +1,21 @@
+{{ paradas|json_script:"paradas-do-aluno" }}
+{% for vinculo in vinculos %}
+<details class="rounded-xl border border-gray-200" {% if forloop.first %}open{% endif %}>
+    <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-900">{{ vinculo.get_dia_semana_display }} · {{ vinculo.programacao.rota.get_sentido_display }} · {{ vinculo.programacao.horario_saida|time:'H:i' }}<span class="block text-xs font-normal text-gray-500">{{ vinculo.programacao.rota.nome }} · {{ vinculo.programacao.veiculo.placa }}</span></summary>
+    <div class="space-y-3 border-t border-gray-100 p-4">
+        <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" class="space-y-3">
+            {% csrf_token %}
+            <label class="block text-sm font-semibold text-gray-700">Programação
+                <select name="programacao" data-program class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for item in vinculo.opcoes %}<option value="{{ item.pk }}" data-route="{{ item.rota_id }}" {% if item.pk == vinculo.programacao_id %}selected{% endif %}>{{ item.rota.nome }} · {{ item.veiculo.placa }} · {{ item.horario_saida|time:'H:i' }}</option>{% endfor %}</select></label>
+            <label class="block text-sm font-semibold text-gray-700">Embarque
+                <select name="ponto_embarque" data-stop-select required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for parada in vinculo.paradas %}<option value="{{ parada.id }}" {% if parada.id == vinculo.ponto_embarque_id %}selected{% endif %}>{{ parada.nome }}</option>{% endfor %}</select></label>
+            <label class="block text-sm font-semibold text-gray-700">Desembarque
+                <select name="ponto_desembarque" data-stop-select required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for parada in vinculo.paradas %}<option value="{{ parada.id }}" {% if parada.id == vinculo.ponto_desembarque_id %}selected{% endif %}>{{ parada.nome }}</option>{% endfor %}</select></label>
+            <button type="submit" class="w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Salvar</button>
+        </form>
+        <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" data-confirm-title="Remover reserva do aluno?" data-confirm-message="A vaga deixará de ficar reservada para {{ aluno.nome }}.">
+            {% csrf_token %}<input type="hidden" name="acao" value="remover"><button type="submit" class="w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Remover reserva</button>
+        </form>
+    </div>
+</details>
+{% empty %}<p class="text-sm text-gray-600">Este aluno não tem reservas ativas.</p>{% endfor %}

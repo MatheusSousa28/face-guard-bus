@@ -1,0 +1,10 @@
+<li class="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-gray-50">
+    <span class="min-w-0 flex-1 basis-48"><strong class="block truncate text-sm text-gray-900">{{ aluno.nome }}</strong>
+        <span class="block truncate text-xs text-gray-500">{% if aluno.vinculos_ativos %}{% regroup aluno.vinculos_ativos|dictsort:"programacao_id" by programacao as grupos %}{% for grupo in grupos %}{{ grupo.grouper.rota.nome }} ({{ grupo.grouper.veiculo.placa }}){% if not forloop.last %} · {% endif %}{% endfor %}{% else %}Nenhuma viagem reservada{% endif %}</span></span>
+    {% if aluno.vinculos_ativos %}
+    <button type="button" data-abrir data-url="{% url 'vinculos_do_aluno' aluno.pk %}" data-titulo="{{ aluno.nome }}" data-sub="Reservas de transporte" class="w-28 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">Editar</button>
+    {% else %}
+    <span class="rounded-full px-2.5 py-1 text-xs font-bold bg-amber-100 text-amber-900">Sem vínculo</span>
+    <a href="{% url 'vincular_aluno_transporte' %}?aluno={{ aluno.pk }}" class="w-28 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">Vincular</a>
+    {% endif %}
+</li>

@@ -1,9 +1,13 @@
 import json
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta
 from django.conf import settings
 from django.shortcuts import redirect, render, get_object_or_404
-from django.http import HttpResponseNotAllowed, JsonResponse
+from django.core.paginator import Paginator
+from django.http import HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from .models import (
@@ -29,7 +33,7 @@ from alunos.models import Aluno
 from django.contrib import messages
 from django.db import transaction
 from django.core.exceptions import ValidationError
-from django.db.models import Exists, OuterRef, Q, Subquery
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from monitoramento.models import Evento, OcorrenciaTransporte
 import base64
 import binascii
@@ -1390,35 +1394,199 @@ def deletar_veiculo(request, id):
     return redirect('painel_veiculos')
 
 
+ITENS_POR_PAGINA = 10
+
+ABAS_GESTAO = {
+    'viagens': {
+        'titulo': 'Viagens', 'busca': 'Buscar trajeto, ônibus ou motorista',
+        'filtros': (('hoje', 'Hoje'), ('proximas', 'Próximos 7 dias'),
+                    ('anteriores', 'Anteriores'), ('canceladas', 'Canceladas')),
+    },
+    'alunos': {
+        'titulo': 'Alunos', 'busca': 'Buscar aluno',
+        'filtros': (('todos', 'Todos'), ('sem_vinculo', 'Sem vínculo')),
+    },
+    'programacoes': {
+        'titulo': 'Programações', 'busca': 'Buscar trajeto, ônibus ou motorista',
+        'filtros': (('todas', 'Todas'), ('ativas', 'Ativas'), ('inativas', 'Inativas')),
+    },
+    'trajetos': {
+        'titulo': 'Trajetos', 'busca': 'Buscar trajeto',
+        'filtros': (('todos', 'Todos'), ('ativos', 'Ativos'), ('inativos', 'Inativos')),
+    },
+    'ocorrencias': {
+        'titulo': 'Ocorrências', 'busca': 'Buscar ônibus ou aluno',
+        'filtros': (('pendentes', 'Pendentes'), ('todas', 'Últimos 30 dias')),
+    },
+}
+
+
+def _voltar_painel(request):
+    """Volta para a mesma aba, página e busca de onde a ação partiu."""
+    painel = reverse('painel_gestao_transporte')
+    origem = request.META.get('HTTP_REFERER', '')
+    if url_has_allowed_host_and_scheme(origem, allowed_hosts={request.get_host()}):
+        partes = urlsplit(origem)
+        if partes.path == painel:
+            return redirect(f'{painel}?{partes.query}' if partes.query else painel)
+    return redirect(painel)
+
+
+def _alunos_aprovados():
+    return Aluno.objects.filter(is_aprovado=True, deleted_at__isnull=True)
+
+
+def _alunos_sem_vinculo():
+    return _alunos_aprovados().exclude(
+        pk__in=VinculoTransporte.objects.filter(ativo=True).values('aluno_id'),
+    )
+
+
+def _ocorrencias_recentes(hoje):
+    return OcorrenciaTransporte.objects.filter(viagem__data__gte=hoje - timedelta(days=30))
+
+
+def _busca_programacao(termo, prefixo=''):
+    return (
+        Q(**{f'{prefixo}rota__nome__icontains': termo})
+        | Q(**{f'{prefixo}veiculo__placa__icontains': termo})
+        | Q(**{f'{prefixo}motorista__usuario__first_name__icontains': termo})
+        | Q(**{f'{prefixo}motorista__usuario__last_name__icontains': termo})
+    )
+
+
+def _itens_gestao(aba, filtro, termo, hoje):
+    """Consulta somente a aba aberta; a paginação é aplicada por quem chama."""
+    if aba == 'viagens':
+        itens = Viagem.objects.select_related(
+            'programacao__veiculo', 'programacao__rota', 'programacao__motorista__usuario',
+        )
+        if filtro == 'proximas':
+            itens = itens.filter(data__gt=hoje, data__lte=hoje + timedelta(days=7))
+        elif filtro == 'anteriores':
+            itens = itens.filter(data__lt=hoje, data__gte=hoje - timedelta(days=30)).order_by(
+                '-data', '-horario_saida', '-pk',
+            )
+        elif filtro == 'canceladas':
+            itens = itens.filter(status=Viagem.STATUS_CANCELADA, data__gte=hoje - timedelta(days=30))
+        else:
+            itens = itens.filter(data=hoje)
+        return itens.filter(_busca_programacao(termo, 'programacao__')) if termo else itens
+    if aba == 'alunos':
+        itens = _alunos_sem_vinculo() if filtro == 'sem_vinculo' else _alunos_aprovados()
+        if termo:
+            itens = itens.filter(nome__icontains=termo)
+        return itens.order_by('nome', 'pk').prefetch_related(Prefetch(
+            'vinculos_transporte',
+            queryset=VinculoTransporte.objects.filter(ativo=True).select_related(
+                'programacao__rota', 'programacao__veiculo',
+            ).order_by('dia_semana', 'pk'),
+            to_attr='vinculos_ativos',
+        ))
+    if aba == 'programacoes':
+        itens = ProgramacaoTransporte.objects.select_related(
+            'veiculo', 'rota', 'motorista__usuario',
+        ).order_by('rota__nome', 'horario_saida', 'pk')
+        if filtro in ('ativas', 'inativas'):
+            itens = itens.filter(ativa=filtro == 'ativas')
+        return itens.filter(_busca_programacao(termo)) if termo else itens
+    if aba == 'trajetos':
+        itens = RotaPlanejada.objects.prefetch_related('paradas').order_by('nome', 'sentido', 'pk')
+        if filtro in ('ativos', 'inativos'):
+            itens = itens.filter(ativa=filtro == 'ativos')
+        return itens.filter(nome__icontains=termo) if termo else itens
+    itens = _ocorrencias_recentes(hoje).select_related(
+        'viagem__programacao__veiculo', 'viagem__programacao__rota', 'aluno',
+        'parada_prevista', 'parada_detectada',
+    ).order_by('-criada_em', '-pk')
+    if filtro == 'pendentes':
+        itens = itens.filter(alerta_instituicao=True, instituicao_vista=False)
+    if termo:
+        itens = itens.filter(
+            Q(viagem__programacao__veiculo__placa__icontains=termo)
+            | Q(aluno__nome__icontains=termo)
+        )
+    return itens
+
+
 @login_required(login_url='login')
 def painel_gestao_transporte(request):
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
         return redirect('home')
     hoje = timezone.localdate()
     gerar_viagens_programadas(hoje, hoje + timedelta(days=7))
-    contexto = {
-        'rotas_planejadas': RotaPlanejada.objects.prefetch_related('paradas'),
-        'programacoes': ProgramacaoTransporte.objects.select_related(
-            'veiculo', 'rota', 'motorista__usuario',
-        ),
-        'viagens': Viagem.objects.select_related(
-            'programacao__veiculo', 'programacao__rota', 'programacao__motorista__usuario',
-        ).filter(data__gte=hoje - timedelta(days=1))[:100],
-        'ocorrencias': OcorrenciaTransporte.objects.select_related(
-            'viagem__programacao__veiculo', 'aluno', 'parada_prevista',
-            'parada_detectada', 'justificada_por__usuario',
-        ).filter(viagem__data__gte=hoje - timedelta(days=30)).order_by('-criada_em')[:50],
-        'vinculos_alunos': VinculoTransporte.objects.filter(
-            ativo=True, aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
-        ).select_related(
-            'aluno', 'programacao__rota', 'programacao__veiculo',
-            'ponto_embarque', 'ponto_desembarque',
-        ).order_by('aluno__nome', 'dia_semana')[:300],
-        'alunos_sem_vinculo_transporte': Aluno.objects.filter(
-            is_aprovado=True, deleted_at__isnull=True,
-        ).exclude(vinculos_transporte__ativo=True).distinct().count(),
+
+    aba = request.GET.get('aba', 'viagens')
+    if aba not in ABAS_GESTAO:
+        aba = 'viagens'
+    configuracao = ABAS_GESTAO[aba]
+    filtro = request.GET.get('filtro', '')
+    if filtro not in dict(configuracao['filtros']):
+        filtro = configuracao['filtros'][0][0]
+    termo = request.GET.get('q', '').strip()[:100]
+    pagina = Paginator(
+        _itens_gestao(aba, filtro, termo, hoje), ITENS_POR_PAGINA,
+    ).get_page(request.GET.get('pagina'))
+
+    pendentes = _ocorrencias_recentes(hoje).filter(
+        alerta_instituicao=True, instituicao_vista=False,
+    ).count()
+    totais = {
+        'viagens': Viagem.objects.filter(data=hoje).count(),
+        'alunos': _alunos_aprovados().count(),
+        'programacoes': ProgramacaoTransporte.objects.count(),
+        'trajetos': RotaPlanejada.objects.count(),
+        'ocorrencias': pendentes,
     }
+    contexto = {
+        'aba': aba,
+        'filtro': filtro,
+        'termo': termo,
+        'pagina': pagina,
+        'busca_placeholder': configuracao['busca'],
+        'filtros': configuracao['filtros'],
+        'abas': [(chave, dados['titulo'], totais[chave]) for chave, dados in ABAS_GESTAO.items()],
+        'ocorrencias_pendentes': pendentes,
+        'alunos_sem_vinculo_transporte': _alunos_sem_vinculo().count(),
+    }
+    if aba == 'viagens':
+        contexto['programacoes_ativas'] = ProgramacaoTransporte.objects.filter(
+            ativa=True, veiculo__ativo=True,
+        ).select_related('rota', 'veiculo')
     return render(request, 'transporte/painel_gestao.html', contexto)
+
+
+@login_required(login_url='login')
+def vinculos_do_aluno(request, aluno_id):
+    """Conteúdo do painel lateral, carregado só quando o aluno é aberto."""
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return HttpResponseForbidden()
+    aluno = get_object_or_404(_alunos_aprovados(), pk=aluno_id)
+    vinculos = list(
+        VinculoTransporte.objects.filter(aluno=aluno, ativo=True).select_related(
+            'programacao__rota', 'programacao__veiculo', 'ponto_embarque', 'ponto_desembarque',
+        ).order_by('dia_semana', 'programacao__horario_saida', 'pk')
+    )
+    programacoes = list(ProgramacaoTransporte.objects.filter(
+        ativa=True, veiculo__ativo=True,
+    ).select_related('rota', 'veiculo').prefetch_related('rota__paradas'))
+    paradas = {}
+    for programacao in programacoes + [vinculo.programacao for vinculo in vinculos]:
+        if programacao.rota_id not in paradas:
+            paradas[programacao.rota_id] = [
+                {'id': parada.pk, 'nome': f'{parada.ordem}. {parada.nome}'}
+                for parada in programacao.rota.paradas.all()
+            ]
+    for vinculo in vinculos:
+        vinculo.opcoes = [
+            item for item in programacoes
+            if item.rota.sentido == vinculo.programacao.rota.sentido
+            and vinculo.dia_semana in item.dias_semana
+        ]
+        vinculo.paradas = paradas[vinculo.programacao.rota_id]
+    return render(request, 'transporte/gestao/_vinculos_aluno.html', {
+        'aluno': aluno, 'vinculos': vinculos, 'paradas': paradas,
+    })
 
 
 @login_required(login_url='login')
@@ -1709,15 +1877,17 @@ def criar_viagem_extra(request):
         pk=request.POST.get('programacao'), ativa=True, veiculo__ativo=True,
     )
     try:
-        data_viagem = datetime.strptime(request.POST.get('data', ''), '%Y-%m-%d').date()
+        texto_data = request.POST.get('data', '')
+        formato_data = '%d/%m/%Y' if '/' in texto_data else '%Y-%m-%d'
+        data_viagem = datetime.strptime(texto_data, formato_data).date()
         horario = datetime.strptime(request.POST.get('horario_saida', ''), '%H:%M').time()
     except (TypeError, ValueError):
         messages.error(request, 'Informe uma data e um horário válidos para a viagem extra.')
-        return redirect('painel_gestao_transporte')
+        return _voltar_painel(request)
     motivo = request.POST.get('motivo_extra', '').strip()
     if not motivo or len(motivo) > 500:
         messages.error(request, 'Informe o motivo da viagem extra, com até 500 caracteres.')
-        return redirect('painel_gestao_transporte')
+        return _voltar_painel(request)
     substituir_id = request.POST.get('substitui')
     substituir = None
     if substituir_id:
@@ -1742,9 +1912,9 @@ def criar_viagem_extra(request):
             viagem.save()
     except ValidationError as erro:
         messages.error(request, ' '.join(erro.messages))
-        return redirect('painel_gestao_transporte')
+        return _voltar_painel(request)
     messages.success(request, 'Viagem extra cadastrada.')
-    return redirect('painel_gestao_transporte')
+    return _voltar_painel(request)
 
 
 @login_required(login_url='login')
@@ -1756,17 +1926,17 @@ def cancelar_viagem(request, viagem_id):
     motivo = request.POST.get('motivo_cancelamento', '').strip()
     if not motivo or len(motivo) > 500:
         messages.error(request, 'Informe o motivo do cancelamento, com até 500 caracteres.')
-        return redirect('painel_gestao_transporte')
+        return _voltar_painel(request)
     with transaction.atomic():
         viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=viagem_id)
         if viagem.status != Viagem.STATUS_PROGRAMADA:
             messages.error(request, 'Somente viagens ainda programadas podem ser canceladas.')
-            return redirect('painel_gestao_transporte')
+            return _voltar_painel(request)
         viagem.status = Viagem.STATUS_CANCELADA
         viagem.motivo_cancelamento = motivo
         viagem.save(update_fields=['status', 'motivo_cancelamento'])
     messages.success(request, 'Viagem cancelada e mantida no histórico.')
-    return redirect('painel_gestao_transporte')
+    return _voltar_painel(request)
 
 
 @login_required(login_url='login')
@@ -1788,7 +1958,7 @@ def alterar_status_programacao(request, programacao_id):
                     request,
                     'Transfira ou remova os alunos vinculados antes de desativar a programação.',
                 )
-                return redirect('painel_gestao_transporte')
+                return _voltar_painel(request)
             programacao.ativa = False
             programacao.save(update_fields=['ativa'])
             Viagem.objects.filter(
@@ -1808,11 +1978,11 @@ def alterar_status_programacao(request, programacao_id):
                 validar_disponibilidade_programacao(programacao)
             except ValidationError as erro:
                 messages.error(request, ' '.join(erro.messages))
-                return redirect('painel_gestao_transporte')
+                return _voltar_painel(request)
             programacao.ativa = True
             programacao.save(update_fields=['ativa'])
             messages.success(request, 'Programação reativada.')
-    return redirect('painel_gestao_transporte')
+    return _voltar_painel(request)
 
 
 @login_required(login_url='login')
@@ -1835,7 +2005,7 @@ def alterar_status_rota_planejada(request, rota_id):
                     request,
                     'Transfira ou remova os alunos vinculados antes de desativar o trajeto.',
                 )
-                return redirect('painel_gestao_transporte')
+                return _voltar_painel(request)
             agora = timezone.localdate()
             ids_programacoes = list(programacoes_ativas.values_list('pk', flat=True))
             programacoes_ativas.update(ativa=False)
@@ -1854,7 +2024,7 @@ def alterar_status_rota_planejada(request, rota_id):
             rota.ativa = True
             rota.save(update_fields=['ativa'])
             messages.success(request, 'Trajeto reativado. Reative também as programações desejadas.')
-    return redirect('painel_gestao_transporte')
+    return _voltar_painel(request)
 
 
 @login_required(login_url='login')
@@ -1921,7 +2091,7 @@ def alterar_vinculo_transporte(request, vinculo_id):
             ).values_list('programacao__veiculo_id', flat=True).distinct()
             vinculo.aluno.veiculos.set(Veiculo.objects.filter(pk__in=veiculos_reservados))
             messages.success(request, 'A reserva do aluno foi removida e a capacidade atualizada.')
-            return redirect('painel_gestao_transporte')
+            return _voltar_painel(request)
 
         programacao = get_object_or_404(
             ProgramacaoTransporte.objects.select_related('rota', 'veiculo'),
@@ -1930,7 +2100,7 @@ def alterar_vinculo_transporte(request, vinculo_id):
         )
         if programacao.rota.sentido != vinculo.programacao.rota.sentido:
             messages.error(request, 'A transferência deve manter o mesmo sentido da viagem.')
-            return redirect('painel_gestao_transporte')
+            return _voltar_painel(request)
         embarque = get_object_or_404(
             ParadaRota, pk=request.POST.get('ponto_embarque'), rota=programacao.rota,
         )
@@ -1956,6 +2126,6 @@ def alterar_vinculo_transporte(request, vinculo_id):
             vinculo.ativo = True
             vinculo.save(update_fields=['ativo'])
             messages.error(request, ' '.join(erro.messages))
-            return redirect('painel_gestao_transporte')
+            return _voltar_painel(request)
     messages.success(request, 'Vínculo atualizado; a reserva anterior foi liberada.')
-    return redirect('painel_gestao_transporte')
+    return _voltar_painel(request)

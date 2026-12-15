@@ -24,6 +24,7 @@ urlpatterns = [
     path('painel/veiculos/editar/<int:id>/', views.gerenciar_veiculo, name='editar_veiculo'),
     path('painel/veiculos/deletar/<int:id>/', views.deletar_veiculo, name='deletar_veiculo'),
     path('painel/gestao/', views.painel_gestao_transporte, name='painel_gestao_transporte'),
+    path('painel/gestao/alunos/<int:aluno_id>/vinculos/', views.vinculos_do_aluno, name='vinculos_do_aluno'),
     path('painel/gestao/alunos/vincular/', views.vincular_aluno_transporte, name='vincular_aluno_transporte'),
     path('painel/gestao/rotas/nova/', views.gerenciar_rota_planejada, name='nova_rota_planejada'),
     path('painel/gestao/rotas/<int:rota_id>/editar/', views.gerenciar_rota_planejada, name='editar_rota_planejada'),

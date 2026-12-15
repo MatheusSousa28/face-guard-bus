@@ -402,6 +402,63 @@ class GestaoProgramacaoTransporteTests(TestCase):
         com_aluno.refresh_from_db()
         self.assertEqual(com_aluno.status, Viagem.STATUS_CONCLUIDA)
 
+    def test_painel_consulta_uma_aba_por_vez_e_pagina_os_itens(self):
+        for indice in range(12):
+            RotaPlanejada.objects.create(nome=f'Trajeto {indice:02d}', sentido='ida')
+        self.client.force_login(self.instituicao)
+        url = reverse('painel_gestao_transporte')
+
+        primeira = self.client.get(url, {'aba': 'trajetos'})
+        segunda = self.client.get(url, {'aba': 'trajetos', 'pagina': 2})
+        busca = self.client.get(url, {'aba': 'trajetos', 'q': 'Trajeto 11'})
+
+        self.assertEqual(len(primeira.context['pagina']), 10)
+        self.assertEqual(segunda.context['pagina'].number, 2)
+        self.assertEqual([item.nome for item in busca.context['pagina']], ['Trajeto 11'])
+        self.assertNotContains(primeira, 'Salvar viagem extra')
+
+    def test_reservas_do_aluno_sao_carregadas_sob_demanda(self):
+        self.veiculo.alunos_autorizados.add(self.aluno_a)
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=0)
+        url = reverse('vinculos_do_aluno', args=(self.aluno_a.pk,))
+
+        self.client.force_login(self.instituicao)
+        lista = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'alunos'})
+        detalhe = self.client.get(url)
+
+        self.assertContains(lista, url)
+        self.assertNotContains(lista, 'ponto_embarque')
+        self.assertContains(detalhe, 'ponto_embarque')
+        self.client.force_login(self.motorista_usuario)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_acao_volta_para_a_aba_de_origem(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),
+        )
+        self.client.force_login(self.instituicao)
+        origem = f"http://testserver{reverse('painel_gestao_transporte')}?filtro=proximas&pagina=2"
+
+        response = self.client.post(
+            reverse('cancelar_viagem', args=(viagem.pk,)),
+            {'motivo_cancelamento': 'Manutenção'}, HTTP_REFERER=origem,
+        )
+
+        self.assertEqual(
+            response['Location'],
+            f"{reverse('painel_gestao_transporte')}?filtro=proximas&pagina=2",
+        )
+
+    def test_viagem_extra_aceita_a_data_no_formato_do_calendario(self):
+        self.client.force_login(self.instituicao)
+
+        self.client.post(reverse('criar_viagem_extra'), {
+            'programacao': self.programacao.pk, 'data': '12/12/2026',
+            'horario_saida': '15:00', 'motivo_extra': 'Passeio escolar',
+        })
+
+        self.assertTrue(Viagem.objects.filter(extra=True, data=date(2026, 12, 12)).exists())
+
     def test_migracao_conclui_apenas_viagens_de_rotas_interrompidas_e_encerradas(self):
         casos = {7: (False, True), 8: (True, True), 9: (False, False)}
         viagens = {}

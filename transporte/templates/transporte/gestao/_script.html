@@ -1,0 +1,95 @@
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const gaveta = document.getElementById('gaveta');
+    const corpo = document.getElementById('gaveta-corpo');
+    const modal = document.getElementById('extra-trip-modal');
+    const csrf = document.querySelector('[name="csrfmiddlewaretoken"]')?.value;
+    let pedido = 0;
+    let origem = null;
+
+    const fecharGaveta = () => { pedido++; gaveta.classList.add('hidden'); corpo.replaceChildren(); origem?.focus(); };
+    const mostrarModal = aberto => { modal.classList.toggle('hidden', !aberto); modal.classList.toggle('flex', aberto); };
+
+    async function abrirGaveta(botao) {
+        origem = botao;
+        const atual = ++pedido;
+        document.getElementById('gaveta-titulo').textContent = botao.dataset.titulo;
+        document.getElementById('gaveta-sub').textContent = botao.dataset.sub;
+        gaveta.classList.remove('hidden');
+        gaveta.querySelector('[data-fechar-gaveta]').focus();
+        if (!botao.dataset.url) {
+            const molde = botao.parentElement.querySelector('template[data-gaveta]');
+            corpo.replaceChildren(molde.content.cloneNode(true));
+            return;
+        }
+        corpo.innerHTML = '<p class="text-sm text-gray-500" role="status">Carregando</p>';
+        try {
+            const resposta = await fetch(botao.dataset.url, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            if (!resposta.ok) throw new Error();
+            const html = await resposta.text();
+            if (atual === pedido) corpo.innerHTML = html;
+        } catch (_) {
+            if (atual === pedido) corpo.innerHTML = '<p class="text-sm text-red-700" role="alert">Não foi possível carregar. Feche e tente novamente.</p>';
+        }
+    }
+
+    function abrirViagemExtra(botao) {
+        document.getElementById('extra-replaces').value = botao.dataset.substitui || '';
+        if (botao.dataset.substitui) {
+            document.getElementById('extra-programacao').value = botao.dataset.programacao;
+            const data = document.getElementById('extra-date');
+            data.value = botao.dataset.date;
+            data.dispatchEvent(new Event('change', {bubbles: true}));
+            fecharGaveta();
+        }
+        mostrarModal(true);
+    }
+
+    document.addEventListener('click', async event => {
+        const alvo = event.target;
+        const abrir = alvo.closest('[data-abrir]');
+        if (abrir) return abrirGaveta(abrir);
+        const extra = alvo.closest('[data-viagem-extra]');
+        if (extra) return abrirViagemExtra(extra);
+        if (alvo === gaveta || alvo.closest('[data-fechar-gaveta]')) return fecharGaveta();
+        if (modal && (alvo === modal || alvo.closest('#close-extra-trip, #cancel-extra-trip'))) return mostrarModal(false);
+        const vista = alvo.closest('[data-marcar-vista]');
+        if (!vista) return;
+        vista.disabled = true;
+        const resposta = await fetch(vista.dataset.marcarVista, {method: 'POST', headers: {'X-CSRFToken': csrf}}).catch(() => null);
+        if (resposta?.ok) return window.location.reload();
+        vista.disabled = false;
+        window.alert('Não foi possível marcar a ocorrência como vista.');
+    });
+
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        if (modal && !modal.classList.contains('hidden')) mostrarModal(false);
+        else if (!gaveta.classList.contains('hidden')) fecharGaveta();
+    });
+
+    // Trocar a programação troca os pontos disponíveis.
+    corpo.addEventListener('change', event => {
+        if (!event.target.matches('[data-program]')) return;
+        const paradas = JSON.parse(document.getElementById('paradas-do-aluno').textContent);
+        const rota = event.target.selectedOptions[0].dataset.route;
+        event.target.form.querySelectorAll('[data-stop-select]').forEach(select => {
+            select.replaceChildren(new Option('Selecione o ponto', ''), ...(paradas[rota] || []).map(parada => new Option(parada.nome, parada.id)));
+        });
+    });
+
+    corpo.addEventListener('submit', async event => {
+        const form = event.target;
+        if (form.dataset.confirmTitle === undefined) return;
+        event.preventDefault();
+        const confirmado = window.Swal
+            ? (await window.Swal.fire({
+                title: form.dataset.confirmTitle, text: form.dataset.confirmMessage, icon: 'warning',
+                showCancelButton: true, confirmButtonColor: '#b91c1c', confirmButtonText: 'Confirmar', cancelButtonText: 'Voltar',
+                target: gaveta,
+            })).isConfirmed
+            : window.confirm(`${form.dataset.confirmTitle}\n${form.dataset.confirmMessage}`);
+        if (confirmado) form.submit();
+    });
+});
+</script>

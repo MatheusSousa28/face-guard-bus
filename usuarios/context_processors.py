@@ -101,7 +101,7 @@ def notificacoes_instituicao(request):
                 ),
                 'enviada_em': ocorrencia.criada_em,
                 'vista': ocorrencia.instituicao_vista,
-                'url': reverse('painel_gestao_transporte'),
+                'url': f"{reverse('painel_gestao_transporte')}?aba=ocorrencias",
                 'url_vista': reverse('marcar_ocorrencia_transporte_vista', args=(ocorrencia.pk,)),
             }
             for ocorrencia in OcorrenciaTransporte.objects.filter(

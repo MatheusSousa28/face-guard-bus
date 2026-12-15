@@ -147,25 +147,25 @@ def gerar_viagens_programadas(data_inicio, data_fim=None):
     data_fim = data_fim or data_inicio
     if data_fim < data_inicio:
         raise ValueError('A data final deve ser igual ou posterior à data inicial.')
-    criadas = []
-    programacoes = ProgramacaoTransporte.objects.filter(
+    programacoes = list(ProgramacaoTransporte.objects.filter(
         ativa=True, veiculo__ativo=True, rota__ativa=True,
-    )
+    ))
+    existentes = set(Viagem.objects.filter(
+        data__range=(data_inicio, data_fim), extra=False,
+    ).values_list('programacao_id', 'data'))
+    novas = []
     dia = data_inicio
     while dia <= data_fim:
-        for programacao in programacoes:
-            if dia.weekday() not in programacao.dias_semana:
-                continue
-            viagem, criada = Viagem.objects.get_or_create(
-                programacao=programacao,
-                data=dia,
-                extra=False,
-                defaults={'horario_saida': programacao.horario_saida},
-            )
-            if criada:
-                criadas.append(viagem)
+        novas.extend(
+            Viagem(programacao=programacao, data=dia, horario_saida=programacao.horario_saida)
+            for programacao in programacoes
+            if dia.weekday() in programacao.dias_semana
+            and (programacao.pk, dia) not in existentes
+        )
         dia += timedelta(days=1)
-    return criadas
+    # ignore_conflicts cobre duas requisições gerando a mesma semana ao mesmo tempo.
+    Viagem.objects.bulk_create(novas, ignore_conflicts=True)
+    return novas
 
 
 def validar_conflito_viagem(programacao, data_viagem, horario_saida, excluding=None):

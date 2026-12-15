@@ -13,7 +13,7 @@
             <label class="text-sm font-semibold text-gray-700">Aluno aprovado
                 <select name="aluno" id="student-select" required class="mt-1 w-full rounded-lg border px-3 py-2">
                     <option value="">Selecione o aluno</option>
-                    {% for aluno in alunos %}<option value="{{ aluno.pk }}" data-turno="{{ aluno.turno_estudo }}">{{ aluno.nome }}{% if aluno.turno_estudo %} · {{ aluno.turno_estudo }}{% endif %}</option>{% endfor %}
+                    {% for aluno in alunos %}<option value="{{ aluno.pk }}" data-turno="{{ aluno.turno_estudo }}" {% if aluno.pk|stringformat:"s" == request.GET.aluno %}selected{% endif %}>{{ aluno.nome }}{% if aluno.turno_estudo %} · {{ aluno.turno_estudo }}{% endif %}</option>{% endfor %}
                 </select>
             </label>
             <label class="text-sm font-semibold text-gray-700 sm:col-span-2">Turno de estudo
@@ -94,6 +94,8 @@
         if(selected?.dataset.turno)shift.value=selected.dataset.turno;
         renderDays();
     });
+    // Aluno já escolhido no painel de gestão.
+    if(student.value)student.dispatchEvent(new Event('change'));
     document.getElementById('student-filter').addEventListener('input',event=>{
         const query=event.target.value.trim().toLocaleLowerCase('pt-BR');
         [...student.options].forEach((option,index)=>{

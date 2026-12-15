@@ -1,0 +1,11 @@
+<li class="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-gray-50">
+    <span class="min-w-0 flex-1 basis-48"><strong class="block truncate text-sm text-gray-900">{{ ocorrencia.get_tipo_display }}{% if ocorrencia.aluno %} · {{ ocorrencia.aluno.nome }}{% endif %}</strong><span class="block truncate text-xs text-gray-500">{{ ocorrencia.viagem.programacao.veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m H:i' }}</span></span>
+    {% if ocorrencia.alerta_instituicao and not ocorrencia.instituicao_vista %}<span class="rounded-full px-2.5 py-1 text-xs font-bold bg-amber-100 text-amber-900">Pendente</span>{% endif %}
+    <button type="button" data-abrir  data-titulo="{{ ocorrencia.get_tipo_display }}{% if ocorrencia.aluno %} · {{ ocorrencia.aluno.nome }}{% endif %}" data-sub="{{ ocorrencia.viagem.programacao.veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m H:i' }}" class="w-28 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">Analisar</button>
+    <template data-gaveta>
+        <dl class="grid grid-cols-2 gap-3"><div><dt class="text-xs text-gray-500">Trajeto</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.viagem.programacao.rota }}</dd></div><div><dt class="text-xs text-gray-500">Registrada em</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.criada_em|date:'d/m/Y H:i' }}</dd></div></dl>
+        {% if ocorrencia.tipo == 'ponto_divergente' %}<p class="text-sm text-gray-700">Previsto: {{ ocorrencia.parada_prevista.nome|default:'Ponto não registrado' }}<br>Detectado: {{ ocorrencia.parada_detectada.nome|default:'Fora das paradas cadastradas' }}</p>{% endif %}
+        <p class="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{% if ocorrencia.justificativa %}Justificativa do motorista: {{ ocorrencia.justificativa }}{% else %}O motorista ainda não justificou.{% endif %}</p>
+        {% if ocorrencia.alerta_instituicao and not ocorrencia.instituicao_vista %}<button type="button" data-marcar-vista="{% url 'marcar_ocorrencia_transporte_vista' ocorrencia.pk %}" class="w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Marcar como vista</button>{% endif %}
+    </template>
+</li>
