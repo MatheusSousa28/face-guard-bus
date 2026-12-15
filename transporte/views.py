@@ -14,6 +14,7 @@ from .models import (
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Localizacao,
     Veiculo, Viagem, VinculoTransporte,
 )
+from .simulacao import MARCA as MARCA_DEMO
 from .services import (
     TOLERANCIA_DESVIO_METROS,
     contar_alunos_a_bordo,
@@ -1481,6 +1482,8 @@ def _itens_gestao(aba, filtro, termo, hoje):
         itens = Viagem.objects.select_related(
             'programacao__veiculo', 'programacao__rota', 'programacao__motorista__usuario',
         )
+        # Viagens contínuas de demonstração já encerradas ficam só no histórico do mapa.
+        itens = itens.exclude(motivo_extra=MARCA_DEMO, status=Viagem.STATUS_CONCLUIDA)
         if filtro == 'proximas':
             itens = itens.filter(data__gt=hoje, data__lte=hoje + timedelta(days=7))
         elif filtro == 'anteriores':

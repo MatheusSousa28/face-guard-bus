@@ -1,0 +1,500 @@
+"""Operação fictícia e contínua para demonstração.
+
+Só toca em programações cujo motorista é uma conta de demonstração
+(``@example.test``); dados cadastrados por pessoas ficam como estão.
+"""
+
+import json
+import random
+import time as relogio
+import urllib.request
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from decimal import Decimal
+from math import asin, cos, radians, sin, sqrt
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from alunos.models import Aluno
+from monitoramento.models import Evento, OcorrenciaTransporte
+from transporte.models import (
+    ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota,
+    RotaPlanejada, Veiculo, Viagem, VinculoTransporte,
+)
+from usuarios.models import Instituicao, Responsavel
+
+MARCA = 'Operação contínua de demonstração'
+CHAVE = 'operacao_demo_preparada'
+ROTAS_AO_VIVO = 4
+PARADA_SEGUNDOS = 40
+TOTAL_PARADAS = 6
+PLACAS = ('JKM4B27', 'OVT7F12', 'PAC2H85', 'REW9D43', 'SGH3J60',
+          'JIX8C19', 'PBN5E74', 'QRA1G36', 'RZD6A58', 'SSL0I92')
+CANCELAMENTOS = ('Manutenção preventiva do veículo.', 'Motorista em consulta médica.',
+                 'Recesso escolar antecipado pela direção.')
+JUSTIFICATIVAS = ('Desvio por obra na via.', 'Trânsito parado por acidente; usei a rua paralela.',
+                  'Rua alagada depois da chuva.')
+
+
+def programacoes_demo():
+    return ProgramacaoTransporte.objects.filter(
+        ativa=True, motorista__usuario__email__endswith='@example.test',
+    ).select_related('rota', 'veiculo', 'motorista').order_by('veiculo_id', 'rota__sentido', 'pk')
+
+
+@contextmanager
+def datas_livres():
+    """Permite gravar registros no passado (os campos usam auto_now_add)."""
+    campos = [
+        Localizacao._meta.get_field('timestamp'), Evento._meta.get_field('data_hora'),
+        OcorrenciaTransporte._meta.get_field('criada_em'), Viagem._meta.get_field('criada_em'),
+    ]
+    for campo in campos:
+        campo.auto_now_add = False
+    try:
+        yield
+    finally:
+        for campo in campos:
+            campo.auto_now_add = True
+
+
+# Geometria -------------------------------------------------------------------
+
+def _metros(a, b):
+    lat1, lat2 = radians(a[0]), radians(b[0])
+    h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin(radians(b[1] - a[1]) / 2) ** 2
+    return 2 * 6371000 * asin(sqrt(h))
+
+
+def _comprimento(trajeto):
+    return sum(_metros(a, b) for a, b in zip(trajeto, trajeto[1:]))
+
+
+def _ponto(trajeto, fracao):
+    alvo = _comprimento(trajeto) * min(max(fracao, 0), 1)
+    for a, b in zip(trajeto, trajeto[1:]):
+        trecho = _metros(a, b)
+        if alvo <= trecho and trecho:
+            parte = alvo / trecho
+            return a[0] + (b[0] - a[0]) * parte, a[1] + (b[1] - a[1]) * parte
+        alvo -= trecho
+    return tuple(trajeto[-1])
+
+
+def chegada_na_parada(ordem, duracao):
+    """Segundos após a saída em que o ônibus chega à parada."""
+    trechos = TOTAL_PARADAS - 1
+    andando = max(duracao - PARADA_SEGUNDOS * trechos, 60)
+    return (ordem - 1) * (andando / trechos + PARADA_SEGUNDOS)
+
+
+def posicao(trajeto, segundos, duracao):
+    trechos = TOTAL_PARADAS - 1
+    andando = max(duracao - PARADA_SEGUNDOS * trechos, 60) / trechos
+    indice, resto = divmod(max(segundos, 0), andando + PARADA_SEGUNDOS)
+    if indice >= trechos:
+        return tuple(trajeto[-1])
+    avanco = max(resto - PARADA_SEGUNDOS, 0) / andando
+    return _ponto(trajeto, (indice + avanco) / trechos)
+
+
+def _decimal(valor):
+    return Decimal(f'{valor:.6f}')
+
+
+# Preparação ------------------------------------------------------------------
+
+def endereco(latitude, longitude):
+    """Nome da rua e do bairro pelo OpenStreetMap; vazio se indisponível."""
+    pedido = urllib.request.Request(
+        'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&addressdetails=1'
+        f'&accept-language=pt-BR&lat={latitude:.6f}&lon={longitude:.6f}',
+        headers={'User-Agent': 'FaceGuardBusDemo/1.0'},
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=10) as resposta:
+            dados = json.loads(resposta.read()).get('address', {})
+    except (OSError, ValueError):
+        return '', ''
+    finally:
+        relogio.sleep(1.1)  # limite de uso do serviço
+    return (dados.get('road', ''),
+            dados.get('suburb') or dados.get('neighbourhood') or dados.get('city_district', ''))
+
+
+@transaction.atomic
+def preparar_cenario(geocodificar=endereco, responsavel_email='', dias=20, agora=None):
+    """Troca o cenário genérico por linhas, paradas e histórico plausíveis (uma vez)."""
+    marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE)
+    programacoes = list(programacoes_demo())
+    if marcador.aplicado or not programacoes:
+        return False
+
+    limpar_historico(programacoes)
+    VinculoTransporte.objects.filter(programacao__in=programacoes).delete()
+    veiculos = list(dict.fromkeys(p.veiculo_id for p in programacoes))
+
+    for indice, veiculo_id in enumerate(veiculos):
+        veiculo = Veiculo.objects.get(pk=veiculo_id)
+        if veiculo.placa.startswith('ABC') and not Veiculo.objects.filter(placa=PLACAS[indice % 10]).exists():
+            veiculo.placa = PLACAS[indice % 10]
+            veiculo.save(update_fields=['placa'])
+        nomes, bairro, pontos = {}, '', []
+        do_veiculo = [p for p in programacoes if p.veiculo_id == veiculo_id]
+        ida = next((p for p in do_veiculo if p.rota.sentido == RotaPlanejada.SENTIDO_IDA), do_veiculo[0])
+        if len(ida.rota.trajeto) < 2:
+            continue
+        for ordem in range(1, TOTAL_PARADAS):
+            ponto = _ponto(ida.rota.trajeto, (ordem - 1) / (TOTAL_PARADAS - 1))
+            rua, regiao = geocodificar(*ponto)
+            bairro = bairro or regiao
+            nome = rua or f'Parada {ordem}'
+            nomes[nome] = nomes.get(nome, 0) + 1
+            pontos.append((ponto, f'{nome}, ponto {nomes[nome]}' if nomes[nome] > 1 else nome))
+        pontos.append((tuple(ida.rota.trajeto[-1]), 'Escola'))
+        linha = f'Linha {indice + 1:02d} {bairro}'.strip()
+
+        for programacao in do_veiculo:
+            rota = programacao.rota
+            volta = rota.sentido == RotaPlanejada.SENTIDO_VOLTA
+            rota.nome = linha[:120]
+            rota.save(update_fields=['nome'])
+            rota.paradas.all().delete()
+            sequencia = list(reversed(pontos)) if volta else pontos
+            ParadaRota.objects.bulk_create(
+                ParadaRota(rota=rota, ordem=ordem, nome=nome[:120],
+                           latitude=_decimal(ponto[0]), longitude=_decimal(ponto[1]))
+                for ordem, (ponto, nome) in enumerate(sequencia, 1)
+            )
+            minutos = 12 * 60 + 15 + indice * 4 if volta else 6 * 60 + 5 + indice * 4
+            programacao.horario_saida = datetime.min.replace(hour=minutos // 60, minute=minutos % 60).time()
+            programacao.duracao_minutos = max(22, round(_comprimento(rota.trajeto) / 1000 / 22 * 60) + 6)
+            programacao.turno = 'tarde' if volta else 'manha'
+            programacao.save(update_fields=['horario_saida', 'duracao_minutos', 'turno'])
+
+    _vincular_alunos(programacoes, responsavel_email)
+    gerar_historico(dias, agora)
+    marcador.aplicado = True
+    marcador.save(update_fields=['aplicado'])
+    return True
+
+
+def _vincular_alunos(programacoes, responsavel_email):
+    alunos_por_veiculo = {}
+    for programacao in programacoes:
+        if programacao.veiculo_id not in alunos_por_veiculo:
+            alunos_por_veiculo[programacao.veiculo_id] = list(
+                programacao.veiculo.alunos_autorizados.filter(
+                    deleted_at__isnull=True, is_aprovado=True,
+                    responsavel__usuario__email__endswith='@example.test',
+                ).order_by('pk')
+            )
+    # A conta de teste de responsável acompanha um aluno em cada uma das duas primeiras linhas.
+    responsavel = Responsavel.objects.filter(usuario__email__iexact=responsavel_email).first()
+    if responsavel:
+        for alunos in list(alunos_por_veiculo.values())[:2]:
+            if alunos:
+                Aluno.objects.filter(pk=alunos[0].pk).update(responsavel=responsavel)
+
+    vinculos = []
+    for programacao in programacoes:
+        paradas = {p.ordem: p for p in programacao.rota.paradas.all()}
+        if len(paradas) < TOTAL_PARADAS:
+            continue
+        volta = programacao.rota.sentido == RotaPlanejada.SENTIDO_VOLTA
+        for posicao_aluno, aluno in enumerate(alunos_por_veiculo[programacao.veiculo_id]):
+            casa = 1 + posicao_aluno % (TOTAL_PARADAS - 1)
+            embarque, desembarque = (1, TOTAL_PARADAS + 1 - casa) if volta else (casa, TOTAL_PARADAS)
+            vinculos += [
+                VinculoTransporte(aluno=aluno, programacao=programacao, dia_semana=dia,
+                                  ponto_embarque=paradas[embarque], ponto_desembarque=paradas[desembarque])
+                for dia in programacao.dias_semana
+            ]
+    VinculoTransporte.objects.bulk_create(vinculos, ignore_conflicts=True)
+
+
+def limpar_historico(programacoes):
+    veiculos = {p.veiculo_id for p in programacoes}
+    viagens = Viagem.objects.filter(programacao__in=programacoes)
+    OcorrenciaTransporte.objects.filter(viagem__in=viagens).delete()
+    Rota.objects.filter(veiculo_id__in=veiculos, motorista__usuario__email__endswith='@example.test').delete()
+    viagens.delete()
+
+
+# Histórico -------------------------------------------------------------------
+
+def _vinculos(programacao, dia):
+    return list(VinculoTransporte.objects.filter(
+        programacao=programacao, dia_semana=dia.weekday(), ativo=True,
+    ).select_related('aluno', 'ponto_embarque', 'ponto_desembarque'))
+
+
+def _faltou(aluno_id, dia):
+    return random.Random(f'falta-{aluno_id}-{dia}').random() < 0.07
+
+
+def _eventos(rota, viagem, vinculos, duracao, ate, ja=frozenset()):
+    """Embarques e desembarques que já deveriam ter acontecido."""
+    novos = []
+    for vinculo in vinculos:
+        if _faltou(vinculo.aluno_id, viagem.data):
+            continue
+        for tipo, parada, atraso in (('embarque', vinculo.ponto_embarque, 8),
+                                     ('desembarque', vinculo.ponto_desembarque, 12)):
+            segundos = chegada_na_parada(parada.ordem, duracao) + atraso + vinculo.aluno_id % 20
+            if segundos <= ate and (vinculo.aluno_id, tipo) not in ja:
+                novos.append(Evento(
+                    rota=rota, viagem=viagem, aluno=vinculo.aluno, tipo=tipo, autorizado=True,
+                    data_hora=rota.inicio + timedelta(seconds=segundos),
+                    parada_prevista=parada, parada_detectada=parada,
+                    latitude_detectada=parada.latitude, longitude_detectada=parada.longitude,
+                ))
+    return novos
+
+
+def _pontos(rota, trajeto, duracao, de, ate, passo=30):
+    sorteio = random.Random(f'gps-{rota.pk}-{de}')
+    return [
+        Localizacao(
+            rota=rota, timestamp=rota.inicio + timedelta(seconds=segundos),
+            latitude=_decimal(lat + sorteio.uniform(-3e-5, 3e-5)),
+            longitude=_decimal(lon + sorteio.uniform(-3e-5, 3e-5)),
+        )
+        for segundos in range(int(de), int(ate) + 1, passo)
+        for lat, lon in [posicao(trajeto, segundos, duracao)]
+    ]
+
+
+@transaction.atomic
+def gerar_historico(dias=1, agora=None):
+    """Cria as viagens já encerradas dos últimos dias letivos que ainda não existem."""
+    agora = agora or timezone.now()
+    hoje = timezone.localtime(agora).date()
+    programacoes = list(programacoes_demo())
+    datas = []
+    dia = hoje
+    while len(datas) < dias:
+        if dia.weekday() < 5:
+            datas.append(dia)
+        dia -= timedelta(days=1)
+
+    # Viagens já executadas, ou canceladas por alguém, não são reescritas.
+    existentes = set(Viagem.objects.filter(
+        Q(execucao__isnull=False) | Q(status=Viagem.STATUS_CANCELADA),
+        programacao__in=programacoes, data__in=datas, extra=False,
+    ).values_list('programacao_id', 'data'))
+    instituicao = Instituicao.objects.select_related('usuario').first()
+    pontos, eventos, criadas = [], [], 0
+
+    with datas_livres():
+        for data in reversed(datas):
+            for programacao in programacoes:
+                trajeto = programacao.rota.trajeto
+                saida = timezone.make_aware(datetime.combine(data, programacao.horario_saida))
+                sorteio = random.Random(f'viagem-{programacao.pk}-{data}')
+                duracao = programacao.duracao_minutos * 60 + sorteio.randint(-150, 240)
+                inicio = saida + timedelta(seconds=sorteio.randint(-60, 360))
+                if (len(trajeto) < 2 or data.weekday() not in programacao.dias_semana
+                        or (programacao.pk, data) in existentes
+                        or inicio + timedelta(seconds=duracao) > agora):
+                    continue
+                cancelada = sorteio.random() < 0.015
+                viagem, _ = Viagem.objects.update_or_create(
+                    programacao=programacao, data=data, extra=False,
+                    defaults={
+                        'horario_saida': programacao.horario_saida,
+                        'status': Viagem.STATUS_CANCELADA if cancelada else Viagem.STATUS_CONCLUIDA,
+                        'motivo_cancelamento': sorteio.choice(CANCELAMENTOS) if cancelada else '',
+                        'criada_em': saida - timedelta(days=3),
+                    },
+                )
+                criadas += 1
+                if cancelada:
+                    continue
+                revisada = sorteio.random() < 0.012 and instituicao
+                rota = Rota.objects.create(
+                    veiculo=programacao.veiculo, motorista=programacao.motorista, viagem=viagem,
+                    inicio=inicio, fim=inicio + timedelta(seconds=duracao), ativa=False,
+                    instituicao_notificacao_vista=True, instituicao_ciente_encerramento=True,
+                    interrompida=bool(revisada),
+                    interrompida_em=inicio + timedelta(seconds=duracao / 2) if revisada else None,
+                    resolvida_por=instituicao.usuario if revisada else None,
+                    resolvida_em=inicio + timedelta(seconds=duracao) if revisada else None,
+                    observacao_resolucao='Celular do motorista descarregou. Contato feito e alunos entregues.' if revisada else '',
+                    responsaveis_notificados_revisao=True,
+                )
+                vinculos = _vinculos(programacao, data)
+                pontos += _pontos(rota, trajeto, duracao, 0, duracao)
+                eventos += _eventos(rota, viagem, vinculos, duracao, duracao + 60)
+                _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao)
+
+        Localizacao.objects.bulk_create(pontos, batch_size=2000)
+        Evento.objects.bulk_create(eventos, batch_size=1000)
+    return criadas
+
+
+def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
+    momento = rota.inicio + timedelta(seconds=duracao * sorteio.uniform(0.2, 0.8))
+    chance = sorteio.random()
+    if chance < 0.008:
+        Evento.objects.create(rota=rota, viagem=viagem, tipo='desconhecido', data_hora=momento)
+    elif chance < 0.02:
+        lat, lon = posicao(programacao.rota.trajeto, (momento - rota.inicio).total_seconds(), duracao)
+        OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+            latitude=_decimal(lat + 0.0035), longitude=_decimal(lon),
+            alerta_instituicao=True, instituicao_vista=True, criada_em=momento,
+            justificativa=sorteio.choice(JUSTIFICATIVAS),
+            justificada_por=programacao.motorista, justificada_em=momento + timedelta(minutes=12),
+        )
+    elif chance < 0.032 and vinculos:
+        vinculo = sorteio.choice(vinculos)
+        outra = programacao.rota.paradas.exclude(pk=vinculo.ponto_embarque_id).order_by('ordem').first()
+        OcorrenciaTransporte.objects.create(
+            viagem=viagem, aluno=vinculo.aluno, tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
+            parada_prevista=vinculo.ponto_embarque, parada_detectada=outra,
+            alerta_instituicao=True, instituicao_vista=True, criada_em=momento,
+            justificativa='Responsável pediu o embarque em outro ponto.',
+            justificada_por=programacao.motorista, justificada_em=momento + timedelta(minutes=8),
+        )
+
+
+# Ao vivo ---------------------------------------------------------------------
+
+def _rotas_vivas():
+    return Rota.objects.filter(
+        ativa=True, viagem__isnull=False, motorista__usuario__email__endswith='@example.test',
+    ).select_related(
+        'viagem__programacao__rota', 'viagem__programacao__veiculo', 'viagem__programacao__motorista',
+    )
+
+
+def _encerrar(rota, fim):
+    Rota.objects.filter(pk=rota.pk).update(ativa=False, fim=fim)
+    Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
+
+
+def encerrar_abandonadas(agora=None):
+    """Depois de uma parada do servidor, fecha as rotas que ficaram sem GPS."""
+    agora = agora or timezone.now()
+    for rota in _rotas_vivas().filter(interrompida=False):
+        ultimo = rota.coordenadas.order_by('-timestamp').values_list('timestamp', flat=True).first()
+        if not ultimo or agora - ultimo > timedelta(minutes=3):
+            _encerrar(rota, ultimo or agora)
+
+
+def _iniciar_extra(programacao, agora, avanco):
+    inicio = agora - timedelta(seconds=programacao.duracao_minutos * 60 * avanco)
+    local = timezone.localtime(inicio)
+    viagem = Viagem.objects.create(
+        programacao=programacao, data=local.date(), horario_saida=local.time().replace(second=0, microsecond=0),
+        status=Viagem.STATUS_EM_ANDAMENTO, extra=True, motivo_extra=MARCA,
+    )
+    return _executar(viagem, programacao, inicio, agora)
+
+
+def _executar(viagem, programacao, inicio, agora):
+    """Coloca a viagem na rua, já com o caminho percorrido desde a saída."""
+    duracao = programacao.duracao_minutos * 60
+    percorrido = max((agora - inicio).total_seconds(), 0)
+    rota = Rota.objects.create(
+        veiculo=programacao.veiculo, motorista=programacao.motorista, viagem=viagem,
+        inicio=inicio, ativa=True,
+    )
+    with datas_livres():
+        Localizacao.objects.bulk_create(_pontos(rota, programacao.rota.trajeto, duracao, 0, percorrido, 20))
+        Evento.objects.bulk_create(_eventos(
+            rota, viagem, _vinculos(programacao, viagem.data), duracao, percorrido,
+        ))
+    return rota
+
+
+def _iniciar_programadas(programacoes, agora):
+    """Começa, no horário, as viagens das programações do dia."""
+    hoje = timezone.localtime(agora).date()
+    for programacao in programacoes:
+        saida = timezone.make_aware(datetime.combine(hoje, programacao.horario_saida))
+        fim = saida + timedelta(minutes=programacao.duracao_minutos)
+        if (hoje.weekday() not in programacao.dias_semana or len(programacao.rota.trajeto) < 2
+                or not saida <= agora < fim):
+            continue
+        viagem = Viagem.objects.filter(programacao=programacao, data=hoje, extra=False).first()
+        if viagem and (viagem.status != Viagem.STATUS_PROGRAMADA or Rota.objects.filter(viagem=viagem).exists()):
+            continue
+        ocupadas = Rota.objects.filter(
+            Q(veiculo_id=programacao.veiculo_id) | Q(motorista_id=programacao.motorista_id), ativa=True,
+        ).select_related('viagem')
+        # A viagem programada tem preferência sobre uma contínua; outra ocupação é respeitada.
+        if any(not r.viagem or r.viagem.motivo_extra != MARCA for r in ocupadas):
+            continue
+        for rota in ocupadas:
+            _encerrar(rota, agora)
+        if not viagem:
+            viagem = Viagem.objects.create(
+                programacao=programacao, data=hoje, horario_saida=programacao.horario_saida,
+            )
+        Viagem.objects.filter(pk=viagem.pk).update(status=Viagem.STATUS_EM_ANDAMENTO)
+        _executar(viagem, programacao, saida, agora)
+
+
+@transaction.atomic
+def avancar(agora=None, sorteio=random, responsavel_email=''):
+    """Um passo: inicia as programadas, move os ônibus e mantém um mínimo de rotas no ar."""
+    agora = agora or timezone.now()
+    programacoes = list(programacoes_demo())
+    _iniciar_programadas(programacoes, agora)
+    vivas = 0
+    for rota in _rotas_vivas().filter(interrompida=False):
+        programacao = rota.viagem.programacao
+        duracao = programacao.duracao_minutos * 60
+        segundos = (agora - rota.inicio).total_seconds()
+        lat, lon = posicao(programacao.rota.trajeto, segundos, duracao)
+        with datas_livres():
+            Localizacao.objects.create(
+                rota=rota, timestamp=agora, latitude=_decimal(lat), longitude=_decimal(lon),
+            )
+            ja = set(rota.eventos.values_list('aluno_id', 'tipo'))
+            Evento.objects.bulk_create(_eventos(
+                rota, rota.viagem, _vinculos(programacao, rota.viagem.data), duracao, segundos, ja,
+            ))
+        if segundos >= duracao + 60:
+            _encerrar(rota, agora)
+        else:
+            vivas += 1
+
+    ocupados = set(Rota.objects.filter(ativa=True).values_list('veiculo_id', flat=True))
+    motoristas = set(Rota.objects.filter(ativa=True).values_list('motorista_id', flat=True))
+    livres = [
+        p for p in programacoes
+        if p.veiculo_id not in ocupados and p.motorista_id not in motoristas and len(p.rota.trajeto) > 1
+    ]
+    sorteio.shuffle(livres)
+    # As linhas dos filhos da conta de teste têm prioridade, para ela sempre ter o que acompanhar.
+    preferidos = set(Veiculo.objects.filter(
+        alunos_autorizados__responsavel__usuario__email__iexact=responsavel_email,
+    ).values_list('pk', flat=True)) if responsavel_email else set()
+    livres.sort(key=lambda p: p.veiculo_id not in preferidos)
+    # Ao ligar, as rotas começam em pontos diferentes do caminho.
+    avancos = [0.15, 0.4, 0.6, 0.75] if not vivas else [0] * ROTAS_AO_VIVO
+    for programacao in livres:
+        if vivas >= ROTAS_AO_VIVO:
+            break
+        if programacao.veiculo_id in ocupados or programacao.motorista_id in motoristas:
+            continue
+        _iniciar_extra(programacao, agora, avancos[vivas % len(avancos)])
+        ocupados.add(programacao.veiculo_id)
+        motoristas.add(programacao.motorista_id)
+        vivas += 1
+    return vivas
+
+
+def manutencao(agora=None):
+    """Completa o histórico do dia e descarta as viagens contínuas já antigas."""
+    agora = agora or timezone.now()
+    gerar_historico(20, agora)
+    antigas = Rota.objects.filter(ativa=False, viagem__motivo_extra=MARCA, fim__lt=agora - timedelta(hours=2))
+    viagens = list(antigas.values_list('viagem_id', flat=True))
+    antigas.delete()
+    Viagem.objects.filter(pk__in=viagens).delete()

@@ -10,21 +10,21 @@ DATA_REFERENCIA = date(2026, 12, 8)
 
 def migrar_idades_para_nascimento(apps, schema_editor):
     Aluno = apps.get_model('alunos', 'Aluno')
-    for aluno in Aluno.objects.all().only('pk', 'idade').iterator():
+    for aluno in Aluno.objects.using(schema_editor.connection.alias).all().only('pk', 'idade').iterator():
         idade = max(0, min(130, aluno.idade))
         aluno.data_nascimento = date(DATA_REFERENCIA.year - idade, 1, 1)
-        aluno.save(update_fields=['data_nascimento'])
+        aluno.save(using=schema_editor.connection.alias, update_fields=['data_nascimento'])
 
 
 def restaurar_idades(apps, schema_editor):
     Aluno = apps.get_model('alunos', 'Aluno')
-    for aluno in Aluno.objects.all().only('pk', 'data_nascimento').iterator():
+    for aluno in Aluno.objects.using(schema_editor.connection.alias).all().only('pk', 'data_nascimento').iterator():
         nascimento = aluno.data_nascimento
         idade = DATA_REFERENCIA.year - nascimento.year
         if (DATA_REFERENCIA.month, DATA_REFERENCIA.day) < (nascimento.month, nascimento.day):
             idade -= 1
         aluno.idade = idade
-        aluno.save(update_fields=['idade'])
+        aluno.save(using=schema_editor.connection.alias, update_fields=['idade'])
 
 
 class Migration(migrations.Migration):

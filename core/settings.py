@@ -101,6 +101,20 @@ else:
     }
 
 
+# Mudança de banco. Com SUPABASE_URL_NOVO definido, a inicialização copia os dados para ele;
+# USAR_BANCO_NOVO=1 passa a usá-lo, e o endereço antigo continua guardado para voltar atrás.
+SUPABASE_URL_NOVO = os.environ.get('SUPABASE_URL_NOVO', '').strip()
+MIGRANDO_BANCO = False
+if SUPABASE_URL and SUPABASE_URL_NOVO:
+    if os.environ.get('USAR_BANCO_NOVO', '').strip() == '1':
+        DATABASES['default'] = dj_database_url.parse(
+            SUPABASE_URL_NOVO, conn_max_age=600, conn_health_checks=True,
+        )
+    else:
+        MIGRANDO_BANCO = True
+        DATABASES['destino'] = dj_database_url.parse(SUPABASE_URL_NOVO)
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
@@ -125,7 +139,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/Sao_Paulo'
 
 USE_I18N = True
 
