@@ -50,7 +50,9 @@ class Evento(models.Model):
 class OcorrenciaTransporte(models.Model):
     TIPO_DESVIO = 'desvio_rota'
     TIPO_PONTO_DIVERGENTE = 'ponto_divergente'
+    TIPO_FACE = 'face_desconhecida'
     TIPOS = (
+        (TIPO_FACE, 'Face não reconhecida'),
         (TIPO_DESVIO, 'Desvio de rota'),
         (TIPO_PONTO_DIVERGENTE, 'Embarque ou desembarque em ponto diferente'),
     )

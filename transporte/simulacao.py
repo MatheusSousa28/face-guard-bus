@@ -26,6 +26,9 @@ from transporte.models import (
 from usuarios.models import Instituicao, Responsavel
 
 MARCA = 'Operação contínua de demonstração'
+MARCA_REVISAO = 'Revisão de segurança de demonstração'
+REVISAO_ESPERA = timedelta(minutes=2)  # intervalo até surgir outra revisão, depois de resolvida
+REVISAO_SEM_SINAL = timedelta(minutes=16)
 CHAVE = 'operacao_demo_preparada'
 ROTAS_AO_VIVO = 4
 PARADA_SEGUNDOS = 40
@@ -454,12 +457,106 @@ def _iniciar_programadas(programacoes, agora):
         _executar(viagem, programacao, saida, agora)
 
 
+def _revisao_pendente(agora):
+    """Há revisão em aberto, ou uma resolvida há pouco que ainda não deve ser substituída."""
+    demo = Rota.objects.filter(motorista__usuario__email__endswith='@example.test')
+    return (demo.filter(ativa=True, interrompida=True).exists()
+            or demo.filter(viagem__motivo_extra=MARCA_REVISAO, resolvida_em__gte=agora - REVISAO_ESPERA).exists())
+
+
+def _iniciar_revisao(agora, programacoes, responsavel_email=''):
+    """Põe no ar uma rota interrompida, com os filhos do responsável de teste a bordo.
+
+    Deixa também avisos ainda não vistos (desvio, ponto divergente e face não
+    reconhecida) para mostrar o ciclo das notificações.
+    """
+    ocupadas = Rota.objects.filter(ativa=True)
+    veiculos = set(ocupadas.values_list('veiculo_id', flat=True))
+    motoristas = set(ocupadas.values_list('motorista_id', flat=True))
+    responsavel = (Responsavel.objects.filter(usuario__email__iexact=responsavel_email).first()
+                   if responsavel_email else None)
+    preferidos = set(Veiculo.objects.filter(alunos_autorizados__responsavel=responsavel)
+                     .values_list('pk', flat=True)) if responsavel else set()
+    dia_semana = timezone.localtime(agora).date().weekday()
+    livres = sorted(
+        (p for p in programacoes if p.veiculo_id not in veiculos and p.motorista_id not in motoristas
+         and len(p.rota.trajeto) > 1),
+        key=lambda p: (p.veiculo_id not in preferidos, dia_semana not in p.dias_semana, p.pk),
+    )
+    if not livres:
+        return None
+    programacao = livres[0]
+    trajeto = programacao.rota.trajeto
+    duracao = programacao.duracao_minutos * 60
+    parado = min(14 * 60, duracao * 0.6)  # onde o ônibus ficou quando o sinal sumiu
+    inicio = agora - REVISAO_SEM_SINAL - timedelta(seconds=parado)
+    local = timezone.localtime(inicio)
+    viagem = Viagem.objects.create(
+        programacao=programacao, data=local.date(),
+        horario_saida=local.time().replace(second=0, microsecond=0),
+        status=Viagem.STATUS_EM_ANDAMENTO, extra=True, motivo_extra=MARCA_REVISAO,
+    )
+    rota = Rota.objects.create(
+        veiculo=programacao.veiculo, motorista=programacao.motorista, viagem=viagem, inicio=inicio,
+        ativa=True, interrompida=True, interrompida_em=agora - timedelta(minutes=1),
+    )
+    paradas = list(programacao.rota.paradas.order_by('ordem'))
+    filhos = list(programacao.veiculo.alunos_autorizados.filter(
+        responsavel=responsavel, is_aprovado=True, deleted_at__isnull=True,
+    )) if responsavel else []
+    momento = lambda fracao: inicio + timedelta(seconds=parado * fracao)  # noqa: E731
+    with datas_livres():
+        Localizacao.objects.bulk_create(_pontos(rota, trajeto, duracao, 0, parado, 20))
+        vinculos = [v for v in _vinculos(programacao, viagem.data)
+                    if v.aluno in filhos or not _faltou(v.aluno_id, viagem.data)]
+        Evento.objects.bulk_create(_eventos(rota, viagem, vinculos, duracao, parado + 1))
+        a_bordo = set(rota.eventos.filter(tipo='embarque').values_list('aluno_id', flat=True))
+        if paradas:
+            Evento.objects.bulk_create(
+                Evento(rota=rota, viagem=viagem, aluno=filho, tipo='embarque', autorizado=True,
+                       data_hora=inicio + timedelta(seconds=10), parada_prevista=paradas[0],
+                       parada_detectada=paradas[0], latitude_detectada=paradas[0].latitude,
+                       longitude_detectada=paradas[0].longitude)
+                for filho in filhos if filho.pk not in a_bordo
+            )
+        embarque = (rota.eventos.filter(tipo='embarque', aluno__in=filhos).first()
+                    or rota.eventos.filter(tipo='embarque').first())
+        lat, lon = posicao(trajeto, parado * 0.5, duracao)
+        OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+            latitude=_decimal(lat + 0.0035), longitude=_decimal(lon),
+            alerta_instituicao=True, criada_em=momento(0.5),
+        )
+        if embarque and len(paradas) > 1:
+            outra = paradas[1] if embarque.parada_prevista_id == paradas[0].pk else paradas[0]
+            Evento.objects.filter(pk=embarque.pk).update(
+                parada_detectada=outra, latitude_detectada=outra.latitude, longitude_detectada=outra.longitude,
+            )
+            OcorrenciaTransporte.objects.create(
+                viagem=viagem, evento=embarque, aluno=embarque.aluno,
+                tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
+                parada_prevista=embarque.parada_prevista, parada_detectada=outra,
+                latitude=outra.latitude, longitude=outra.longitude,
+                alerta_instituicao=True, criada_em=momento(0.3),
+            )
+        face = Evento.objects.create(
+            rota=rota, viagem=viagem, tipo='desconhecido', autorizado=False, data_hora=momento(0.4),
+        )
+        OcorrenciaTransporte.objects.create(
+            viagem=viagem, evento=face, tipo=OcorrenciaTransporte.TIPO_FACE,
+            alerta_instituicao=True, criada_em=momento(0.4),
+        )
+    return rota
+
+
 @transaction.atomic
 def avancar(agora=None, sorteio=random, responsavel_email=''):
     """Um passo: inicia as programadas, move os ônibus e mantém um mínimo de rotas no ar."""
     agora = agora or timezone.now()
     programacoes = list(programacoes_demo())
     _iniciar_programadas(programacoes, agora)
+    if not _revisao_pendente(agora):
+        _iniciar_revisao(agora, programacoes, responsavel_email)
     vivas = 0
     for rota in _rotas_vivas().filter(interrompida=False):
         programacao = rota.viagem.programacao
@@ -523,7 +620,7 @@ def podar(agora=None):
 
     continuas = Rota.objects.filter(
         Q(ativa=False) | Q(interrompida=True),
-        viagem__motivo_extra=MARCA, inicio__lt=agora - timedelta(days=1),
+        viagem__motivo_extra__in=(MARCA, MARCA_REVISAO), inicio__lt=agora - timedelta(days=1),
     )
     viagens_continuas = list(continuas.values_list('viagem_id', flat=True))
     continuas.delete()

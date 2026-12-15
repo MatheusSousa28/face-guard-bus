@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block content %}
-<div class="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+<div class="mx-auto max-w-7xl space-y-8">
     <header class="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
             <p class="text-sm font-semibold uppercase tracking-wide text-blue-700">Área da família</p>
@@ -9,7 +9,7 @@
             <p class="mt-2 text-gray-600">Acompanhe os cadastros e os registros de transporte dos seus alunos.</p>
         </div>
         <div class="flex flex-wrap gap-3">
-            <a href="{% url 'cadastro_aluno' %}" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-blue-800">+ Cadastrar aluno</a>
+            <a href="{% url 'cadastro_aluno' %}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-blue-800"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Cadastrar aluno</a>
         </div>
     </header>
 
@@ -17,7 +17,7 @@
     <section class="space-y-3" aria-label="Avisos de transporte">
         {% for aviso in avisos_rotas_interrompidas %}
         <article class="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950 shadow-sm sm:flex-row sm:items-center sm:p-5" role="status">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-xl shadow-sm" aria-hidden="true">🛡️</span>
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-blue-800 shadow-sm" aria-hidden="true"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-shield"/></svg></span>
             <div class="min-w-0 flex-1"><p class="font-bold">A instituição está verificando uma rota</p><p class="mt-1 text-sm text-sky-900">A rota em que {{ aviso.alunos|join:', ' }} está precisa de revisão. A equipe da instituição já foi avisada e está cuidando da situação; você não precisa tomar nenhuma providência agora.</p></div>
             <a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ aviso.rota.id }}" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 py-2.5 text-sm font-bold text-sky-900 transition hover:bg-sky-100">Acompanhar</a>
         </article>
@@ -29,7 +29,7 @@
     <section class="space-y-3" aria-label="Avisos de aprovação">
         {% for aluno in alunos_aprovados_aviso %}
         <article class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950 shadow-sm sm:p-5" role="status">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-xl shadow-sm" aria-hidden="true">🌿</span>
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm" aria-hidden="true"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-leaf"/></svg></span>
             <div class="min-w-0 flex-1"><p class="font-bold">Boa notícia: {{ aluno.nome }} foi aprovado(a)!</p><p class="mt-1 text-sm text-emerald-900">A instituição concluiu a análise do cadastro. Você pode acompanhar os próximos registros de transporte por aqui.</p></div>
         </article>
         {% endfor %}
@@ -88,7 +88,7 @@
         </div>
         {% else %}
         <div class="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50 px-6 py-12 text-center">
-            <div aria-hidden="true" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white text-3xl">🚌</div>
+            <div aria-hidden="true" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white text-blue-800"><svg class="h-8 w-8" aria-hidden="true"><use href="#i-bus"/></svg></div>
             <h3 class="mt-4 font-display text-xl font-bold text-gray-900">Nenhum aluno vinculado ainda</h3>
             <p class="mx-auto mt-2 max-w-md text-gray-600">Cadastre um aluno para acompanhar a aprovação e os registros de transporte por aqui.</p>
             <a href="{% url 'cadastro_aluno' %}" class="mt-5 inline-flex rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800">Cadastrar primeiro aluno</a>

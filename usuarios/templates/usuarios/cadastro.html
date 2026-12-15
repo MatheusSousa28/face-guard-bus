@@ -150,11 +150,11 @@
             <div id="password-rules" class="hidden rounded-lg border border-red-200 bg-red-50 p-3 text-sm transition-colors duration-300">
                 <p class="mb-2 font-semibold text-gray-900">Crie uma senha forte:</p>
                 <ul class="space-y-1 text-xs" aria-live="polite">
-                    <li data-password-rule="length" class="font-semibold text-red-700 transition-colors duration-300">✘ Pelo menos 8 caracteres.</li>
-                    <li data-password-rule="lowercase" class="font-semibold text-red-700 transition-colors duration-300">✘ Uma letra minúscula.</li>
-                    <li data-password-rule="uppercase" class="font-semibold text-red-700 transition-colors duration-300">✘ Uma letra maiúscula.</li>
-                    <li data-password-rule="number" class="font-semibold text-red-700 transition-colors duration-300">✘ Um número.</li>
-                    <li data-password-rule="symbol" class="font-semibold text-red-700 transition-colors duration-300">✘ Um símbolo.</li>
+                    <li data-password-rule="length" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Pelo menos 8 caracteres.</li>
+                    <li data-password-rule="lowercase" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Uma letra minúscula.</li>
+                    <li data-password-rule="uppercase" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Uma letra maiúscula.</li>
+                    <li data-password-rule="number" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Um número.</li>
+                    <li data-password-rule="symbol" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Um símbolo.</li>
                 </ul>
             </div>
                     
@@ -256,9 +256,11 @@
             passwordRules.forEach(rule => {
                 const met = rule.test(password);
                 const item = passwordRulesBox.querySelector(`[data-password-rule="${rule.name}"]`);
-                const text = `${met ? '✔' : '✘'} ${rule.label}.`;
-                if (item.textContent !== text) {
-                    item.textContent = text;
+                const text = `${rule.label}.`;
+                const estado = `${met}|${text}`;
+                if (item.dataset.estado !== estado) {
+                    item.dataset.estado = estado;
+                    item.innerHTML = `${met ? '<svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-check-circle"/></svg>' : '<svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>'}${text}`;
                     item.animate?.([{opacity: 0.35, transform: 'translateY(3px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 220, easing: 'ease-out'});
                 }
                 item.classList.toggle('text-green-700', met);

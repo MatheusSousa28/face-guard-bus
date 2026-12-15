@@ -1,5 +1,6 @@
 import json
-from urllib.parse import urlsplit
+import re
+from urllib.parse import urlencode, urlsplit
 from datetime import datetime, timedelta
 from django.conf import settings
 from django.shortcuts import redirect, render, get_object_or_404
@@ -424,10 +425,15 @@ def api_reconhecimento(request):
             aluno_reconhecido = None
 
         if not aluno_reconhecido:
-            Evento.objects.create(
+            evento_desconhecido = Evento.objects.create(
                 rota=rota_ativa, viagem=rota_ativa.viagem,
                 tipo='desconhecido', autorizado=False,
             )
+            if rota_ativa.viagem_id:
+                OcorrenciaTransporte.objects.create(
+                    viagem=rota_ativa.viagem, evento=evento_desconhecido,
+                    tipo=OcorrenciaTransporte.TIPO_FACE, alerta_instituicao=True,
+                )
             return JsonResponse({'status': 'desconhecido'})
 
         ultimo_evento = Evento.objects.filter(
@@ -1279,6 +1285,13 @@ def gerenciar_veiculo(request, id=None):
                 'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
                 'avatar_colors': avatar_colors,
             })
+        placa = re.sub(r'[\s-]', '', placa)
+        if (not veiculo or placa != veiculo.placa) and not re.fullmatch(r'[A-Z]{3}\d[A-Z0-9]\d{2}', placa):
+            messages.error(request, 'Informe a placa no padrão brasileiro, como ABC1D23 ou ABC1234.')
+            return render(request, 'transporte/form_veiculo.html', {
+                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
+                'avatar_colors': avatar_colors,
+            })
         try:
             capacidade = int(capacidade)
             if not 1 <= capacidade <= 100:
@@ -1889,12 +1902,47 @@ def nova_programacao_transporte(request):
     })
 
 
+def _voltar_formulario_extra(request):
+    """Mantém quem errou no formulário da viagem extra, com os dados já escolhidos."""
+    campos = {k: request.POST.get(k, '') for k in ('programacao', 'data', 'substitui') if request.POST.get(k)}
+    base = reverse('viagem_extra_nova')
+    return redirect(f'{base}?{urlencode(campos)}' if campos else base)
+
+
+@login_required(login_url='login')
+def nova_viagem_extra(request):
+    """Página própria de cadastro de viagem extra (reposição ou imprevisto)."""
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return redirect('home')
+    programacoes = ProgramacaoTransporte.objects.filter(
+        ativa=True, veiculo__ativo=True,
+    ).select_related('rota', 'veiculo')
+    substitui = request.GET.get('substitui', '')
+    viagem_substituida = None
+    if substitui.isdigit():
+        viagem_substituida = Viagem.objects.filter(
+            pk=substitui, status=Viagem.STATUS_CANCELADA,
+        ).select_related('programacao__rota', 'programacao__veiculo').first()
+    programacao_id = request.GET.get('programacao', '')
+    data = request.GET.get('data', '')
+    if viagem_substituida:
+        programacao_id = str(viagem_substituida.programacao_id)
+        data = viagem_substituida.data.strftime('%Y-%m-%d')
+    return render(request, 'transporte/form_viagem_extra.html', {
+        'programacoes_ativas': programacoes,
+        'programacao_escolhida': programacao_id,
+        'data_escolhida': data,
+        'viagem_substituida': viagem_substituida,
+        'hoje': timezone.localdate(),
+    })
+
+
 @login_required(login_url='login')
 def criar_viagem_extra(request):
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
         return redirect('home')
     if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
+        return redirect('viagem_extra_nova')
     programacao = get_object_or_404(
         ProgramacaoTransporte.objects.select_related('rota', 'veiculo'),
         pk=request.POST.get('programacao'), ativa=True, veiculo__ativo=True,
@@ -1906,11 +1954,11 @@ def criar_viagem_extra(request):
         horario = datetime.strptime(request.POST.get('horario_saida', ''), '%H:%M').time()
     except (TypeError, ValueError):
         messages.error(request, 'Informe uma data e um horário válidos para a viagem extra.')
-        return _voltar_painel(request)
+        return _voltar_formulario_extra(request)
     motivo = request.POST.get('motivo_extra', '').strip()
     if not motivo or len(motivo) > 500:
         messages.error(request, 'Informe o motivo da viagem extra, com até 500 caracteres.')
-        return _voltar_painel(request)
+        return _voltar_formulario_extra(request)
     substituir_id = request.POST.get('substitui')
     substituir = None
     if substituir_id:
@@ -1935,9 +1983,9 @@ def criar_viagem_extra(request):
             viagem.save()
     except ValidationError as erro:
         messages.error(request, ' '.join(erro.messages))
-        return _voltar_painel(request)
+        return _voltar_formulario_extra(request)
     messages.success(request, 'Viagem extra cadastrada.')
-    return _voltar_painel(request)
+    return redirect(reverse('painel_gestao_transporte'))
 
 
 @login_required(login_url='login')

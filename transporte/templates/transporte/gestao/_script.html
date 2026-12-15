@@ -2,13 +2,11 @@
 document.addEventListener('DOMContentLoaded', () => {
     const gaveta = document.getElementById('gaveta');
     const corpo = document.getElementById('gaveta-corpo');
-    const modal = document.getElementById('extra-trip-modal');
     const csrf = document.querySelector('[name="csrfmiddlewaretoken"]')?.value;
     let pedido = 0;
     let origem = null;
 
     const fecharGaveta = () => { pedido++; gaveta.classList.add('hidden'); corpo.replaceChildren(); origem?.focus(); };
-    const mostrarModal = aberto => { modal.classList.toggle('hidden', !aberto); modal.classList.toggle('flex', aberto); };
 
     async function abrirGaveta(botao) {
         origem = botao;
@@ -33,26 +31,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function abrirViagemExtra(botao) {
-        document.getElementById('extra-replaces').value = botao.dataset.substitui || '';
-        if (botao.dataset.substitui) {
-            document.getElementById('extra-programacao').value = botao.dataset.programacao;
-            const data = document.getElementById('extra-date');
-            data.value = botao.dataset.date;
-            data.dispatchEvent(new Event('change', {bubbles: true}));
-            fecharGaveta();
-        }
-        mostrarModal(true);
-    }
-
     document.addEventListener('click', async event => {
         const alvo = event.target;
         const abrir = alvo.closest('[data-abrir]');
         if (abrir) return abrirGaveta(abrir);
-        const extra = alvo.closest('[data-viagem-extra]');
-        if (extra) return abrirViagemExtra(extra);
         if (alvo === gaveta || alvo.closest('[data-fechar-gaveta]')) return fecharGaveta();
-        if (modal && (alvo === modal || alvo.closest('#close-extra-trip, #cancel-extra-trip'))) return mostrarModal(false);
         const vista = alvo.closest('[data-marcar-vista]');
         if (!vista) return;
         vista.disabled = true;
@@ -64,8 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
-        if (modal && !modal.classList.contains('hidden')) mostrarModal(false);
-        else if (!gaveta.classList.contains('hidden')) fecharGaveta();
+        if (!gaveta.classList.contains('hidden')) fecharGaveta();
     });
 
     // Trocar a programação troca os pontos disponíveis.

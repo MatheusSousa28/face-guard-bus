@@ -2,8 +2,7 @@
 {% load static %}
 
 {% block content %}
-<div class="max-w-7xl mx-auto px-4 py-8">
-    <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='home' %}</div>
+<div class="max-w-7xl mx-auto">
     <h1 class="font-display text-3xl font-bold text-gray-900 text-center mb-2">Cadastros pendentes</h1>
     <p class="mb-6 text-center text-gray-600">Revise, edite se necessário e aprove os cadastros.</p>
 
@@ -15,7 +14,7 @@
     <div class="relative mb-4 w-full">
         <label for="pending-search" class="sr-only">Pesquisar cadastros pendentes</label>
         <input id="pending-search" type="search" maxlength="100" autocomplete="off" placeholder="Pesquisar por nome, e-mail, CPF ou ID..." class="w-full rounded-xl border border-gray-300 bg-white py-3 pl-4 pr-12 text-gray-900 shadow-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
-        <button id="clear-pending-search" type="button" aria-label="Limpar pesquisa" class="hidden absolute inset-y-0 right-0 px-4 text-xl text-blue-600 hover:text-blue-800">&times;</button>
+        <button id="clear-pending-search" type="button" aria-label="Limpar pesquisa" class="campo-limpar hidden"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
 
     <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow" aria-live="polite">
@@ -34,15 +33,7 @@
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }} · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
                         </div>
                         <div class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
-                            <button type="button" data-open-edit class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</button>
-                            <template data-edit-form>
-                                <form method="post" action="{% url 'editar_aluno_pendente_instituicao' aluno.id %}" data-require-change class="space-y-4">
-                                    {% csrf_token %}
-                                    <label class="block text-sm font-semibold text-gray-700">Nome do aluno <span class="text-red-600" aria-hidden="true">*</span><input name="nome" value="{{ aluno.nome }}" minlength="2" maxlength="100" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span><input name="data_nascimento" type="date" max="{% now 'Y-m-d' %}" value="{{ aluno.data_nascimento|date:'Y-m-d' }}" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                     <button type="submit" disabled class="w-full rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Salvar alterações</button>
-                                </form>
-                            </template>
+                            <a href="{% url 'editar_cadastro_pendente' 'aluno' aluno.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
                             <form method="post" action="{% url 'reprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
                             <form method="post" action="{% url 'aprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-approve-student="true" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Aprovar</button></form>
                         </div>
@@ -57,17 +48,7 @@
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ responsavel.usuario.get_full_name }}</p><p class="truncate text-sm text-gray-500">{{ responsavel.usuario.email }} · CPF: {{ responsavel.cpf }}</p></div>
                         </div>
                         <div class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
-                            <button type="button" data-open-edit class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</button>
-                            <template data-edit-form>
-                                <form method="post" action="{% url 'aprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" class="space-y-4">
-                                    {% csrf_token %}<input type="hidden" name="editar" value="1">
-                                    <label class="block text-sm font-semibold text-gray-700">Nome<input name="first_name" value="{{ responsavel.usuario.first_name }}" maxlength="150" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <label class="block text-sm font-semibold text-gray-700">Sobrenome<input name="last_name" value="{{ responsavel.usuario.last_name }}" maxlength="150" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <label class="block text-sm font-semibold text-gray-700">E-mail<input name="email" type="email" value="{{ responsavel.usuario.email }}" maxlength="254" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <label class="block text-sm font-semibold text-gray-700">CPF<input name="cpf" inputmode="numeric" value="{{ responsavel.cpf }}" maxlength="14" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
-                                    <button class="w-full rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700">Salvar alterações e aprovar</button>
-                                </form>
-                            </template>
+                            <a href="{% url 'editar_cadastro_pendente' 'responsavel' responsavel.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
                             <form method="post" action="{% url 'reprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
                             <form method="post" action="{% url 'aprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Aprovar</button></form>
                         </div>
@@ -94,16 +75,6 @@
 </template>
 {{ programacoes_transporte|json_script:'approval-programs-data' }}
 
-<div id="pending-edit-modal" class="fixed inset-0 z-[90] hidden items-center justify-center overflow-y-auto bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="pending-edit-title">
-    <div class="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-        <div class="mb-5 flex items-start justify-between gap-4">
-            <h2 id="pending-edit-title" class="text-xl font-bold text-gray-900">Editar cadastro pendente</h2>
-            <button type="button" data-close-edit aria-label="Fechar" class="text-3xl leading-none text-gray-500 hover:text-gray-900">&times;</button>
-        </div>
-        <div id="pending-edit-content"></div>
-    </div>
-</div>
-
 <div id="pending-confirm-modal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="pending-confirm-title" aria-describedby="pending-confirm-message">
     <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <h2 id="pending-confirm-title" class="text-xl font-bold text-gray-900"></h2>
@@ -125,8 +96,6 @@
     const search = document.getElementById('pending-search');
     const clearSearch = document.getElementById('clear-pending-search');
     const empty = document.getElementById('pending-empty');
-    const editModal = document.getElementById('pending-edit-modal');
-    const editContent = document.getElementById('pending-edit-content');
     const confirmModal = document.getElementById('pending-confirm-modal');
     const confirmExtra = document.getElementById('pending-confirm-extra');
     let pendingForm = null;
@@ -230,31 +199,6 @@
     }));
     search.addEventListener('input', updateList);
     clearSearch.addEventListener('click', () => { search.value = ''; updateList(); search.focus(); });
-    document.querySelectorAll('[data-open-edit]').forEach(button => button.addEventListener('click', () => {
-        const template = button.parentElement.querySelector('[data-edit-form]');
-        editContent.replaceChildren(template.content.cloneNode(true));
-        const form = editContent.querySelector('form');
-        const name = form.elements.nome;
-        const birth = form.elements.data_nascimento;
-        const submit = form.querySelector('[type="submit"]');
-        const original = `${name.value}\u0000${birth.value}`;
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        birth.max = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
-        const updateSubmit = () => {
-            const birthIso = window.faceguardDateToIso?.(birth.value);
-            const changed = `${name.value}\u0000${birthIso || birth.value}` !== original;
-            const validBirthDate = Boolean(birthIso && birthIso < window.faceguardTodayIso?.());
-            submit.disabled = !changed || !name.value.trim() || !name.validity.valid || !validBirthDate;
-        };
-        form.addEventListener('input', updateSubmit);
-        form.addEventListener('change', updateSubmit);
-        updateSubmit();
-        openModal(editModal);
-        editContent.querySelector('input:not([type="hidden"])')?.focus();
-    }));
-    editModal.addEventListener('click', event => { if (event.target === editModal) closeModal(editModal); });
-    document.querySelectorAll('[data-close-edit]').forEach(button => button.addEventListener('click', () => closeModal(editModal)));
     document.querySelectorAll('form[data-confirm-title]').forEach(form => form.addEventListener('submit', event => {
         event.preventDefault();
         pendingForm = form;
@@ -340,7 +284,6 @@
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
         if (!confirmModal.classList.contains('hidden')) { pendingForm = null; closeModal(confirmModal); }
-        else if (!editModal.classList.contains('hidden')) closeModal(editModal);
     });
     (tabs.find(tab => tab.dataset.category === category) || tabs[0])?.click();
     const foco = new URLSearchParams(window.location.search).get('foco');

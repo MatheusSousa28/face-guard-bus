@@ -1,8 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block content %}
-<div class="max-w-4xl mx-auto px-4 py-8">
-    <div class="mb-4">{% include '_botao_voltar.html' with voltar_url='painel_veiculos' %}</div>
+<div class="max-w-4xl mx-auto">
     <h2 class="mb-6 text-2xl font-bold text-gray-900">{% if veiculo %}Editar Veículo{% else %}Cadastrar Novo Veículo{% endif %}</h2>
     <form method="POST" enctype="multipart/form-data" {% if veiculo %}data-require-change{% endif %} class="bg-white p-6 rounded-xl shadow-md space-y-6">
         {% csrf_token %}

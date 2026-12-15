@@ -1,5 +1,5 @@
 <section class="bg-gray-900 rounded-2xl p-4 sm:p-8 flex flex-col items-center gap-5 text-white">
-    <p id="painel-status" role="status" aria-live="polite" class="bg-black/80 px-5 py-3 rounded-full border border-gray-600 text-center font-bold">
+    <p id="painel-status" role="status" aria-live="polite" class="rounded-xl border border-gray-600 bg-black/80 px-4 py-3 text-center text-sm font-bold sm:px-5 sm:text-base">
         Câmera desligada. Ative-a para registrar um evento demonstrativo.
     </p>
     <div class="relative w-full max-w-3xl aspect-video rounded-xl overflow-hidden border-4 border-gray-700 bg-black">
@@ -8,8 +8,8 @@
     </div>
     <canvas id="canvas-oculto" class="hidden"></canvas>
     <form class="hidden" aria-hidden="true">{% csrf_token %}</form>
-    <div class="flex flex-col sm:flex-row gap-3">
-        <button id="btn-camera" type="button" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-bold">
+    <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+        <button id="btn-camera" type="button" class="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 font-bold text-white hover:bg-indigo-700">
             Ativar câmera
         </button>
         <button id="btn-analisar" type="button" disabled class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-6 py-3 rounded-xl font-bold">

@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
-from django.http import HttpResponseNotAllowed, JsonResponse
+from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
@@ -184,7 +184,11 @@ def editar_perfil(request):
 @login_required(login_url='login')
 def alterar_senha_propria(request):
     if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
+        return render(request, 'usuarios/alterar_senha.html', {'campos': [
+            {'rotulo': 'Senha atual', 'nome': 'senha_atual', 'id': '', 'autocomplete': 'current-password'},
+            {'rotulo': 'Nova senha', 'nome': 'nova_senha', 'id': 'new-password', 'autocomplete': 'new-password'},
+            {'rotulo': 'Confirmar nova senha', 'nome': 'confirmar_senha', 'id': 'confirm-new-password', 'autocomplete': 'new-password'},
+        ]})
     senha_atual = request.POST.get('senha_atual', '')
     nova_senha = request.POST.get('nova_senha', '')
     confirmar_senha = request.POST.get('confirmar_senha', '')
@@ -404,10 +408,10 @@ def painel_instituicao_aprovacoes(request):
 
 @login_required(login_url='login')
 def editar_aluno_pendente_instituicao(request, aluno_id):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
+    if request.method != 'POST':
+        return redirect('editar_cadastro_pendente', tipo='aluno', obj_id=aluno_id)
     aluno = get_object_or_404(
         Aluno, pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
     )
@@ -415,12 +419,30 @@ def editar_aluno_pendente_instituicao(request, aluno_id):
     data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
     if not 2 <= len(nome) <= 100 or data_nascimento is None:
         messages.error(request, 'Informe um nome válido e uma data de nascimento anterior a hoje.')
+        return redirect('editar_cadastro_pendente', tipo='aluno', obj_id=aluno.pk)
     else:
         aluno.nome = nome
         aluno.data_nascimento = data_nascimento
         aluno.save(update_fields=['nome', 'data_nascimento'])
         messages.success(request, 'Dados do cadastro atualizados. O aluno continua pendente de aprovação.')
     return redirect(f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
+
+
+@login_required(login_url='login')
+def editar_cadastro_pendente(request, tipo, obj_id):
+    """Página própria para corrigir um cadastro pendente antes de aprová-lo."""
+    if not hasattr(request.user, 'instituicao'):
+        return redirect('home')
+    if tipo == 'aluno':
+        objeto = get_object_or_404(Aluno, pk=obj_id, is_aprovado=False, deleted_at__isnull=True)
+    elif tipo == 'responsavel':
+        objeto = get_object_or_404(
+            Responsavel.objects.select_related('usuario'), pk=obj_id,
+            usuario__is_aprovado=False, deleted_at__isnull=True,
+        )
+    else:
+        raise Http404()
+    return render(request, 'usuarios/editar_pendente.html', {'tipo': tipo, 'objeto': objeto})
 
 
 @login_required(login_url='login')
@@ -641,6 +663,50 @@ def painel_usuarios_ativos(request):
         return redirect('home')
     
     return render(request, 'usuarios/painel_usuarios.html')
+
+
+ROTULOS_USUARIO = {
+    'aluno': 'aluno', 'responsavel': 'responsável', 'motorista': 'motorista',
+    'instituicao': 'perfil da instituição',
+}
+
+
+def _pagina_usuario(request, tipo, obj_id, modo):
+    """Cadastro, edição e redefinição de senha em página própria (a API valida tudo no envio)."""
+    if not hasattr(request.user, 'instituicao'):
+        return redirect('home')
+    if tipo not in ROTULOS_USUARIO or (modo == 'senha' and tipo == 'aluno'):
+        raise Http404()
+    if obj_id is not None:
+        modelo = {'aluno': Aluno, 'motorista': Motorista, 'responsavel': Responsavel,
+                  'instituicao': Instituicao}[tipo]
+        get_object_or_404(modelo, pk=obj_id, deleted_at__isnull=True)
+    rotulo = ROTULOS_USUARIO[tipo]
+    titulos = {
+        'novo': (f'Cadastrar {rotulo}', 'Preencha os dados. Os campos com asterisco são obrigatórios.'),
+        'editar': (f'Editar {rotulo}', 'Altere os dados e salve. Nada muda até você confirmar.'),
+        'senha': (f'Redefinir senha do {rotulo}', 'Defina uma nova senha de acesso para esta conta.'),
+    }
+    titulo, subtitulo = titulos['novo' if obj_id is None and modo == 'form' else 'senha' if modo == 'senha' else 'editar']
+    return render(request, 'usuarios/painel_usuarios.html', {
+        'modo': modo, 'tipo': tipo, 'obj_id': obj_id or '',
+        'titulo_pagina': titulo, 'subtitulo_pagina': subtitulo,
+    })
+
+
+@login_required(login_url='login')
+def usuario_novo(request, tipo):
+    return _pagina_usuario(request, tipo, None, 'form')
+
+
+@login_required(login_url='login')
+def usuario_editar(request, tipo, obj_id):
+    return _pagina_usuario(request, tipo, obj_id, 'form')
+
+
+@login_required(login_url='login')
+def usuario_senha(request, tipo, obj_id):
+    return _pagina_usuario(request, tipo, obj_id, 'senha')
 
 
 def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):

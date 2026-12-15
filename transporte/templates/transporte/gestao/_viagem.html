@@ -12,7 +12,7 @@
         </form>
         {% elif viagem.status == 'cancelada' %}
         <p class="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Motivo: {{ viagem.motivo_cancelamento }}</p>
-        <button type="button" data-viagem-extra data-substitui="{{ viagem.pk }}" data-programacao="{{ viagem.programacao_id }}" data-date="{{ viagem.data|date:'d/m/Y' }}" class="w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Cadastrar substituta</button>
+        <a href="{% url 'viagem_extra_nova' %}?substitui={{ viagem.pk }}" class="block text-center w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Cadastrar substituta</a>
         {% endif %}
     </template>
 </li>

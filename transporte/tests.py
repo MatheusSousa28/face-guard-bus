@@ -165,7 +165,9 @@ class TransporteFluxosTests(TestCase):
         response = self.client.get(reverse('home'))
         html = response.content.decode()
 
-        self.assertLess(html.index('Visão geral da operação'), html.index('href="/transporte/mapa-unificado/"'))
+        self.assertLess(html.index('Visão geral da operação'), html.index('Abrir monitoramento'))
+        self.assertContains(response, 'aria-label="Menu principal"')
+        self.assertNotContains(response, 'aria-label="Ações rápidas"')
         self.assertContains(response, 'Abrir monitoramento')
         self.assertNotContains(response, 'Resumo do monitoramento')
         self.assertNotContains(response, 'Rotas com GPS atualizado')
@@ -695,6 +697,17 @@ class TransporteFluxosTests(TestCase):
             set(novo_veiculo.alunos_autorizados.values_list('id', flat=True)),
             {self.aluno.id, segundo_aluno.id},
         )
+
+    def test_servidor_recusa_placa_fora_do_padrao_mesmo_sem_validacao_no_navegador(self):
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.post(reverse('novo_veiculo'), {
+            'modelo': 'Van', 'capacidade': '10', 'placa': '<b>12', 'cor': 'Branca',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'padrão brasileiro')
+        self.assertFalse(Veiculo.objects.filter(modelo='Van', cor='Branca').exists())
 
     def test_capacidade_do_veiculo_e_informativa_para_vinculos_de_alunos(self):
         segundo_aluno = Aluno.objects.create(

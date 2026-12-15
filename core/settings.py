@@ -74,6 +74,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'usuarios.context_processors.notificacoes_instituicao',
+                'usuarios.navegacao.navegacao',
             ],
         },
     },

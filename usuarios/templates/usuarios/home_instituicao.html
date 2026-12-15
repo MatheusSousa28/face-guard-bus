@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+<div class="mx-auto max-w-7xl space-y-8">
     <header class="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
             <p class="text-sm font-semibold uppercase tracking-wide text-blue-700">Painel institucional</p>
@@ -90,39 +90,7 @@
         <div id="trend-error" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert"><span>Não foi possível carregar a atividade agora.</span> <button id="trend-retry" type="button" class="ml-2 font-bold underline">Tentar novamente</button></div>
     </section>
 
-    {% with cadastros_pendentes=alunos_pendentes|add:responsaveis_pendentes %}
-    <nav aria-label="Ações rápidas" class="fixed inset-x-2 bottom-3 z-40 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2">
-        <ul class="flex items-stretch gap-1 rounded-3xl border border-white/10 bg-blue-950/95 p-2 shadow-2xl shadow-blue-950/40 backdrop-blur">
-            <li class="flex-1 sm:flex-none"><a href="{% url 'mapa_unificado' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
-                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>{% if interrupcoes_pendentes %}<span class="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white ring-2 ring-blue-950">{{ interrupcoes_pendentes }}</span><span class="sr-only">rotas interrompidas para revisar</span>{% endif %}</span>
-                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Mapa</span>
-            </a></li>
-            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_aprovacoes' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
-                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="m15.5 11 2 2 4-4"/></svg>{% if cadastros_pendentes %}<span class="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white ring-2 ring-blue-950">{{ cadastros_pendentes }}</span><span class="sr-only">cadastros aguardando aprovação</span>{% endif %}</span>
-                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Aprovações</span>
-            </a></li>
-            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_veiculos' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
-                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v2M16 18v2M8 14.5h.01M16 14.5h.01"/></svg></span>
-                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Frota</span>
-            </a></li>
-            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_gestao_transporte' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
-                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 15h3M14 15h2"/></svg></span>
-                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Transporte</span>
-            </a></li>
-            <li class="flex-1 sm:flex-none"><a href="{% url 'painel_usuarios' %}" class="dock-item group flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center sm:w-24">
-                <span class="dock-icone relative flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-white group-hover:bg-white group-hover:text-blue-800"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M17 14.5c2.4.2 4 2 4 4.5"/></svg></span>
-                <span class="text-[11px] font-semibold text-blue-100 group-hover:text-white">Usuários</span>
-            </a></li>
-        </ul>
-    </nav>
-    {% endwith %}
-    <style>
-        body { padding-bottom: 6.5rem; }
-        .dock-icone { transition: transform .18s ease, background-color .18s ease, color .18s ease; }
-        .dock-item:hover .dock-icone, .dock-item:focus-visible .dock-icone { transform: translateY(-6px) scale(1.08); }
-        .dock-item:focus-visible { outline: 2px solid #fff; }
-        @media (prefers-reduced-motion: reduce) { .dock-icone { transition: none; } .dock-item:hover .dock-icone { transform: none; } }
-    </style>
+
 
 </div>
 
@@ -162,31 +130,65 @@
             }
 
             const maxValue = Math.max(1, ...data.dias.flatMap(day => [day.embarques, day.desembarques]));
+            chart.classList.add('relative');
             const list = document.createElement('div');
-            list.className = 'grid grid-cols-7 gap-2 sm:gap-4';
+            list.className = 'grid grid-cols-7 gap-1 sm:gap-3';
             list.setAttribute('role', 'list');
+            const tip = document.createElement('div');
+            tip.setAttribute('role', 'tooltip');
+            tip.className = 'pointer-events-none absolute z-20 w-52 rounded-xl border border-slate-200 bg-white p-3 text-left opacity-0 shadow-xl transition-opacity duration-150';
+            const series = [['Embarques', 'embarques', 'bg-emerald-500'], ['Desembarques', 'desembarques', 'bg-blue-600']];
+            const place = item => {
+                const box = chart.getBoundingClientRect();
+                const rect = item.getBoundingClientRect();
+                const width = tip.offsetWidth;
+                const left = Math.min(Math.max(rect.left - box.left + rect.width / 2 - width / 2, 0), box.width - width);
+                tip.style.left = `${left}px`;
+                tip.style.top = `${Math.max(rect.top - box.top - tip.offsetHeight - 8, 0)}px`;
+            };
+            let active = null;
+            const show = (item, day) => {
+                if (active && active !== item) active.classList.remove('bg-blue-50');
+                active = item;
+                item.classList.add('bg-blue-50');
+                const longDate = new Date(`${day.dia}T12:00:00`).toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: 'long'});
+                const date = longDate.charAt(0).toUpperCase() + longDate.slice(1);
+                const total = day.embarques + day.desembarques;
+                tip.innerHTML = `<p class="text-sm font-bold text-slate-900">${date}</p>`
+                    + series.map(([name, key, color]) => `<p class="mt-2 flex items-center justify-between gap-3 text-sm text-slate-700"><span class="flex items-center gap-2"><i class="inline-block h-2.5 w-2.5 rounded-sm ${color}"></i>${name}</span><strong class="text-slate-900">${day[key]}</strong></p>`).join('')
+                    + `<p class="mt-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-2 text-xs text-slate-500"><span>Total do dia</span><strong class="text-slate-800">${total}</strong></p>`;
+                place(item);
+                tip.classList.remove('opacity-0');
+            };
+            const hide = () => { active?.classList.remove('bg-blue-50'); active = null; tip.classList.add('opacity-0'); };
             data.dias.forEach(day => {
                 const item = document.createElement('div');
-                item.className = 'min-w-0 text-center';
+                item.className = 'min-w-0 cursor-default rounded-xl px-1 pb-2 pt-1 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-600 sm:px-2';
                 item.setAttribute('role', 'listitem');
+                item.tabIndex = 0;
                 item.setAttribute('aria-label', `${day.rotulo}: ${day.embarques} embarques, ${day.desembarques} desembarques`);
                 const bars = document.createElement('div');
                 bars.className = 'flex h-36 items-end justify-center gap-1 border-b border-gray-200';
-                [['embarques', day.embarques, 'bg-emerald-500'], ['desembarques', day.desembarques, 'bg-blue-600']].forEach(([label, value, color]) => {
+                series.forEach(([, key, color]) => {
+                    const value = day[key];
                     const bar = document.createElement('span');
                     const height = value ? Math.max(8, Math.round((value / maxValue) * 100)) : 2;
-                    bar.className = `w-3 rounded-t sm:w-5 ${color}`;
+                    bar.className = `w-3 rounded-t transition-[filter] hover:brightness-110 sm:w-5 ${color}`;
                     bar.style.height = `${height}%`;
-                    bar.title = `${value} ${label}`;
                     bars.appendChild(bar);
                 });
-                const date = document.createElement('p');
-                date.className = 'mt-2 text-xs text-gray-600';
-                date.textContent = day.rotulo;
-                item.append(bars, date);
+                const label = document.createElement('p');
+                label.className = 'mt-2 text-xs text-gray-600';
+                label.textContent = day.rotulo;
+                item.append(bars, label);
+                item.addEventListener('pointerenter', () => show(item, day));
+                item.addEventListener('pointerleave', hide);
+                item.addEventListener('focus', () => show(item, day));
+                item.addEventListener('blur', hide);
+                item.addEventListener('click', () => (active === item && tip.classList.contains('opacity-0') ? show(item, day) : null));
                 list.appendChild(item);
             });
-            chart.appendChild(list);
+            chart.append(list, tip);
             const legend = document.createElement('p');
             legend.className = 'mt-3 flex flex-wrap gap-4 text-xs text-gray-600';
             legend.innerHTML = '<span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500"></i>Embarques</span><span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-blue-600"></i>Desembarques</span>';

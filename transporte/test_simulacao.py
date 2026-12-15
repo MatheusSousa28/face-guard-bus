@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from alunos.models import Aluno
-from monitoramento.models import Evento
+from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte import simulacao
 from transporte.models import (
     Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
@@ -62,7 +62,7 @@ class SimulacaoTests(TestCase):
     def test_mantem_rotas_no_ar_e_as_substitui_ao_terminar(self):
         noite = self.agora + timedelta(hours=2)
         self.assertEqual(simulacao.avancar(noite), simulacao.ROTAS_AO_VIVO)
-        primeiras = set(Rota.objects.filter(ativa=True).values_list('pk', flat=True))
+        primeiras = set(Rota.objects.filter(ativa=True, interrompida=False).values_list('pk', flat=True))
         gps = Localizacao.objects.filter(rota_id__in=primeiras).count()
 
         simulacao.avancar(noite + timedelta(seconds=8))
@@ -70,22 +70,46 @@ class SimulacaoTests(TestCase):
 
         self.assertEqual(simulacao.avancar(noite + timedelta(hours=1)), simulacao.ROTAS_AO_VIVO)
         self.assertFalse(Rota.objects.filter(pk__in=primeiras, ativa=True).exists())
-        self.assertFalse(Rota.objects.filter(ativa=True, interrompida=True).exists())
+        self.assertEqual(Rota.objects.filter(ativa=True, interrompida=True).count(), 1)
 
     def test_programacoes_saem_no_horario_e_substituem_as_continuas(self):
         segunda = timezone.make_aware(datetime(2026, 12, 14, 5, 50))
         simulacao.avancar(segunda)
-        self.assertEqual(Rota.objects.filter(ativa=True, viagem__extra=True).count(), simulacao.ROTAS_AO_VIVO)
+        self.assertEqual(
+            Rota.objects.filter(ativa=True, interrompida=False, viagem__extra=True).count(), simulacao.ROTAS_AO_VIVO,
+        )
 
         total = simulacao.avancar(segunda.replace(hour=6, minute=30))
 
         no_ar = Rota.objects.filter(ativa=True)
-        self.assertEqual(total, 5)
-        self.assertEqual(no_ar.filter(viagem__extra=False).count(), 5)
-        self.assertFalse(no_ar.filter(viagem__extra=True).exists())
+        self.assertEqual(total, 4)  # a quinta linha está ocupada pela rota em revisão
+        self.assertEqual(no_ar.filter(viagem__extra=False).count(), 4)
+        self.assertFalse(no_ar.filter(viagem__extra=True, interrompida=False).exists())
         self.assertTrue(Viagem.objects.filter(
             data=segunda.date(), extra=False, status=Viagem.STATUS_EM_ANDAMENTO,
         ).exists())
+
+    def test_rota_em_revisao_leva_o_filho_do_responsavel_e_avisos_nao_vistos(self):
+        simulacao.avancar(self.agora + timedelta(hours=2), responsavel_email='resp@example.test')
+
+        rota = Rota.objects.get(ativa=True, interrompida=True)
+        self.assertEqual(rota.viagem.motivo_extra, simulacao.MARCA_REVISAO)
+        self.assertLess(rota.interrompida_em, self.agora + timedelta(hours=2))
+        self.assertTrue(Evento.objects.filter(
+            rota=rota, tipo='embarque', autorizado=True, aluno__responsavel__usuario__email='resp@example.test',
+        ).exists())
+        tipos = set(OcorrenciaTransporte.objects.filter(
+            viagem=rota.viagem, alerta_instituicao=True, instituicao_vista=False,
+        ).values_list('tipo', flat=True))
+        self.assertEqual(tipos, {'desvio_rota', 'ponto_divergente', 'face_desconhecida'})
+
+        # Resolvida a revisão, outra só surge depois da espera.
+        agora = self.agora + timedelta(hours=2, minutes=5)
+        Rota.objects.filter(pk=rota.pk).update(ativa=False, resolvida_em=agora)
+        simulacao.avancar(agora + timedelta(seconds=30), responsavel_email='resp@example.test')
+        self.assertFalse(Rota.objects.filter(ativa=True, interrompida=True).exists())
+        simulacao.avancar(agora + simulacao.REVISAO_ESPERA + timedelta(seconds=30), responsavel_email='resp@example.test')
+        self.assertTrue(Rota.objects.filter(ativa=True, interrompida=True).exists())
 
     def test_pausa_recolhe_os_onibus_e_o_horario_pode_ser_retomado(self):
         manha = timezone.make_aware(datetime(2026, 12, 14, 6, 30))

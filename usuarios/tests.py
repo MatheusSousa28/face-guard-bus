@@ -66,8 +66,8 @@ class FluxosCadastroTests(TestCase):
             self.assertContains(response, f'data-password-rule="{regra}"')
         self.assertContains(response, 'updatePasswordRules')
         self.assertContains(response, 'Crie uma senha forte:')
-        self.assertContains(response, '✘ Uma letra maiúscula.')
-        self.assertContains(response, "met ? '✔' : '✘'")
+        self.assertContains(response, 'Uma letra maiúscula.')
+        self.assertContains(response, 'i-check-circle')
 
     def test_responsavel_cadastrado_fica_pendente_e_senha_tem_hash(self):
         response = self.client.post(reverse('cadastro'), {
@@ -410,7 +410,7 @@ class FluxosCadastroTests(TestCase):
 
         aluno.refresh_from_db()
         self.assertFalse(aluno.is_aprovado)
-        self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
+        self.assertRedirects(response, reverse('editar_cadastro_pendente', args=('aluno', aluno.pk)))
         self.assertContains(response, 'Informe um nome válido e uma data de nascimento anterior a hoje.')
 
     def test_reprovacao_retorna_para_mesma_categoria_do_painel(self):
@@ -433,7 +433,7 @@ class FluxosCadastroTests(TestCase):
 
     def test_painel_aprovacoes_usa_abas_pesquisa_e_lista_padronizada(self):
         self.client.force_login(self.instituicao_usuario)
-        Aluno.objects.create(
+        pendente = Aluno.objects.create(
             nome='Cadastro para revisar', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-revisao.png',
         )
@@ -447,8 +447,8 @@ class FluxosCadastroTests(TestCase):
         self.assertNotContains(response, 'motoristas_pendentes')
         self.assertContains(response, 'id="pending-search"')
         self.assertContains(response, 'id="pending-list"')
-        self.assertContains(response, 'Salvar alterações')
-        self.assertContains(response, 'id="pending-edit-modal"')
+        self.assertContains(response, reverse('editar_cadastro_pendente', args=('aluno', pendente.pk)))
+        self.assertNotContains(response, 'id="pending-edit-modal"')
         self.assertContains(response, 'id="pending-confirm-modal"')
         self.assertContains(response, 'data-confirm-title="Aprovar cadastro?"')
         self.assertContains(response, 'data-confirm-title="Reprovar cadastro?"')
@@ -766,7 +766,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertEqual(password_form.group(0).count('data-toggle-password'), 2)
         self.assertEqual(password_form.group(0).count('aria-label="Mostrar senha"'), 2)
         self.assertContains(response, 'id="reset-password-strength"')
-        self.assertContains(response, '✔ Senha forte')
+        self.assertContains(response, 'Senha forte')
         self.assertContains(response, 'data-avatar-color="#1d4ed8"')
         self.assertContains(response, 'id="toggle-deleted-users"')
         self.assertContains(response, 'role="switch" aria-checked="false"')
@@ -866,8 +866,8 @@ class GerenciamentoUsuariosTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Crie uma senha forte:')
-        self.assertContains(response, '✘ Pelo menos 8 caracteres.')
-        self.assertContains(response, "met ? '✔' : '✘'")
+        self.assertContains(response, 'Pelo menos 8 caracteres.')
+        self.assertContains(response, 'i-check-circle')
         self.assertContains(response, 'class="hidden rounded-lg border border-red-200 bg-red-50')
 
     def test_api_exige_foto_no_cadastro_apenas_de_responsavel(self):
@@ -1148,3 +1148,41 @@ class GerenciamentoUsuariosTests(TestCase):
         })
         self.assertEqual(response.status_code, 400)
         self.assertIn('2 MB', response.json()['erro'])
+
+
+class PaginasDeFormularioTests(TestCase):
+    """Cadastro, edição e senha ficam em páginas próprias; o servidor valida o acesso."""
+
+    @classmethod
+    def setUpTestData(cls):
+        def conta(email):
+            return Usuario.objects.create_user(
+                username=email, email=email, password='SenhaForte123!', first_name='Conta',
+                last_name='Teste', is_aprovado=True,
+            )
+        cls.instituicao = Instituicao.objects.create(usuario=conta('inst.form@test.local'))
+        cls.responsavel_usuario = conta('resp.form@test.local')
+        cls.responsavel = Responsavel.objects.create(usuario=cls.responsavel_usuario, cpf='98765432100')
+
+    def test_instituicao_abre_paginas_de_cadastro_edicao_e_senha(self):
+        self.client.force_login(self.instituicao.usuario)
+        for nome, args in (('usuario_novo', ('aluno',)), ('usuario_editar', ('responsavel', self.responsavel.pk)),
+                           ('usuario_senha', ('responsavel', self.responsavel.pk))):
+            resposta = self.client.get(reverse(nome, args=args))
+            self.assertEqual(resposta.status_code, 200, nome)
+            self.assertContains(resposta, 'aria-label="Você está em"')
+
+    def test_servidor_barra_perfis_tipos_e_registros_invalidos(self):
+        self.client.force_login(self.responsavel_usuario)
+        self.assertRedirects(self.client.get(reverse('usuario_novo', args=('aluno',))), reverse('home'))
+        self.client.force_login(self.instituicao.usuario)
+        self.assertEqual(self.client.get(reverse('usuario_novo', args=('admin',))).status_code, 404)
+        self.assertEqual(self.client.get(reverse('usuario_editar', args=('aluno', 99999))).status_code, 404)
+        self.assertEqual(self.client.get(reverse('usuario_senha', args=('aluno', 1))).status_code, 404)
+
+    def test_pagina_de_alterar_senha_e_menu_lateral_por_perfil(self):
+        self.client.force_login(self.responsavel_usuario)
+        resposta = self.client.get(reverse('alterar_senha_propria'))
+        self.assertContains(resposta, 'id="password-change-form"')
+        self.assertContains(resposta, 'Cadastrar aluno')
+        self.assertNotContains(resposta, reverse('painel_usuarios'))
