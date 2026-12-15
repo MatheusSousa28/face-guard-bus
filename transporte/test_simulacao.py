@@ -87,6 +87,37 @@ class SimulacaoTests(TestCase):
             data=segunda.date(), extra=False, status=Viagem.STATUS_EM_ANDAMENTO,
         ).exists())
 
+    def test_pausa_recolhe_os_onibus_e_o_horario_pode_ser_retomado(self):
+        manha = timezone.make_aware(datetime(2026, 12, 14, 6, 30))
+        simulacao.avancar(manha)
+
+        simulacao.recolher(manha)
+
+        self.assertFalse(Rota.objects.filter(ativa=True).exists())
+        self.assertEqual(
+            Viagem.objects.filter(data=manha.date(), extra=False, status=Viagem.STATUS_PROGRAMADA).count(), 5,
+        )
+        simulacao.avancar(manha + timedelta(minutes=1))
+        self.assertEqual(Rota.objects.filter(ativa=True, viagem__extra=False).count(), 5)
+        simulacao.recolher(manha + timedelta(minutes=2))
+        simulacao.manutencao(manha + timedelta(hours=3))
+        self.assertEqual(
+            Viagem.objects.filter(data=manha.date(), extra=False, execucao__isnull=False).count(), 5,
+        )
+
+    def test_historico_fica_na_janela_e_viagens_continuas_duram_um_dia(self):
+        noite = self.agora + timedelta(hours=1)
+        simulacao.avancar(noite)
+        simulacao.recolher(noite)
+        depois = noite + timedelta(days=40)
+
+        simulacao.manutencao(depois)
+
+        corte = simulacao._dias_letivos(depois.date(), simulacao.DIAS_HISTORICO)[-1]
+        self.assertFalse(Viagem.objects.filter(data__lt=corte).exists())
+        self.assertFalse(Viagem.objects.filter(motivo_extra=simulacao.MARCA).exists())
+        self.assertEqual(Viagem.objects.values('data').distinct().count(), simulacao.DIAS_HISTORICO)
+
     def test_viagem_cancelada_por_alguem_nao_e_reescrita(self):
         viagem = Viagem.objects.filter(status=Viagem.STATUS_CONCLUIDA).first()
         Rota.objects.filter(viagem=viagem).delete()

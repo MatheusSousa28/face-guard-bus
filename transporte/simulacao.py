@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -30,6 +30,7 @@ CHAVE = 'operacao_demo_preparada'
 ROTAS_AO_VIVO = 4
 PARADA_SEGUNDOS = 40
 TOTAL_PARADAS = 6
+DIAS_HISTORICO = 20
 PLACAS = ('JKM4B27', 'OVT7F12', 'PAC2H85', 'REW9D43', 'SGH3J60',
           'JIX8C19', 'PBN5E74', 'QRA1G36', 'RZD6A58', 'SSL0I92')
 CANCELAMENTOS = ('Manutenção preventiva do veículo.', 'Motorista em consulta médica.',
@@ -125,7 +126,7 @@ def endereco(latitude, longitude):
 
 
 @transaction.atomic
-def preparar_cenario(geocodificar=endereco, responsavel_email='', dias=20, agora=None):
+def preparar_cenario(geocodificar=endereco, responsavel_email='', dias=DIAS_HISTORICO, agora=None):
     """Troca o cenário genérico por linhas, paradas e histórico plausíveis (uma vez)."""
     marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE)
     programacoes = list(programacoes_demo())
@@ -225,6 +226,17 @@ def limpar_historico(programacoes):
 
 # Histórico -------------------------------------------------------------------
 
+def _dias_letivos(hoje, quantidade):
+    """Os últimos dias úteis, do mais recente para o mais antigo."""
+    datas = []
+    dia = hoje
+    while len(datas) < quantidade:
+        if dia.weekday() < 5:
+            datas.append(dia)
+        dia -= timedelta(days=1)
+    return datas
+
+
 def _vinculos(programacao, dia):
     return list(VinculoTransporte.objects.filter(
         programacao=programacao, dia_semana=dia.weekday(), ativo=True,
@@ -273,12 +285,7 @@ def gerar_historico(dias=1, agora=None):
     agora = agora or timezone.now()
     hoje = timezone.localtime(agora).date()
     programacoes = list(programacoes_demo())
-    datas = []
-    dia = hoje
-    while len(datas) < dias:
-        if dia.weekday() < 5:
-            datas.append(dia)
-        dia -= timedelta(days=1)
+    datas = _dias_letivos(hoje, dias)
 
     # Viagens já executadas, ou canceladas por alguém, não são reescritas.
     existentes = set(Viagem.objects.filter(
@@ -376,13 +383,21 @@ def _encerrar(rota, fim):
     Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
 
 
-def encerrar_abandonadas(agora=None):
-    """Depois de uma parada do servidor, fecha as rotas que ficaram sem GPS."""
+@transaction.atomic
+def recolher(agora=None):
+    """Tira os ônibus da rua quando ninguém está usando ou após uma parada do servidor.
+
+    A viagem programada volta a "programada": ela recomeça se alguém entrar ainda no
+    horário, ou entra depois no histórico como concluída. A contínua é encerrada.
+    """
     agora = agora or timezone.now()
     for rota in _rotas_vivas().filter(interrompida=False):
-        ultimo = rota.coordenadas.order_by('-timestamp').values_list('timestamp', flat=True).first()
-        if not ultimo or agora - ultimo > timedelta(minutes=3):
+        if rota.viagem.extra:
+            ultimo = rota.coordenadas.order_by('-timestamp').values_list('timestamp', flat=True).first()
             _encerrar(rota, ultimo or agora)
+        else:
+            Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_PROGRAMADA)
+            rota.delete()
 
 
 def _iniciar_extra(programacao, agora, avanco):
@@ -490,11 +505,42 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
     return vivas
 
 
-def manutencao(agora=None):
-    """Completa o histórico do dia e descarta as viagens contínuas já antigas."""
+def tamanho_banco_mb():
+    if connection.vendor != 'postgresql':
+        return 0
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_database_size(current_database())')
+        return cursor.fetchone()[0] / 1024 / 1024
+
+
+@transaction.atomic
+def podar(agora=None):
+    """Apaga o que passou da janela de histórico e as viagens contínuas com mais de um dia."""
     agora = agora or timezone.now()
-    gerar_historico(20, agora)
-    antigas = Rota.objects.filter(ativa=False, viagem__motivo_extra=MARCA, fim__lt=agora - timedelta(hours=2))
-    viagens = list(antigas.values_list('viagem_id', flat=True))
+    corte = _dias_letivos(timezone.localtime(agora).date(), DIAS_HISTORICO)[-1]
+    programacoes = list(programacoes_demo())
+    motoristas = {p.motorista_id for p in programacoes}
+
+    continuas = Rota.objects.filter(
+        Q(ativa=False) | Q(interrompida=True),
+        viagem__motivo_extra=MARCA, inicio__lt=agora - timedelta(days=1),
+    )
+    viagens_continuas = list(continuas.values_list('viagem_id', flat=True))
+    continuas.delete()
+    Viagem.objects.filter(pk__in=viagens_continuas).delete()
+
+    antigas = Viagem.objects.filter(programacao__in=programacoes, data__lt=corte)
+    OcorrenciaTransporte.objects.filter(viagem__in=antigas).delete()
+    Rota.objects.filter(viagem__in=antigas).delete()
+    Rota.objects.filter(
+        viagem__isnull=True, ativa=False, motorista_id__in=motoristas,
+        inicio__lt=timezone.make_aware(datetime.combine(corte, datetime.min.time())),
+    ).delete()
     antigas.delete()
-    Viagem.objects.filter(pk__in=viagens).delete()
+
+
+def manutencao(agora=None):
+    """Mantém o histórico na janela atual: apaga o antigo e completa o que falta."""
+    agora = agora or timezone.now()
+    podar(agora)
+    gerar_historico(DIAS_HISTORICO, agora)

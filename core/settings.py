@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 import os
+import tempfile
 from pathlib import Path
 import dj_database_url
 
@@ -55,6 +56,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'usuarios.middleware.AuditoriaMiddleware',
+    'core.atividade.AtividadeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -113,6 +115,11 @@ if SUPABASE_URL and SUPABASE_URL_NOVO:
     else:
         MIGRANDO_BANCO = True
         DATABASES['destino'] = dj_database_url.parse(SUPABASE_URL_NOVO)
+
+
+# A simulação só roda enquanto alguém usa o sistema e para antes de encher o banco.
+ATIVIDADE_ARQUIVO = os.path.join(tempfile.gettempdir(), 'faceguard_atividade')
+SIMULACAO_LIMITE_MB = int(os.environ.get('SIMULACAO_LIMITE_MB', '300'))
 
 
 # Password validation

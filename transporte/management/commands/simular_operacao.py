@@ -5,11 +5,16 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from core.atividade import segundos_sem_atividade
 from transporte import simulacao
 
 
+# Menor que o prazo em que uma rota sem GPS é dada como interrompida (15 minutos).
+OCIOSO_APOS = 600
+
+
 class Command(BaseCommand):
-    help = 'Mantém a operação fictícia viva: rotas em andamento, GPS e embarques.'
+    help = 'Mantém a operação fictícia viva enquanto há alguém usando o sistema.'
 
     def add_arguments(self, parser):
         parser.add_argument('--intervalo', type=int, default=8, help='Segundos entre os passos.')
@@ -21,15 +26,32 @@ class Command(BaseCommand):
         responsavel = os.environ.get('SIMULACAO_RESPONSAVEL', '')
         if simulacao.preparar_cenario(responsavel_email=responsavel):
             self.stdout.write('Cenário de demonstração preparado.')
-        simulacao.encerrar_abandonadas()
-        ultima_manutencao = 0
+        simulacao.recolher()
+        rodando, proxima_manutencao = False, 0
         while True:
+            espera = options['intervalo']
             try:
                 close_old_connections()
-                if time.monotonic() - ultima_manutencao > 900:
-                    simulacao.manutencao()
-                    ultima_manutencao = time.monotonic()
-                simulacao.avancar(responsavel_email=responsavel)
+                if segundos_sem_atividade() > OCIOSO_APOS:
+                    if rodando:
+                        simulacao.recolher()
+                        rodando = False
+                        self.stdout.write('Ninguém usando o sistema; simulação em pausa.')
+                    espera = 3
+                elif simulacao.tamanho_banco_mb() > settings.SIMULACAO_LIMITE_MB:
+                    simulacao.recolher()
+                    simulacao.podar()
+                    rodando = False
+                    self.stderr.write('Banco perto do limite; simulação parada.')
+                    espera = 600
+                else:
+                    simulacao.avancar(responsavel_email=responsavel)
+                    # Depois de uma pausa, as rotas aparecem antes de o histórico ser completado.
+                    if not rodando or time.monotonic() > proxima_manutencao:
+                        simulacao.manutencao()
+                        proxima_manutencao = time.monotonic() + 900
+                    rodando = True
             except Exception as erro:  # o laço não pode morrer por uma falha passageira
                 self.stderr.write(f'Falha na simulação: {erro}')
-            time.sleep(options['intervalo'])
+                espera = options['intervalo']
+            time.sleep(espera)
