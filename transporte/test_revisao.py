@@ -77,7 +77,7 @@ class RegistroDaRevisaoTests(TestCase):
         self.assertEqual(registro['observacao'], 'Alunos entregues.')
         self.assertEqual(registro['por'], 'escola Teste')
         self.assertTrue(registro['em'])
-        self.assertEqual(len(registro['imagens']), 1)
+        self.assertEqual([item['nome'] for item in registro['imagens']], ['foto.png'])
 
         do_pai = self.detalhes(self.pai, rota)['rota']['revisao']
         self.assertEqual(do_pai['observacao'], 'Alunos entregues.')

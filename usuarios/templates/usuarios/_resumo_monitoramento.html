@@ -137,7 +137,11 @@ document.querySelectorAll('[data-imagens-revisao]').forEach(input => {
 document.querySelectorAll('[data-async-review]').forEach(form => form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('[type="submit"]');
+    if (form.getAttribute('aria-busy') === 'true') return;
+    form.setAttribute('aria-busy', 'true');
+    const label = button.innerHTML;
     button.disabled = true;
+    button.innerHTML = '<span class="inline-flex items-center justify-center gap-2"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" opacity=".3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Registrando…</span>';
     try {
         const response = await fetch(form.action, {
             method: 'POST',
@@ -170,6 +174,8 @@ document.querySelectorAll('[data-async-review]').forEach(form => form.addEventLi
         window.showActionToast?.(result.mensagem, 'success');
     } catch (error) {
         window.showActionToast?.(error.message, 'error');
+        form.removeAttribute('aria-busy');
+        button.innerHTML = label;
         button.disabled = false;
     }
 }));

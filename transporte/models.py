@@ -277,6 +277,8 @@ class ImagemRevisao(models.Model):
 
     rota = models.ForeignKey(Rota, on_delete=models.CASCADE, related_name='imagens_revisao')
     imagem = models.ImageField(upload_to=caminho_imagem_revisao)
+    # Exibido só à instituição; o arquivo em si é salvo com nome aleatório.
+    nome_original = models.CharField(max_length=255, blank=True)
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:

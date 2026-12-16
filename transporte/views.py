@@ -206,7 +206,7 @@ def _registro_da_revisao(rota, ver_imagens):
         return {
             'tipo': 'revisao', 'por': autor(rota.resolvida_por), 'em': quando(rota.resolvida_em),
             'observacao': rota.observacao_resolucao,
-            'imagens': [item.imagem.url for item in imagens],
+            'imagens': [{'url': item.imagem.url, 'nome': item.nome_original} for item in imagens],
         }
     return {
         'tipo': 'automatica', 'ciente': rota.instituicao_ciente_encerramento,
@@ -263,7 +263,7 @@ def resolver_rota_interrompida(request, rota_id):
         if rota.viagem_id:
             Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
         for imagem in imagens:
-            ImagemRevisao.objects.create(rota=rota, imagem=imagem)
+            ImagemRevisao.objects.create(rota=rota, imagem=imagem, nome_original=imagem.name[:255])
 
     if resposta_ajax:
         return JsonResponse({

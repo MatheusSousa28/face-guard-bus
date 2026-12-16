@@ -235,10 +235,11 @@
     {% endif %}
     {% if user.instituicao or user.is_superuser %}<div id="resumo-monitoramento" class="scroll-mt-24 rounded-2xl">{% include 'usuarios/_resumo_monitoramento.html' %}</div>{% endif %}
 </div>
-<dialog id="imagens-revisao" class="w-[min(48rem,94vw)] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/60" aria-labelledby="imagens-revisao-titulo">
+<dialog id="imagens-revisao" class="m-auto w-[min(48rem,94vw)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/80" aria-labelledby="imagens-revisao-titulo">
     <div class="p-4">
-        <div class="mb-3 flex items-center justify-between gap-3"><h2 id="imagens-revisao-titulo" class="font-display text-lg font-bold text-gray-900">Imagens da revisão</h2><button type="button" data-fechar-imagens class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Fechar</button></div>
-        <div data-imagens class="space-y-3"></div>
+        <div class="mb-3 flex items-start justify-between gap-3"><div class="min-w-0"><h2 id="imagens-revisao-titulo" class="font-display text-lg font-bold text-gray-900">Imagens da revisão</h2><p data-imagem-nome class="break-all text-sm text-gray-600"></p></div><button type="button" data-fechar-imagens aria-label="Fechar" title="Fechar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-300 text-2xl leading-none text-gray-700 transition hover:bg-gray-100">×</button></div>
+        <img data-imagem alt="" class="mx-auto h-[60vh] w-full rounded-xl bg-slate-100 object-contain">
+        <div class="mt-3 flex items-center justify-center gap-4"><button type="button" data-passar-imagem="-1" aria-label="Imagem anterior" title="Imagem anterior" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-300 text-blue-700 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><p data-imagem-posicao class="min-w-[8rem] text-center text-sm font-semibold text-gray-700" aria-live="polite"></p><button type="button" data-passar-imagem="1" aria-label="Próxima imagem" title="Próxima imagem" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-300 text-blue-700 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
 </dialog>
 <div id="carregando-aba" data-lock-scroll class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
@@ -1273,12 +1274,29 @@ document.addEventListener('DOMContentLoaded', () => {
         const acknowledged=review.ciente?signature('Ciência registrada','Ciência registrada; autor e data não foram guardados na época.'):'A instituição ainda não registrou ciência.';
         return box('Encerramento automático',`<p class="mt-2 text-sm text-slate-800">Encerrada por falta de GPS; nenhum aluno estava a bordo.</p><p class="mt-1 text-xs font-semibold text-slate-600">${acknowledged}</p>`);
     }
+    let shownImage=0;
+    function showImage(index) {
+        const dialog=$('imagens-revisao'), total=reviewImages.length;
+        if(!total)return;
+        shownImage=(index+total)%total;
+        const item=reviewImages[shownImage], image=dialog.querySelector('[data-imagem]');
+        image.src=item.url;
+        image.alt=`Imagem ${shownImage+1} anexada à revisão`;
+        dialog.querySelector('[data-imagem-nome]').textContent=item.nome||'Nome original não registrado';
+        dialog.querySelector('[data-imagem-posicao]').textContent=`Imagem ${shownImage+1} de ${total}`;
+        dialog.querySelectorAll('[data-passar-imagem]').forEach(button=>button.classList.toggle('invisible',total<2));
+    }
     document.addEventListener('click',event=>{
-        const dialog=$('imagens-revisao');
+        const dialog=$('imagens-revisao'), step=event.target.closest('[data-passar-imagem]');
         if(event.target.closest('[data-ver-imagens]')){
-            dialog.querySelector('[data-imagens]').innerHTML=reviewImages.map((url,index)=>`<img src="${safe(url)}" alt="Imagem ${index+1} anexada à revisão" class="w-full rounded-xl border border-gray-200">`).join('');
+            showImage(0);
             dialog.showModal();
-        } else if(event.target===dialog || event.target.closest('[data-fechar-imagens]'))dialog.close();
+        } else if(step)showImage(shownImage+Number(step.dataset.passarImagem));
+        else if(event.target===dialog || event.target.closest('[data-fechar-imagens]'))dialog.close();
+    });
+    $('imagens-revisao').addEventListener('keydown',event=>{
+        if(event.key==='ArrowLeft')showImage(shownImage-1);
+        if(event.key==='ArrowRight')showImage(shownImage+1);
     });
     const detailPages = new Map();
     // Os pontos usam os mesmos ícones do mapa; entre eles, a lotação reservada do trecho.
