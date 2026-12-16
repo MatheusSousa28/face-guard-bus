@@ -870,22 +870,27 @@ def api_frota_mapa_unificada(request):
         valor = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
         return 2 * raio * atan2(sqrt(valor), sqrt(1 - valor))
 
+    # Parada: leituras seguidas em torno do mesmo local. A comparação é com a primeira
+    # leitura do grupo, para um ônibus em marcha lenta não ser dado como parado.
     paradas = []
     grupo = []
+
+    def registrar_parada():
+        if not grupo:
+            return
+        segundos = round((grupo[-1].timestamp - grupo[0].timestamp).total_seconds())
+        if segundos >= 30:
+            paradas.append({'latitude': float(grupo[0].latitude), 'longitude': float(grupo[0].longitude),
+                            'inicio': timezone.localtime(grupo[0].timestamp).strftime('%H:%M'),
+                            'fim': timezone.localtime(grupo[-1].timestamp).strftime('%H:%M'),
+                            'duracao_segundos': segundos, 'duracao_minutos': round(segundos / 60)})
+
     for ponto in pontos:
-        if grupo and distancia_metros(grupo[-1], ponto) > 40:
-            if len(grupo) > 1 and (grupo[-1].timestamp - grupo[0].timestamp).total_seconds() >= 120:
-                paradas.append({'latitude': float(grupo[0].latitude), 'longitude': float(grupo[0].longitude),
-                                'inicio': timezone.localtime(grupo[0].timestamp).strftime('%H:%M'),
-                                'fim': timezone.localtime(grupo[-1].timestamp).strftime('%H:%M'),
-                                'duracao_minutos': round((grupo[-1].timestamp - grupo[0].timestamp).total_seconds() / 60)})
+        if grupo and distancia_metros(grupo[0], ponto) > 25:
+            registrar_parada()
             grupo = []
         grupo.append(ponto)
-    if len(grupo) > 1 and (grupo[-1].timestamp - grupo[0].timestamp).total_seconds() >= 120:
-        paradas.append({'latitude': float(grupo[0].latitude), 'longitude': float(grupo[0].longitude),
-                        'inicio': timezone.localtime(grupo[0].timestamp).strftime('%H:%M'),
-                        'fim': timezone.localtime(grupo[-1].timestamp).strftime('%H:%M'),
-                        'duracao_minutos': round((grupo[-1].timestamp - grupo[0].timestamp).total_seconds() / 60)})
+    registrar_parada()
 
     eventos_json = []
     status_por_aluno = {}

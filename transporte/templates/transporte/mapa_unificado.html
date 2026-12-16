@@ -26,6 +26,12 @@
     .route-page-buttons { display:flex; width:100%; justify-content:space-between; gap:.5rem; }
     .route-event-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
     .route-map-legend:empty { display:none; }
+    /* Os mesmos estilos valem para o mapa e para a legenda. */
+    .map-pin { position:relative; display:grid; flex:none; place-items:center; width:28px; height:28px; border:3px solid #fff; border-radius:50%; color:#fff; font:800 12px/1 system-ui,sans-serif; box-shadow:0 2px 8px #0f172a66; }
+    .map-pin svg { width:14px; height:14px; }
+    .map-pin-event { width:24px; height:24px; border-width:2px; }
+    .map-pin-time { position:absolute; top:27px; left:50%; transform:translateX(-50%); white-space:nowrap; border:1px solid #cbd5e1; border-radius:999px; background:#fff; padding:2px 6px; color:#0f172a; font-size:10px; }
+    .map-pin-count { position:absolute; top:-9px; right:-11px; min-width:17px; border-radius:999px; background:#0f172a; padding:2px 4px; color:#fff; font-size:9px; text-align:center; }
     @media (min-width:1280px) {
         .route-student-row { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
         .route-student-status { grid-column:auto; justify-self:end; }
@@ -176,7 +182,7 @@
                     <p class="mt-2 text-xs text-slate-500">Estimativa pelo trajeto, horário programado e GPS do ônibus. Não considera o trânsito.</p>
                 </div>
             </div>
-            <div id="legenda-mapa" class="route-map-legend mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600" aria-live="polite">
+            <div id="legenda-mapa" class="route-map-legend mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600" aria-live="polite">
             </div>
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
         </section>
@@ -218,6 +224,8 @@ document.addEventListener('DOMContentLoaded', () => {
     L.control.layers(baseLayers).addTo(mapa);
     mapa.on('baselayerchange',event=>{try{localStorage.setItem('faceguard-camada-mapa',event.name);}catch(_){}});
     // Linha e setas ficam abaixo dos marcadores de início, fim, eventos e paradas.
+    // O trajeto previsto fica por baixo: só aparece onde o caminho percorrido não o cobre.
+    mapa.createPane('previsto').style.zIndex=385;
     mapa.createPane('trajeto').style.zIndex=390;
     mapa.createPane('setas').style.zIndex=395;
     const layerArrows=L.layerGroup().addTo(mapa);
@@ -754,6 +762,62 @@ document.addEventListener('DOMContentLoaded', () => {
         setTrail([]);
     }
     mapa.on('moveend',drawArrows);
+    let plannedLayer=null, legendState=null;
+    // Trajeto previsto reamostrado a cada 20 m, para comparar com o percorrido.
+    function densify(path,step=20) {
+        const points=path.map(([latitude,longitude])=>({latitude,longitude})), dense=[points[0]];
+        for(let i=1;i<points.length;i++){
+            const a=points[i-1], b=points[i], parts=Math.max(1,Math.ceil(distanceMeters(a,b)/step));
+            for(let k=1;k<=parts;k++)dense.push({latitude:a.latitude+(b.latitude-a.latitude)*k/parts,longitude:a.longitude+(b.longitude-a.longitude)*k/parts});
+        }
+        return dense;
+    }
+    function nearestIndex(point,line,from=0) {
+        let best=from, distance=Infinity;
+        for(let i=from;i<line.length;i++){const d=distanceMeters(point,line[i]);if(d<distance){distance=d;best=i;}}
+        return {index:best,distance};
+    }
+    // Trechos previstos que o ônibus deixou de seguir: de onde saiu até onde voltou (ou até onde está).
+    function skippedStretches(planned,path,tolerance) {
+        const stretches=[];
+        let exit=0, off=[];
+        const close=end=>{if(off.length>1&&end>exit)stretches.push(planned.slice(exit,end+1));off=[];};
+        path.forEach(point=>{
+            // Procura primeiro adiante, para não confundir ida e volta pela mesma rua.
+            let i=exit;
+            while(i<planned.length&&distanceMeters(point,planned[i])>tolerance)i++;
+            if(i===planned.length){
+                if(nearestIndex(point,planned).distance>tolerance)off.push(point);
+                return;
+            }
+            while(i+1<planned.length&&distanceMeters(point,planned[i+1])<=distanceMeters(point,planned[i]))i++;
+            close(i);
+            exit=i;
+        });
+        if(off.length)close(nearestIndex(off[off.length-1],planned,exit).index);
+        return stretches;
+    }
+    function drawPlanned(data) {
+        const kinds=new Set(), path=data.trajeto_previsto||[];
+        plannedLayer.clearLayers();
+        if(path.length<2)return kinds;
+        const line=(points,color,weight,dashed)=>L.polyline(points,{pane:'previsto',color,weight,dashArray:dashed?'8 10':null,lineCap:dashed?'butt':'round',interactive:false,opacity:1}).addTo(plannedLayer);
+        const planned=densify(path), traveled=data.trajeto;
+        // Contorno claro para o tracejado aparecer sobre o satélite.
+        line(path,'#fff',5,true);
+        line(path,'#111827',2.5,true);
+        const stretches=skippedStretches(planned,traveled,data.tolerancia_trajeto_metros||80), red=new Set(stretches.flat());
+        // A legenda só cita o tracejado escuro se ele sobrar visível fora do percorrido e do vermelho.
+        if(planned.some(point=>!red.has(point)&&(!traveled.length||nearestIndex(point,traveled).distance>25)))kinds.add('planned');
+        stretches.forEach(stretch=>{
+            const points=stretch.map(point=>[point.latitude,point.longitude]);
+            // Borda branca contínua para o vermelho se destacar mesmo sobre fundo vermelho.
+            line(points,'#fff',7,false);
+            line(points,'#dc2626',4,true);
+            kinds.add('skipped');
+        });
+        return kinds;
+    }
     // Acrescenta ao trajeto desenhado a leitura recebida durante o acompanhamento.
     function extendTrail(position) {
         const points=lastSelectedRouteData?.trajeto;
@@ -763,10 +827,34 @@ document.addEventListener('DOMContentLoaded', () => {
         trail.end?.setLatLng([position.latitude,position.longitude]);
         trail.angles=headings(points);
         drawArrows();
+        if(plannedLayer&&legendState)updateLegend(lastSelectedRouteData,legendState.color,new Set([...legendState.kinds,...drawPlanned(lastSelectedRouteData)]),legendState.list);
     }
+    // Cada tipo de marcador é descrito uma única vez, para a legenda repetir o ícone do mapa.
+    const MAP_PINS={
+        start:{color:'#15803d',icon:'pin',label:'Ponto de partida'},
+        stop:{color:'#475569',text:'2',label:'Ponto da rota'},
+        finish:{color:'#111827',icon:'flag',label:'Chegada'},
+        gpsStart:{color:'#0f766e',icon:'signal',label:'Início do percurso (GPS)'},
+        gpsEnd:{color:'#334155',icon:'check-circle',label:'Fim do percurso (GPS)'},
+        last:{color:'#2563eb',icon:'signal',label:'Última posição recebida'},
+        pause:{color:'#b45309',icon:'pause',label:'Parada fora dos pontos'},
+        board:{color:'#10b981',icon:'user-plus',label:'Embarque',event:true},
+        leave:{color:'#f43f5e',icon:'user-minus',label:'Desembarque',event:true},
+        both:{color:'#6366f1',icon:'users',label:'Embarque e desembarque',event:true},
+    };
+    function pinHtml(kind,{color,text,time,count}={}) {
+        const pin=MAP_PINS[kind];
+        return `<span class="map-pin${pin.event?' map-pin-event':''}" style="background:${color||pin.color}">${pin.icon?ico(pin.icon,''):safe(text??pin.text)}${count>1?`<span class="map-pin-count">${count}</span>`:''}${time?`<span class="map-pin-time">${time}</span>`:''}</span>`;
+    }
+    function pinMarker(kind,position,options={}) {
+        // Embarques ficam acima e à direita do local, sem encobrir o ponto ou a parada.
+        const event=MAP_PINS[kind].event;
+        return L.marker(position,{zIndexOffset:event?200:0,icon:L.divIcon({className:'map-pin-icon',html:pinHtml(kind,options),iconSize:event?[24,24]:[28,28],iconAnchor:event?[-18,26]:[14,14],tooltipAnchor:event?[30,-25]:[0,-14],popupAnchor:event?[30,-25]:[0,-14]})}).addTo(layerRoutes);
+    }
+    const stopTime=seconds=>seconds<60?`${seconds} s`:`${Math.floor(seconds/60)} min${seconds%60?` ${seconds%60} s`:''}`;
     function addRouteEvents(events) {
         // Um marcador por local: quem subiu e quem desceu no mesmo ponto ficam na mesma lista.
-        const groups=[];
+        const groups=[], kinds=new Set();
         events.filter(e=>e.latitude!=null&&e.longitude!=null).forEach(event=>{
             const group=groups.find(g=>distanceMeters(g,event)<=35);
             if(group)group.events.push(event);else groups.push({latitude:event.latitude,longitude:event.longitude,events:[event]});
@@ -774,44 +862,90 @@ document.addEventListener('DOMContentLoaded', () => {
         groups.forEach(group=>{
             const people=[...group.events].sort((a,b)=>(Date.parse(b.timestamp)||0)-(Date.parse(a.timestamp)||0));
             const boarded=people.filter(e=>e.tipo==='Embarque').length, left=people.length-boarded;
-            const fill=boarded&&left?'#6366f1':boarded?'#10b981':'#f43f5e';
+            const kind=boarded&&left?'both':boarded?'board':'leave';
+            kinds.add(kind);
             const summary=[boarded?`${boarded} embarque${boarded>1?'s':''}`:'',left?`${left} desembarque${left>1?'s':''}`:''].filter(Boolean).join(' · ');
-            const hover=`<div class="p-3" style="width:15rem;white-space:normal">${eventPerson(people[0])}${people.length>1?`<div class="mt-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">${summary}<br><strong class="text-blue-700">Clique para ver todos</strong></div>`:''}</div>`;
+            const hover=`<div class="p-3" style="width:15rem;white-space:normal">${eventPerson(people[0])}${people.length>1?`<div class="mt-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">${summary}<br><strong class="text-blue-700">Clique no ícone do mapa para ver todos</strong></div>`:''}</div>`;
             const list=`<div style="width:15rem"><div class="border-b border-slate-100 px-3 py-2.5 pr-8 text-xs font-bold text-slate-800">${summary}</div><ul class="divide-y divide-slate-100" style="max-height:12rem;overflow-y:auto;overscroll-behavior:contain">${people.map(person=>`<li class="px-3 py-2">${eventPerson(person)}</li>`).join('')}</ul></div>`;
             // Tamanhos em estilo direto: o Leaflet mede o balão antes de o Tailwind gerar classes novas.
-            const marker=L.circleMarker([group.latitude,group.longitude],{radius:people.length>1?10:8,color:fill,weight:3,fillColor:fill,fillOpacity:.95})
-                .bindTooltip(hover,{className:'fleet-tooltip',direction:'top',offset:[0,-8]})
-                .bindPopup(list,{className:'fleet-popup',minWidth:240,maxWidth:240,autoPanPadding:[16,16]})
-                .addTo(layerRoutes);
+            const marker=pinMarker(kind,[group.latitude,group.longitude],{count:people.length})
+                .bindTooltip(hover,{className:'fleet-tooltip',direction:'top'})
+                .bindPopup(list,{className:'fleet-popup',minWidth:240,maxWidth:240,autoPanPadding:[16,16]});
             marker.on('popupopen',()=>marker.closeTooltip());
             marker.on('tooltipopen',()=>{if(marker.isPopupOpen())marker.closeTooltip()});
         });
+        return kinds;
     }
     function eventPerson(event) {
         const action=event.tipo==='Embarque'?'Embarcou':'Desembarcou';
         const tone=event.tipo==='Embarque'?'text-emerald-700':'text-rose-700';
         return `<div class="flex items-center gap-2">${avatar(event.foto,event.aluno,'h-9 w-9')}<div class="min-w-0"><div class="truncate text-xs font-semibold text-slate-800">${safe(event.aluno)}</div><div class="text-[11px] text-slate-500"><strong class="${tone}">${action}</strong> · ${safe(event.hora)}</div></div></div>`;
     }
-    function legendItem(color,label,filled=true) {
-        const borderColor=color==='#ffffff'?'#334155':color;
-        return `<span class="flex items-center gap-2"><i class="h-3 w-3 rounded-full border-2" style="border-color:${borderColor};${filled?`background:${color};`:''}"></i>${safe(label)}</span>`;
-    }
-    function updateLegend(data,color) {
-        const r=data.rota, entries=[];
-        if(data.trajeto.length) {
-            entries.push(legendItem('#ffffff','Início da rota',false));
-            if(data.trajeto.length>1)entries.push(legendItem(r.ativa?'#2563eb':'#111827',r.ativa?'Posição GPS atual':'Fim da rota'));
-            entries.push(`<span class="flex items-center gap-2"><i class="h-1 w-4 rounded" style="background:${color}"></i>Trajeto percorrido</span>`);
-            entries.push(`<span class="flex items-center gap-2">${arrowSvg(arrowStyle(color))}Sentido do ônibus em cada posição GPS</span>`);
+    // Desenha pontos da rota, início, fim e paradas; devolve só o que de fato foi para o mapa.
+    function addRoutePoints(data) {
+        const r=data.rota, kinds=new Set(), list=[];
+        const tooltip=(title,lines)=>`<div class="p-3" style="max-width:16rem;white-space:normal"><strong>${safe(title)}</strong>${lines.filter(Boolean).map(line=>`<p class="mt-1 text-xs text-slate-600">${safe(line)}</p>`).join('')}</div>`;
+        const add=(kind,position,title,lines=[],options={})=>{
+            kinds.add(kind);
+            return pinMarker(kind,position,options).bindTooltip(tooltip(title,lines),{direction:'top',className:'fleet-tooltip'});
+        };
+        const stopLine=stop=>`Parado por ${stopTime(stop.duracao_segundos)} (${stop.inicio} a ${stop.fim})`;
+        const points=data.pontos_trecho||[], loose=[...data.paradas];
+        points.forEach((point,index)=>{
+            const kind=index===0?'start':index===points.length-1?'finish':'stop';
+            const here=loose.filter(stop=>distanceMeters(stop,point)<=80);
+            here.forEach(stop=>loose.splice(loose.indexOf(stop),1));
+            const seconds=here.reduce((total,stop)=>total+stop.duracao_segundos,0);
+            const options={text:point.ordem,time:here.length?stopTime(seconds):''};
+            const moment=kind==='start'&&r.inicio?`Saída: ${r.inicio}`:kind==='finish'&&r.fim?`Chegada: ${r.fim}`:'';
+            add(kind,[point.latitude,point.longitude],point.nome,[MAP_PINS[kind].label,moment,...here.map(stopLine)],options);
+            list.push({kind,options:{text:point.ordem},name:point.nome,detail:here.length?`Parado por ${stopTime(seconds)}`:''});
+        });
+        loose.forEach(stop=>{
+            add('pause',[stop.latitude,stop.longitude],MAP_PINS.pause.label,[stopLine(stop)],{time:stopTime(stop.duracao_segundos)});
+            list.push({kind:'pause',options:{},name:`Parada às ${stop.inicio}`,detail:`Parado por ${stopTime(stop.duracao_segundos)}`});
+        });
+        // Onde o tracejado acaba é sempre marcado, mesmo sem um ponto cadastrado ali.
+        const planned=data.trajeto_previsto||[];
+        let arrival=points[points.length-1];
+        if(planned.length>1){
+            const [latitude,longitude]=planned[planned.length-1];
+            if(!arrival||distanceMeters(arrival,{latitude,longitude})>40){
+                add('finish',[latitude,longitude],'Chegada prevista',['Fim do trajeto previsto']);
+                arrival={latitude,longitude};
+            }
         }
-        if(data.trajeto_previsto?.length>1)entries.push('<span class="flex items-center gap-2"><i class="w-5 border-t-2 border-dashed border-slate-900"></i>Trajeto predefinido</span>');
-        (data.pontos_trecho||[]).forEach(point=>entries.push(legendItem(point.cor,point.nome)));
-        if(data.eventos.some(e=>e.latitude!=null&&e.longitude!=null))entries.push(legendItem('#6366f1','Embarque e desembarque no mesmo ponto'));
-        if(data.eventos.some(e=>e.tipo==='Embarque'))entries.push(legendItem('#10b981','Embarque'));
-        if(data.eventos.some(e=>e.tipo==='Desembarque'))entries.push(legendItem('#f43f5e','Desembarque'));
-        if(data.paradas.length)entries.push(legendItem('#7dd3fc','Parada estimada'));
-        if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(r.id)))entries.push(legendItem(color,'Ônibus'));
-        $('legenda-mapa').innerHTML=entries.join('');
+        const path=data.trajeto;
+        let end=null;
+        if(path.length){
+            const first=path[0], last=path[path.length-1];
+            const far=(position,point)=>!point||distanceMeters(position,point)>120;
+            if(far(first,points[0]))add(points.length?'gpsStart':'start',[first.latitude,first.longitude],points.length?MAP_PINS.gpsStart.label:'Início do trajeto',[r.inicio||'Horário não informado']);
+            // Com o ônibus no mapa, ele próprio marca a posição atual.
+            const onMap=data.posicoes_ativas?.some(position=>String(position.rota_id)===String(r.id));
+            if(path.length>1&&!onMap){
+                if(r.ativa)end=add('last',[last.latitude,last.longitude],MAP_PINS.last.label,[r.ultima_atualizacao||'Horário não informado']);
+                else if(far(last,arrival))end=add(arrival?'gpsEnd':'finish',[last.latitude,last.longitude],arrival?MAP_PINS.gpsEnd.label:'Fim da rota',[r.fim||'Horário não informado']);
+            }
+        }
+        return {kinds,list,end};
+    }
+    function updateLegend(data,color,kinds,list) {
+        const item=(symbol,label)=>`<li class="flex items-center gap-2.5"><span class="flex w-8 flex-none justify-center">${symbol}</span><span class="font-semibold">${label}</span></li>`;
+        const group=(title,items)=>items.length?`<div><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">${title}</h4><ul class="space-y-2">${items.join('')}</ul></div>`:'';
+        const pins=names=>names.filter(name=>kinds.has(name)).map(name=>item(pinHtml(name),MAP_PINS[name].label));
+        const route=[];
+        if(data.trajeto.length>1){
+            route.push(item(`<i class="h-1.5 w-7 rounded" style="background:${color}"></i>`,'Trajeto percorrido'));
+            route.push(item(arrowSvg(arrowStyle(color)),'Sentido do ônibus'));
+        }
+        if(kinds.has('planned'))route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>','Trajeto previsto'));
+        if(kinds.has('skipped'))route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>','Trecho não seguido (desvio)'));
+        if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(data.rota.id)))
+            route.push(item(`<span style="display:block;width:28px;height:34px"><span style="display:block;transform:scale(.66);transform-origin:top left"><span class="fleet-bus-pin" style="background:${color};display:grid"><span class="fleet-bus-glyph"></span></span></span></span>`,'Ônibus'));
+        const groups=[group('Percurso',route),group('Locais',pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])),group('Alunos',pins(['board','leave','both']))].join('');
+        const stops=list.length?`<div class="mt-4 border-t border-slate-100 pt-3"><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Pontos e paradas</h4><ol class="grid gap-x-4 gap-y-3 sm:grid-cols-2">${list.map(stop=>`<li class="flex items-start gap-2.5">${pinHtml(stop.kind,stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail?`<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>`:''}</span></li>`).join('')}</ol></div>`:'';
+        $('legenda-mapa').innerHTML=groups?`<div class="grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}`:'';
     }
     let lastSelectedRouteData=null;
     function renderDetails(data,{focusMap=false}={}) {
@@ -824,30 +958,22 @@ document.addEventListener('DOMContentLoaded', () => {
             if(!oldImages.has(url))oldImages.set(url,[]);
             oldImages.get(url).push(image);
         });
-        updateLegend(data,color);
         clearRouteLayers();
         const coords = data.trajeto.map(p=>[p.latitude,p.longitude]);
         if (coords.length) {
             const line=L.polyline(coords,{color,weight:6,opacity:.9,pane:'trajeto'}).addTo(layerRoutes);
-            let end=null;
-            L.circleMarker(coords[0],{radius:9,color,weight:3,fillColor:'#fff',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>Início do trajeto</strong><p class="mt-1 text-xs text-slate-600">${safe(r.inicio||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
-            if (coords.length > 1) end=L.circleMarker(coords[coords.length-1],{radius:9,color:r.ativa?'#2563eb':'#111827',weight:3,fillColor:r.ativa?'#2563eb':'#111827',fillOpacity:1}).bindTooltip(`<div class="p-3"><strong>${r.ativa?'Posição GPS atual':'Fim da rota'}</strong><p class="mt-1 text-xs text-slate-600">${safe(r.fim||r.ultima_atualizacao||'Horário não informado')}</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes);
             if(focusMap)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16});
             setTrail(data.trajeto,color);
-            Object.assign(trail,{line,end});
+            Object.assign(trail,{line});
         } else $('mensagem-mapa').textContent='Esta rota não possui coordenadas GPS registradas.';
-        const plannedPath=data.trajeto_previsto||[];
-        if(plannedPath.length>1){
-            // Desenhado sobre a linha percorrida, com contorno claro para aparecer no satélite.
-            const dashes={pane:'trajeto',dashArray:'8 10',interactive:false,opacity:1};
-            L.polyline(plannedPath,{...dashes,color:'#fff',weight:5}).addTo(layerRoutes);
-            L.polyline(plannedPath,{...dashes,color:'#111827',weight:2.5}).addTo(layerRoutes);
-            if(focusMap)focusRoute(data);
-        }
-        (data.pontos_trecho||[]).filter(point=>point.ordem!==1&&point.ordem!==Math.max(...data.pontos_trecho.map(item=>item.ordem))).forEach(point=>L.circleMarker([point.latitude,point.longitude],{radius:7,color:'#fff',weight:2,fillColor:point.cor,fillOpacity:1})
-            .bindTooltip(`<div class="p-3"><strong>${safe(point.nome)}</strong></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
-        addRouteEvents(data.eventos);
-        data.paradas.forEach(s=>L.circleMarker([s.latitude,s.longitude],{radius:8,color,weight:3,fillColor:'#7dd3fc',fillOpacity:.95}).bindTooltip(`<div class="p-3"><strong>Parada estimada</strong><p class="mt-1 text-xs text-slate-600">${safe(s.inicio)}–${safe(s.fim)} · ${s.duracao_minutos} min</p></div>`,{sticky:true,className:'fleet-tooltip'}).addTo(layerRoutes));
+        plannedLayer=L.layerGroup().addTo(layerRoutes);
+        const planned_=drawPlanned(data);
+        if((data.trajeto_previsto||[]).length>1&&focusMap)focusRoute(data);
+        const eventKinds=addRouteEvents(data.eventos);
+        const {kinds,list,end}=addRoutePoints(data);
+        if(trail)trail.end=end;
+        legendState={color,kinds:new Set([...kinds,...eventKinds]),list};
+        updateLegend(data,color,new Set([...legendState.kinds,...planned_]),list);
         const board = data.alunos_abordo, history = r.alunos_historico, planned = r.alunos_previstos || [];
         const eventGroups=new Map();
         data.eventos.forEach(ev=>{const key=ev.aluno_id||ev.aluno;if(!eventGroups.has(key))eventGroups.set(key,[]);eventGroups.get(key).push(ev);});
