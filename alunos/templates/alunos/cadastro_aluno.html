@@ -53,6 +53,12 @@
             <p id="face-capture-error" class="hidden mt-2 text-sm text-red-700" role="alert"></p>
         </section>
 
+        {% if opcoes.programacoes %}
+        <div class="border-t border-gray-200 pt-6">
+            {% include 'transporte/_montador_transporte.html' with modo='pedido' pedido=None turno_inicial='' %}
+        </div>
+        {% endif %}
+
         <label class="flex items-start gap-3 rounded-xl border border-gray-200 p-4 text-sm text-gray-700">
             <input type="checkbox" name="termo" required class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500">
             <span>Autorizo a coleta e o armazenamento dos dados faciais do aluno para fins exclusivos de segurança e monitoramento de embarque e desembarque escolar, conforme a LGPD. <span class="text-red-600" aria-hidden="true">*</span></span>

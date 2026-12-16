@@ -10,7 +10,7 @@
     <h1 class="mb-1 font-display text-3xl font-bold text-gray-900">Usuários</h1>
     <p class="mb-6 text-gray-600">Cadastre, edite e acompanhe alunos, responsáveis, motoristas e a equipe da instituição.</p>
 
-    <div class="flex flex-wrap justify-center gap-2 mb-6" role="tablist" aria-label="Categorias de usuários">
+    <div data-acoes class="flex flex-wrap justify-center gap-2 mb-6" role="tablist" aria-label="Categorias de usuários">
         <button type="button" data-category="aluno" role="tab" aria-selected="true" class="category-tab rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Alunos</button>
         <button type="button" data-category="responsavel" role="tab" aria-selected="false" class="category-tab rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Responsáveis</button>
         <button type="button" data-category="motorista" role="tab" aria-selected="false" class="category-tab rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Motoristas</button>
@@ -23,10 +23,12 @@
     </div>
     <div class="relative w-full mb-4">
         <label for="user-search" class="sr-only">Pesquisar usuários</label>
-        <input id="user-search" type="text" maxlength="100" autocomplete="off" placeholder="Pesquisar por nome, e-mail, CPF ou ID..."
-               class="w-full rounded-xl border border-gray-300 bg-white py-3 pl-4 pr-12 text-gray-900 shadow-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
-        <button id="clear-search" type="button" aria-label="Limpar pesquisa" title="Limpar pesquisa"
-                class="campo-limpar hidden"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div class="relative">
+            <input id="user-search" type="text" maxlength="100" autocomplete="off" placeholder="Pesquisar por nome, e-mail, CPF ou ID..."
+                   class="w-full rounded-xl border border-gray-300 bg-white py-3 pl-4 pr-12 text-gray-900 shadow-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
+            <button id="clear-search" type="button" aria-label="Limpar pesquisa" title="Limpar pesquisa"
+                    class="campo-limpar hidden"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
     </div>
     <section id="user-list-panel" class="bg-white rounded-xl shadow border border-gray-200 overflow-hidden" aria-live="polite">
         <div class="border-b px-5 py-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -217,7 +219,7 @@
             return `<article class="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
                 <div class="flex items-center gap-3 min-w-0"><span class="w-14 shrink-0 text-right font-mono text-sm font-semibold tabular-nums text-gray-500">#${user.id}</span>${avatar}
                     <div class="min-w-0"><p class="font-bold text-gray-900 truncate">${escapeHtml(user.nome)}</p><p class="text-sm text-gray-500 truncate">${detail}</p></div></div>
-                <div class="flex gap-2 self-end sm:self-auto">
+                <div data-acoes class="flex gap-2 self-end sm:self-auto">
                     <button data-action="view" data-id="${user.id}" aria-label="Visualizar ${escapeHtml(user.nome)}" title="Visualizar" class="rounded-lg border p-2 text-blue-700 hover:bg-blue-50"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
                     <button data-action="edit" data-id="${user.id}" aria-label="Editar ${escapeHtml(user.nome)}" title="Editar" class="rounded-lg border p-2 text-amber-700 hover:bg-amber-50"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 4 4 4M4 20l4-.8L19 8a2.8 2.8 0 0 0-4-4L4 15z"/><path d="M13 6 18 11"/></svg></button>
                     ${resetPassword}

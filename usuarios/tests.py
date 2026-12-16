@@ -450,7 +450,7 @@ class FluxosCadastroTests(TestCase):
         self.assertContains(response, reverse('editar_cadastro_pendente', args=('aluno', pendente.pk)))
         self.assertNotContains(response, 'id="pending-edit-modal"')
         self.assertContains(response, 'id="pending-confirm-modal"')
-        self.assertContains(response, 'data-confirm-title="Aprovar cadastro?"')
+        self.assertContains(response, reverse('analisar_aluno_pendente', args=(pendente.pk,)))
         self.assertContains(response, 'data-confirm-title="Reprovar cadastro?"')
         self.assertNotContains(response, 'onsubmit="return confirm(')
 

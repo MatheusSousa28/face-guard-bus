@@ -1,0 +1,55 @@
+<style>
+    .acoes-toggle { display:none; }
+    /* Em telas estreitas, cada grupo de botões vira um só, que abre os demais logo abaixo. */
+    @media (max-width: 639px) {
+        [data-acoes].acoes-prontas { display:flex; flex-direction:column; align-items:stretch; gap:.5rem; width:100%; margin-left:auto; margin-right:auto; }
+        [data-acoes].acoes-prontas > * { flex:none; width:100%; }
+        [data-acoes] > .acoes-toggle { display:inline-flex; }
+        [data-acoes].acoes-prontas:not([data-aberto]) > :not(.acoes-toggle) { display:none; }
+        [data-acoes].acoes-prontas > :is(a, button) { display:inline-flex; min-height:2.5rem; align-items:center; justify-content:center; gap:.5rem; }
+        /* Botões só com ícone ganham o nome quando aparecem em lista. */
+        [data-acoes].acoes-prontas > button[title]::after { content:attr(title); font-size:.875rem; font-weight:600; }
+    }
+</style>
+<script>
+(() => {
+    const fechar = grupo => {
+        grupo.removeAttribute('data-aberto');
+        grupo.querySelector(':scope > .acoes-toggle')?.setAttribute('aria-expanded', 'false');
+    };
+    function preparar(grupo) {
+        if (grupo.classList.contains('acoes-prontas')) return;
+        grupo.classList.add('acoes-prontas');
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'acoes-toggle min-h-[2.5rem] items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-bold text-gray-700 shadow-sm';
+        botao.setAttribute('aria-expanded', 'false');
+        botao.innerHTML = '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span></span>';
+        // Nas abas, o botão mostra qual está escolhida.
+        const rotular = () => {
+            const escolhida = grupo.querySelector(':scope > :is([aria-selected="true"], [aria-current="page"])');
+            botao.lastChild.textContent = escolhida ? escolhida.textContent.trim() : 'Ações';
+        };
+        grupo.prepend(botao);
+        rotular();
+        new MutationObserver(rotular).observe(grupo, {subtree: true, attributes: true, attributeFilter: ['aria-selected']});
+    }
+    const prepararTodos = () => document.querySelectorAll('[data-acoes]:not(.acoes-prontas)').forEach(preparar);
+    prepararTodos();
+    // Listas montadas depois, por JavaScript, também recebem o botão.
+    new MutationObserver(prepararTodos).observe(document.body, {childList: true, subtree: true});
+    document.addEventListener('click', event => {
+        const botao = event.target.closest('.acoes-toggle');
+        const grupo = event.target.closest('[data-acoes]');
+        document.querySelectorAll('[data-acoes][data-aberto]').forEach(aberto => { if (aberto !== grupo) fechar(aberto); });
+        if (botao) {
+            const abrir = !grupo.hasAttribute('data-aberto');
+            grupo.toggleAttribute('data-aberto', abrir);
+            botao.setAttribute('aria-expanded', String(abrir));
+        } else if (grupo && event.target.closest('[role="tab"]')) fechar(grupo);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') document.querySelectorAll('[data-acoes][data-aberto]').forEach(fechar);
+    });
+})();
+</script>

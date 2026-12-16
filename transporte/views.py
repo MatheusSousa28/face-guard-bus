@@ -1,3 +1,4 @@
+from collections import defaultdict
 import json
 import re
 from urllib.parse import urlencode, urlsplit
@@ -32,6 +33,7 @@ from .services import (
 from .previsao import calcular_previsao, prever_pontos
 from usuarios.models import Motorista
 from usuarios.monitoramento import obter_contexto_monitoramento
+from .pedidos import montar_opcoes
 from alunos.models import Aluno
 from django.contrib import messages
 from django.db import transaction
@@ -1748,7 +1750,7 @@ def vincular_aluno_transporte(request):
         try:
             dados = json.loads(request.POST.get('vinculos_transporte', ''))
             if not isinstance(dados, list) or not dados:
-                raise ValidationError('Selecione ao menos um dia com viagem de ida e volta.')
+                raise ValidationError('Selecione ao menos um dia com viagem de ida ou de volta.')
             atribuicoes = {}
             turnos_esperados = {
                 'manha': {'ida': 'manha', 'volta': 'manha'},
@@ -1784,9 +1786,6 @@ def vincular_aluno_transporte(request):
                     int(item['ponto_embarque_id']),
                     int(item['ponto_desembarque_id']),
                 )
-            for dia in {dia for dia, _ in atribuicoes}:
-                if (dia, 'ida') not in atribuicoes or (dia, 'volta') not in atribuicoes:
-                    raise ValidationError('Cada dia selecionado deve conter ida e volta.')
             if len(atribuicoes) != len(dados):
                 raise ValidationError('Há programações repetidas na seleção.')
 
@@ -1838,33 +1837,23 @@ def vincular_aluno_transporte(request):
         messages.success(request, f'Transporte vinculado para {aluno.nome}.')
         return redirect('painel_gestao_transporte')
 
-    programacoes = ProgramacaoTransporte.objects.filter(
-        ativa=True, rota__ativa=True, veiculo__ativo=True,
-        motorista__usuario__is_aprovado=True, motorista__usuario__is_active=True,
-    ).select_related('rota', 'veiculo').prefetch_related('rota__paradas').order_by(
-        'horario_saida', 'pk',
-    )
-    dados_programacoes = [{
-        'id': item.pk,
-        'sentido': item.rota.sentido,
-        'turno': item.turno,
-        'saida': item.horario_saida.strftime('%H:%M'),
-        'veiculo': f'{item.veiculo.modelo} · {item.veiculo.placa}',
-        'rota': item.rota.nome,
-        'dias': item.dias_semana,
-        'paradas': [{
-            'id': parada.pk,
-            'nome': parada.nome,
-            'ordem': parada.ordem,
-        } for parada in item.rota.paradas.all()],
-    } for item in programacoes]
-    alunos = Aluno.objects.filter(
-        is_aprovado=True, deleted_at__isnull=True,
-    ).order_by('nome', 'pk').values('pk', 'nome', 'turno_estudo')[:1500]
+    alunos = Aluno.objects.filter(is_aprovado=True, deleted_at__isnull=True).order_by('nome')
+    reservados = defaultdict(list)
+    for aluno_id, dia, sentido in VinculoTransporte.objects.filter(
+        ativo=True, aluno__in=alunos,
+    ).values_list('aluno_id', 'dia_semana', 'programacao__rota__sentido'):
+        reservados[aluno_id].append(f'{dia}-{sentido}')
     return render(request, 'transporte/vincular_aluno.html', {
         'alunos': alunos,
+        'pedidos_alunos': {
+            aluno.pk: {
+                'turno': aluno.turno_estudo, 'pedido': aluno.pedido_transporte,
+                'reservados': reservados[aluno.pk],
+            } for aluno in alunos
+        },
+        'opcoes': montar_opcoes(),
         'turnos_estudo': Aluno.TURNOS_ESTUDO,
-        'programacoes_transporte': dados_programacoes,
+        'carto_api_key': settings.CARTO_API_KEY,
     })
 
 

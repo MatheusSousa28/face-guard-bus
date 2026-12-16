@@ -6,15 +6,17 @@
     <h1 class="font-display text-3xl font-bold text-gray-900 text-center mb-2">Cadastros pendentes</h1>
     <p class="mb-6 text-center text-gray-600">Revise, edite se necessário e aprove os cadastros.</p>
 
-    <div class="flex flex-wrap justify-center gap-2 mb-6" role="tablist" aria-label="Categorias de cadastros pendentes">
+    <div data-acoes class="flex flex-wrap justify-center gap-2 mb-6" role="tablist" aria-label="Categorias de cadastros pendentes">
         <button type="button" data-category="aluno" role="tab" aria-selected="true" class="pending-tab rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Alunos <span data-tab-count class="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-sm">{{ alunos_pendentes|length }}</span></button>
         <button type="button" data-category="responsavel" role="tab" aria-selected="false" class="pending-tab rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Responsáveis <span data-tab-count class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-sm">{{ responsaveis_pendentes|length }}</span></button>
     </div>
 
     <div class="relative mb-4 w-full">
         <label for="pending-search" class="sr-only">Pesquisar cadastros pendentes</label>
-        <input id="pending-search" type="search" maxlength="100" autocomplete="off" placeholder="Pesquisar por nome, e-mail, CPF ou ID..." class="w-full rounded-xl border border-gray-300 bg-white py-3 pl-4 pr-12 text-gray-900 shadow-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
-        <button id="clear-pending-search" type="button" aria-label="Limpar pesquisa" class="campo-limpar hidden"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div class="relative">
+            <input id="pending-search" type="search" maxlength="100" autocomplete="off" placeholder="Pesquisar por nome, e-mail, CPF ou ID..." class="w-full rounded-xl border border-gray-300 bg-white py-3 pl-4 pr-12 text-gray-900 shadow-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
+            <button id="clear-pending-search" type="button" aria-label="Limpar pesquisa" class="campo-limpar hidden"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
     </div>
 
     <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow" aria-live="polite">
@@ -32,10 +34,10 @@
                             {% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil.url }}" alt="Foto de {{ aluno.nome }}" class="h-14 w-14 shrink-0 rounded-full object-cover">{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="" class="h-14 w-14 shrink-0 rounded-full bg-blue-700 object-contain brightness-0 invert">{% endif %}
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }} · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
                         </div>
-                        <div class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
+                        <div data-acoes class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
                             <a href="{% url 'editar_cadastro_pendente' 'aluno' aluno.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
                             <form method="post" action="{% url 'reprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
-                            <form method="post" action="{% url 'aprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-approve-student="true" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Aprovar</button></form>
+                            <a href="{% url 'analisar_aluno_pendente' aluno.id %}" class="inline-flex h-10 items-center justify-center rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Analisar</a>
                         </div>
                     </div>
                 </article>
@@ -47,7 +49,7 @@
                             {% if responsavel.foto_perfil %}<img src="{{ responsavel.foto_perfil.url }}" alt="Foto de {{ responsavel.usuario.get_full_name }}" class="h-14 w-14 shrink-0 rounded-full object-cover">{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="" class="h-14 w-14 shrink-0 rounded-full bg-blue-700 object-contain brightness-0 invert">{% endif %}
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ responsavel.usuario.get_full_name }}</p><p class="truncate text-sm text-gray-500">{{ responsavel.usuario.email }} · CPF: {{ responsavel.cpf }}</p></div>
                         </div>
-                        <div class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
+                        <div data-acoes class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
                             <a href="{% url 'editar_cadastro_pendente' 'responsavel' responsavel.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
                             <form method="post" action="{% url 'reprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
                             <form method="post" action="{% url 'aprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Aprovar</button></form>
@@ -60,26 +62,10 @@
 </div>
 
 
-<template id="approval-transport-template">
-    <fieldset class="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
-        <legend class="px-2 text-sm font-bold text-slate-800">Turno e transporte do aluno</legend>
-        <label class="block text-sm font-semibold text-slate-700">Turno de estudo
-            <select name="turno_estudo" data-study-shift required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
-                <option value="">Selecione</option>{% for value,label in turnos_estudo %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-            </select>
-        </label>
-        <p class="mt-3 text-xs text-slate-600">Escolha ida e volta para cada dia em que o aluno utilizará o transporte. Os pontos seguem a sequência cadastrada na rota.</p>
-        <div data-weekday-assignments class="mt-3 max-h-[45vh] space-y-3 overflow-y-auto pr-1"></div>
-        <p data-transport-error class="mt-3 hidden text-sm font-semibold text-rose-700"></p>
-    </fieldset>
-</template>
-{{ programacoes_transporte|json_script:'approval-programs-data' }}
-
 <div id="pending-confirm-modal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="pending-confirm-title" aria-describedby="pending-confirm-message">
-    <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
         <h2 id="pending-confirm-title" class="text-xl font-bold text-gray-900"></h2>
         <p id="pending-confirm-message" class="mt-3 text-gray-600"></p>
-        <div id="pending-confirm-extra" class="mt-4"></div>
         <div class="mt-6 flex justify-end gap-3">
             <button type="button" id="pending-confirm-cancel" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button>
             <button type="button" id="pending-confirm-submit" class="rounded-lg px-4 py-2 font-bold text-white"></button>
@@ -97,79 +83,9 @@
     const clearSearch = document.getElementById('clear-pending-search');
     const empty = document.getElementById('pending-empty');
     const confirmModal = document.getElementById('pending-confirm-modal');
-    const confirmExtra = document.getElementById('pending-confirm-extra');
     let pendingForm = null;
     const openModal = modal => { modal.classList.remove('hidden'); modal.classList.add('flex'); };
     const closeModal = modal => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
-    const programacoes = JSON.parse(document.getElementById('approval-programs-data').textContent);
-    const diasSemana = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
-    const turnoPorEstudo = {
-        manha: {ida: 'manha', volta: 'manha'},
-        tarde: {ida: 'tarde', volta: 'tarde'},
-        noite: {ida: 'noite', volta: 'noite'},
-        integral_manha_tarde: {ida: 'manha', volta: 'tarde'},
-        integral_tarde_noite: {ida: 'tarde', volta: 'noite'},
-    };
-    function montarAtribuicoes(container, turnoEstudo) {
-        const agrupador = container.querySelector('[data-weekday-assignments]');
-        agrupador.replaceChildren();
-        for (let dia = 0; dia < 7; dia++) {
-            const cartao = document.createElement('section');
-            cartao.className = 'rounded-xl border border-slate-200 bg-white p-3';
-            const titulo = document.createElement('h3');
-            titulo.className = 'mb-3 font-bold text-slate-800';
-            titulo.textContent = diasSemana[dia];
-            cartao.append(titulo);
-            for (const sentido of ['ida', 'volta']) {
-                const linha = document.createElement('div');
-                linha.className = 'mb-3 grid gap-2 last:mb-0 sm:grid-cols-3';
-                const opcoes = programacoes.filter(item =>
-                    item.sentido === sentido && item.dias.includes(dia)
-                    && item.turno === turnoPorEstudo[turnoEstudo]?.[sentido]
-                );
-                const agendaLabel = document.createElement('label');
-                agendaLabel.className = 'text-xs font-semibold text-slate-700';
-                agendaLabel.textContent = `Programação de ${sentido}`;
-                const agenda = document.createElement('select');
-                agenda.dataset.schedule = '';
-                agenda.dataset.day = String(dia);
-                agenda.dataset.direction = sentido;
-                agenda.className = 'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm';
-                agenda.add(new Option('Sem transporte neste dia', ''));
-                opcoes.forEach(item => agenda.add(new Option(
-                    `${item.rota} · ${item.veiculo} · ${item.saida}`, String(item.id),
-                )));
-                agendaLabel.append(agenda);
-                linha.append(agendaLabel);
-                for (const [campo, rotulo] of [['pickup', 'Embarque'], ['dropoff', 'Desembarque']]) {
-                    const label = document.createElement('label');
-                    label.className = 'text-xs font-semibold text-slate-700';
-                    label.textContent = rotulo;
-                    const select = document.createElement('select');
-                    select.dataset[campo] = '';
-                    select.dataset.day = String(dia);
-                    select.dataset.direction = sentido;
-                    select.disabled = true;
-                    select.required = false;
-                    select.className = 'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm disabled:bg-slate-100';
-                    select.add(new Option('Selecione a programação', ''));
-                    label.append(select);
-                    linha.append(label);
-                }
-                agenda.addEventListener('change', () => {
-                    const programacao = opcoes.find(item => String(item.id) === agenda.value);
-                    for (const campo of ['pickup', 'dropoff']) {
-                        const parada = linha.querySelector(`[data-${campo}]`);
-                        parada.replaceChildren(new Option(programacao ? 'Selecione o ponto' : 'Selecione a programação', ''));
-                        parada.disabled = !programacao;
-                        if (programacao) programacao.paradas.forEach(item => parada.add(new Option(item.nome, String(item.id))));
-                    }
-                });
-                cartao.append(linha);
-            }
-            agrupador.append(cartao);
-        }
-    }
     function updateList() {
         const query = search.value.trim().toLocaleLowerCase('pt-BR');
         let visible = 0;
@@ -202,19 +118,6 @@
     document.querySelectorAll('form[data-confirm-title]').forEach(form => form.addEventListener('submit', event => {
         event.preventDefault();
         pendingForm = form;
-        confirmExtra.replaceChildren();
-        if (form.dataset.approveStudent === 'true') {
-            const template = document.getElementById('approval-transport-template');
-            if (template) {
-                confirmExtra.append(template.content.cloneNode(true));
-                const turno = confirmExtra.querySelector('[data-study-shift]');
-                montarAtribuicoes(confirmExtra, '');
-                turno.addEventListener('change', () => montarAtribuicoes(confirmExtra, turno.value));
-                confirmExtra.dataset.requiresTransport = 'true';
-            }
-        } else {
-            confirmExtra.dataset.requiresTransport = 'false';
-        }
         document.getElementById('pending-confirm-title').textContent = form.dataset.confirmTitle;
         document.getElementById('pending-confirm-message').textContent = form.dataset.confirmMessage;
         const submit = document.getElementById('pending-confirm-submit');
@@ -227,55 +130,6 @@
     document.getElementById('pending-confirm-submit').addEventListener('click', () => {
         if (pendingForm) {
             const button = document.getElementById('pending-confirm-submit');
-            if (confirmExtra.dataset.requiresTransport === 'true') {
-                const error = confirmExtra.querySelector('[data-transport-error]');
-                const turno = confirmExtra.querySelector('[data-study-shift]').value;
-                const atribuicoes = [];
-                const diasAtivos = new Set();
-                let falha = '';
-                for (const agenda of confirmExtra.querySelectorAll('[data-schedule]')) {
-                    if (!agenda.value) continue;
-                    const dia = agenda.dataset.day;
-                    const sentido = agenda.dataset.direction;
-                    const pickup = confirmExtra.querySelector(`[data-pickup][data-day="${dia}"][data-direction="${sentido}"]`);
-                    const dropoff = confirmExtra.querySelector(`[data-dropoff][data-day="${dia}"][data-direction="${sentido}"]`);
-                    if (!pickup.value || !dropoff.value || pickup.value === dropoff.value) {
-                        falha = `Selecione pontos de embarque e desembarque diferentes para ${diasSemana[Number(dia)].toLowerCase()} (${sentido}).`;
-                        break;
-                    }
-                    diasAtivos.add(dia);
-                    atribuicoes.push({
-                        dia_semana: Number(dia),
-                        programacao_id: Number(agenda.value),
-                        ponto_embarque_id: Number(pickup.value),
-                        ponto_desembarque_id: Number(dropoff.value),
-                    });
-                }
-                for (const dia of diasAtivos) {
-                    const ida = confirmExtra.querySelector(`[data-schedule][data-day="${dia}"][data-direction="ida"]`);
-                    const volta = confirmExtra.querySelector(`[data-schedule][data-day="${dia}"][data-direction="volta"]`);
-                    if (!ida.value || !volta.value) falha = `Selecione ida e volta para ${diasSemana[Number(dia)].toLowerCase()}.`;
-                }
-                if (!turno || !atribuicoes.length || falha) {
-                    error.textContent = falha || 'Selecione o turno e as programações de ida e volta para ao menos um dia.';
-                    error.classList.remove('hidden');
-                    return;
-                }
-                confirmExtra.querySelectorAll('[data-approval-transport]').forEach(input => input.remove());
-                const input = document.createElement('input');
-                input.type = 'hidden';
-                input.name = 'vinculos_transporte';
-                input.value = JSON.stringify(atribuicoes);
-                input.dataset.approvalTransport = 'true';
-                pendingForm.append(input);
-                confirmExtra.querySelectorAll('[data-approval-shift]').forEach(item => item.remove());
-                const shift = document.createElement('input');
-                shift.type = 'hidden';
-                shift.name = 'turno_estudo';
-                shift.value = turno;
-                shift.dataset.approvalShift = 'true';
-                pendingForm.append(shift);
-            }
             button.disabled = true;
             button.textContent = 'Processando…';
             pendingForm.submit();

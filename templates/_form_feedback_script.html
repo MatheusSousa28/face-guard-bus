@@ -381,6 +381,13 @@
                 return '';
             };
 
+            // Contador e erro ficam fora da caixa do campo com botão de limpar, senão o X desce junto.
+            const fieldHost = (control, label) => {
+                if (label?.contains(control)) return label;
+                const parent = control.parentElement;
+                return parent?.querySelector(':scope > .campo-limpar') ? parent.parentElement : parent;
+            };
+
             const addCounter = control => {
                 if (!(control.matches(textSelector)) || control.readOnly || control.disabled
                     || control.hasAttribute('data-no-counter')) return;
@@ -392,7 +399,7 @@
                 if (!control.hasAttribute('maxlength')) control.maxLength = fallbackLimit;
                 const limit = control.maxLength > 0 ? control.maxLength : fallbackLimit;
                 const label = control.closest('label') || (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
-                const host = label?.contains(control) ? label : control.parentElement;
+                const host = fieldHost(control, label);
                 let counter = host?.querySelector(`[data-live-counter-for="${CSS.escape(control.name || control.id || '')}"]`);
                 if (!counter) {
                     const existing = host?.querySelector('[data-counter], .char-count span');
@@ -439,7 +446,7 @@
                 error.dataset.fieldError = 'true';
                 error.setAttribute('role', 'alert');
                 if (control.id) error.id = `${control.id}-validation-error`;
-                const host = label?.contains(control) ? label : control.parentElement;
+                const host = fieldHost(control, label);
                 host?.append(error);
                 control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
 

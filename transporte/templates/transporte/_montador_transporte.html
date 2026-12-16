@@ -1,0 +1,318 @@
+{# Montador de transporte. modo="pedido" (responsável) ou modo="vinculo" (instituição). #}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<div id="montador" data-modo="{{ modo }}" data-turno-inicial="{{ turno_inicial }}" class="space-y-6">
+    <section>
+        <h2 class="font-display text-lg font-bold text-gray-900">Turno e dias</h2>
+        <p class="mt-3 text-sm font-semibold text-gray-700">Turno de estudo</p>
+        <div data-turnos class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Turno de estudo">
+            {% for valor, rotulo in turnos_estudo %}<button type="button" data-turno="{{ valor }}" aria-pressed="false" class="chip">{{ rotulo }}</button>{% endfor %}
+        </div>
+        <p class="mt-4 text-sm font-semibold text-gray-700">Dias de transporte</p>
+        <div data-dias class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Dias de transporte"></div>
+        <p class="mt-4 text-sm font-semibold text-gray-700">Usa o ônibus</p>
+        <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Sentidos usados">
+            <button type="button" data-sentido="ida" aria-pressed="true" class="chip">Na ida para a escola</button>
+            <button type="button" data-sentido="volta" aria-pressed="true" class="chip">Na volta para casa</button>
+        </div>
+    </section>
+
+    <section>
+        <h2 class="font-display text-lg font-bold text-gray-900">Ponto do aluno</h2>
+        <p class="mt-1 text-sm text-gray-600">Toque no mapa ou escolha na lista o ponto mais perto de casa. Ele vale para todos os dias marcados.</p>
+        <p data-aviso-turno class="mt-3 rounded-xl bg-blue-50 p-3 text-sm font-semibold text-blue-900">Escolha o turno para ver os pontos disponíveis.</p>
+        <div data-area-ponto class="mt-3 space-y-3" hidden>
+            <label class="flex items-center gap-2 text-sm text-gray-700" data-opcao-outro><input type="checkbox" data-outro data-no-validation-message="true" class="h-5 w-5 accent-blue-700">Na volta o aluno desce em outro ponto</label>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label data-campo-ponto="ida" class="block text-sm font-semibold text-gray-700"><span data-rotulo>Ponto</span><select data-ponto="ida" data-no-validation-message="true" class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 font-normal"></select></label>
+                <label data-campo-ponto="volta" class="block text-sm font-semibold text-gray-700"><span data-rotulo>Ponto na volta</span><select data-ponto="volta" data-no-validation-message="true" class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 font-normal"></select></label>
+            </div>
+            <div data-mapa class="relative z-0 h-72 w-full rounded-xl border border-gray-200"></div>
+        </div>
+    </section>
+
+    {% if modo == 'vinculo' %}
+    <section data-area-linhas hidden>
+        <h2 class="font-display text-lg font-bold text-gray-900">Linhas</h2>
+        <p class="mt-1 text-sm text-gray-600">Já vem sugerida a linha que atende mais dias e tem mais vagas.</p>
+        <div data-linhas class="mt-3 grid gap-3 sm:grid-cols-2"></div>
+        <details class="mt-4 rounded-xl border border-gray-200 p-4">
+            <summary class="cursor-pointer text-sm font-semibold text-gray-900">Algum dia é diferente</summary>
+            <div data-excecoes class="mt-3 space-y-3"></div>
+        </details>
+        <div data-resumo class="mt-4 rounded-xl bg-slate-50 p-4" aria-live="polite"></div>
+    </section>
+    {% endif %}
+    <p data-erro class="rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert" hidden></p>
+    <div data-saida></div>
+</div>
+<style>
+    #montador [hidden] { display:none !important; }
+    #montador .chip { min-height:2.75rem; border:1px solid #cbd5e1; border-radius:9999px; background:#fff; padding:0 1rem; font-size:.875rem; font-weight:600; color:#334155; }
+    #montador .chip[aria-pressed="true"] { border-color:#1d4ed8; background:#1d4ed8; color:#fff; }
+    #montador .chip:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+</style>
+{{ opcoes|json_script:'montador-opcoes' }}
+{{ pedido|json_script:'montador-pedido' }}
+<script>
+(() => {
+    const raiz = document.getElementById('montador'), form = raiz.closest('form');
+    const vinculo = raiz.dataset.modo === 'vinculo';
+    const {programacoes, pontos} = JSON.parse(document.getElementById('montador-opcoes').textContent);
+    const TURNOS = {manha:{ida:'manha',volta:'manha'}, tarde:{ida:'tarde',volta:'tarde'}, noite:{ida:'noite',volta:'noite'},
+        integral_manha_tarde:{ida:'manha',volta:'tarde'}, integral_tarde_noite:{ida:'tarde',volta:'noite'}};
+    const NOMES = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+    const SENTIDOS = ['ida','volta'];
+    const DIAS = [...new Set([0,1,2,3,4, ...programacoes.flatMap(p => p.dias)])].sort();
+    const q = seletor => raiz.querySelector(seletor);
+    const el = (tag, classe, texto) => { const item = document.createElement(tag); if (classe) item.className = classe; if (texto !== undefined) item.textContent = texto; return item; };
+    let estado, mapa, marcadores, mapaTurno;
+
+    const linhasDoTurno = sentido => programacoes.filter(p => p.sentido === sentido && p.turno === TURNOS[estado.turno]?.[sentido]);
+    const pontosDe = sentido => [...new Set(linhasDoTurno(sentido).flatMap(p => p.paradas.map(x => x.ponto)).filter(x => x !== null))];
+    const sentidosUsados = () => SENTIDOS.filter(s => estado.usa[s]);
+    const pontoDe = sentido => estado.outro || !estado.usa.ida ? estado.ponto[sentido] : estado.ponto.ida;
+    const paradaEm = (programacao, ponto) => programacao.paradas.find(x => x.ponto !== null && x.ponto === ponto);
+    // Na ida o aluno desce na escola (última parada); na volta embarca nela (primeira).
+    const trecho = (programacao, parada) => programacao.sentido === 'ida'
+        ? [parada, programacao.paradas.at(-1)] : [programacao.paradas[0], parada];
+    function vagas(programacao, parada, dia) {
+        const [de, ate] = trecho(programacao, parada);
+        const usados = (programacao.ocupacao?.[dia] || []).filter((_, i) =>
+            programacao.paradas[i].ordem >= de.ordem && programacao.paradas[i + 1].ordem <= ate.ordem);
+        return Math.max(0, programacao.capacidade - Math.max(0, ...usados));
+    }
+    const atende = (programacao, parada, dia) => programacao.dias.includes(dia) && vagas(programacao, parada, dia) > 0;
+    function linhasPara(sentido) {
+        return linhasDoTurno(sentido).map(programacao => {
+            const parada = paradaEm(programacao, pontoDe(sentido));
+            if (!parada) return null;
+            const dias = [...estado.dias].filter(dia => atende(programacao, parada, dia));
+            return {programacao, parada, dias, livres: dias.length ? Math.min(...dias.map(dia => vagas(programacao, parada, dia))) : 0};
+        }).filter(Boolean).sort((a, b) => b.dias.length - a.dias.length || b.livres - a.livres);
+    }
+    /* Uma reserva por dia e sentido: a exceção do dia, a linha escolhida ou outra que cubra o dia. */
+    function reservas() {
+        const lista = [];
+        for (const dia of [...estado.dias].sort()) for (const sentido of sentidosUsados()) {
+            const excecao = estado.excecoes[`${dia}-${sentido}`];
+            if (estado.reservados.has(`${dia}-${sentido}`)) { lista.push({dia, sentido, fora: true, reservado: true}); continue; }
+            if (excecao === 'nao') { lista.push({dia, sentido, fora: true}); continue; }
+            let programacao, parada;
+            if (excecao) {
+                const [id, paradaId] = excecao.split(':').map(Number);
+                programacao = linhasDoTurno(sentido).find(p => p.id === id);
+                parada = programacao?.paradas.find(x => x.id === paradaId);
+            } else {
+                const linhas = linhasPara(sentido);
+                const escolhida = linhas.find(l => l.programacao.id === estado.linha[sentido] && l.dias.includes(dia))
+                    || linhas.find(l => l.dias.includes(dia));
+                ({programacao, parada} = escolhida || {});
+            }
+            lista.push({dia, sentido, programacao, parada: programacao && parada && atende(programacao, parada, dia) ? parada : null});
+        }
+        return lista;
+    }
+
+    function desenharMapa() {
+        if (!window.L) { q('[data-mapa]').hidden = true; return; }
+        if (!mapa) {
+            mapa = L.map(q('[data-mapa]'), {scrollWheelZoom: false});
+            const chave = '{{ carto_api_key|escapejs }}';
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (chave ? `?key=${encodeURIComponent(chave)}` : ''),
+                {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(mapa);
+            marcadores = L.layerGroup().addTo(mapa);
+        }
+        marcadores.clearLayers();
+        const sentidos = sentidosUsados();
+        const visiveis = [...new Set(sentidos.flatMap(pontosDe))];
+        visiveis.forEach(indice => {
+            const escolhido = sentidos.some(s => pontoDe(s) === indice);
+            const marcador = L.circleMarker([pontos[indice].lat, pontos[indice].lng],
+                {radius: escolhido ? 12 : 8, color: '#1d4ed8', weight: 3, fillColor: escolhido ? '#1d4ed8' : '#fff', fillOpacity: 1});
+            marcador.bindTooltip(el('span', '', pontos[indice].nome));
+            marcador.on('click', () => {
+                // Com pontos diferentes, o mapa altera o que a parada atende e ainda falta escolher.
+                const alvo = !estado.outro ? sentidos : [sentidos.find(s => estado.ponto[s] === null && pontosDe(s).includes(indice))
+                    || sentidos.find(s => pontosDe(s).includes(indice))];
+                alvo.forEach(s => { if (s && pontosDe(s).includes(indice)) estado.ponto[s] = indice; });
+                atualizar();
+            });
+            marcador.addTo(marcadores);
+        });
+        mapa.invalidateSize();
+        const chaveTurno = `${estado.turno}-${sentidos}`;
+        if (visiveis.length && chaveTurno !== mapaTurno) {
+            mapaTurno = chaveTurno;
+            mapa.fitBounds(visiveis.map(i => [pontos[i].lat, pontos[i].lng]), {padding: [30, 30], maxZoom: 15});
+        }
+    }
+    function preencher(select, opcoes, valor, vazio) {
+        select.replaceChildren(new Option(vazio, ''), ...opcoes.map(([v, t]) => new Option(t, v)));
+        select.value = valor ?? '';
+    }
+    function desenharLinhas() {
+        const area = q('[data-area-linhas]');
+        const pronto = estado.turno && estado.dias.size && sentidosUsados().some(s => pontoDe(s) !== null);
+        area.hidden = !pronto;
+        if (!pronto) return;
+        q('[data-linhas]').replaceChildren(...sentidosUsados().map(sentido => {
+            const linhas = linhasPara(sentido);
+            const cartao = el('label', 'block rounded-xl border border-gray-200 bg-white p-4 text-sm font-bold text-gray-900', sentido === 'ida' ? 'Ida' : 'Volta');
+            if (!linhas.length) {
+                cartao.append(el('span', 'mt-2 block font-semibold text-red-700', 'Nenhuma linha deste turno passa no ponto escolhido.'));
+                return cartao;
+            }
+            if (!linhas.some(l => l.programacao.id === estado.linha[sentido])) estado.linha[sentido] = linhas[0].programacao.id;
+            const select = el('select', 'mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 font-normal');
+            select.dataset.noValidationMessage = 'true';
+            select.append(...linhas.map(l => new Option(`${l.programacao.saida} · ${l.programacao.rota}`, l.programacao.id)));
+            select.value = estado.linha[sentido];
+            select.addEventListener('change', () => { estado.linha[sentido] = Number(select.value); atualizar(); });
+            const atual = linhas.find(l => l.programacao.id === estado.linha[sentido]);
+            const texto = atual.dias.length
+                ? `Ônibus ${atual.programacao.veiculo} · ${atual.livres} ${atual.livres === 1 ? 'vaga' : 'vagas'}${atual.dias.length < estado.dias.size ? ' · não atende todos os dias' : ''}`
+                : 'Sem vaga ou sem viagem nos dias marcados';
+            cartao.append(select, el('span', `mt-2 block text-xs font-semibold ${atual.dias.length ? 'text-emerald-700' : 'text-red-700'}`, texto));
+            return cartao;
+        }));
+        q('[data-excecoes]').replaceChildren(...[...estado.dias].sort().map(dia => {
+            const linha = el('div', 'grid items-end gap-2 sm:grid-cols-[3rem_1fr_1fr]');
+            linha.append(el('b', 'pb-2 text-sm text-gray-800', NOMES[dia]));
+            sentidosUsados().forEach(sentido => {
+                const rotulo = el('label', 'block text-xs font-semibold text-gray-600', sentido === 'ida' ? 'Ida' : 'Volta');
+                const select = el('select', 'mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm font-normal');
+                select.dataset.noValidationMessage = 'true';
+                const opcoes = linhasDoTurno(sentido).filter(p => p.dias.includes(dia)).flatMap(p =>
+                    p.paradas.filter(x => x.ponto !== null && vagas(p, x, dia) > 0)
+                        .map(x => [`${p.id}:${x.id}`, `${x.nome} · ${p.saida} · ${p.rota}`]));
+                preencher(select, [['nao', 'Não usa neste dia'], ...opcoes], estado.excecoes[`${dia}-${sentido}`], 'Igual ao padrão');
+                select.addEventListener('change', () => {
+                    if (select.value) estado.excecoes[`${dia}-${sentido}`] = select.value;
+                    else delete estado.excecoes[`${dia}-${sentido}`];
+                    atualizar();
+                });
+                rotulo.append(select);
+                linha.append(rotulo);
+            });
+            return linha;
+        }));
+        const lista = reservas();
+        q('[data-resumo]').replaceChildren(el('p', 'text-sm font-bold text-gray-900', 'Resumo da semana'), ...[...estado.dias].sort().map(dia => {
+            const partes = lista.filter(r => r.dia === dia).map(r => `${r.sentido === 'ida' ? 'Ida' : 'Volta'}: ${
+                r.reservado ? 'já reservado' : r.fora ? 'não usa' : r.parada ? `${r.programacao.saida} em ${r.parada.nome}` : 'sem linha'}`);
+            const semLinha = lista.some(r => r.dia === dia && !r.fora && !r.parada);
+            return el('p', `mt-1 text-sm ${semLinha ? 'font-semibold text-red-700' : 'text-gray-700'}`, `${NOMES[dia]} · ${partes.join(' · ')}`);
+        }));
+    }
+    function atualizar() {
+        q('[data-erro]').hidden = true;
+        raiz.querySelectorAll('[data-turno]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.turno === estado.turno)));
+        raiz.querySelectorAll('[data-sentido]').forEach(b => b.setAttribute('aria-pressed', String(estado.usa[b.dataset.sentido])));
+        q('[data-dias]').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(estado.dias.has(Number(b.dataset.dia)))));
+        // Ponto que não atende o turno atual deixa de valer.
+        SENTIDOS.forEach(s => { if (estado.ponto[s] !== null && !pontosDe(s).includes(estado.ponto[s])) estado.ponto[s] = null; });
+        const pronto = Boolean(estado.turno) && sentidosUsados().length > 0;
+        const aviso = q('[data-aviso-turno]');
+        const semPontos = pronto && !sentidosUsados().some(s => pontosDe(s).length);
+        aviso.hidden = pronto && !semPontos;
+        aviso.textContent = semPontos ? 'Ainda não há linhas cadastradas para este turno.' : 'Escolha o turno e a ida ou a volta para ver os pontos.';
+        q('[data-area-ponto]').hidden = !pronto || semPontos;
+        const ambos = sentidosUsados().length === 2;
+        q('[data-opcao-outro]').hidden = !ambos;
+        q('[data-outro]').checked = estado.outro;
+        SENTIDOS.forEach(sentido => {
+            const campo = q(`[data-campo-ponto="${sentido}"]`);
+            const visivel = estado.usa[sentido] && (!ambos || estado.outro || sentido === 'ida');
+            campo.hidden = !visivel;
+            campo.querySelector('[data-rotulo]').textContent = ambos && !estado.outro ? 'Ponto (ida e volta)' : `Ponto na ${sentido}`;
+            preencher(campo.querySelector('select'), pontosDe(sentido).map(i => [i, pontos[i].nome]), estado.ponto[sentido], 'Selecione o ponto');
+        });
+        // Se a volta não passa no ponto da ida, o segundo campo aparece sozinho.
+        if (ambos && !estado.outro && estado.ponto.ida !== null && pontosDe('volta').length && !pontosDe('volta').includes(estado.ponto.ida)) {
+            estado.outro = true;
+            return atualizar();
+        }
+        if (pronto && !semPontos) desenharMapa();
+        if (vinculo) desenharLinhas();
+    }
+    const maisPerto = local => {
+        if (!local) return null;
+        const distancia = p => Math.hypot(p.lat - local.lat, p.lng - local.lng);
+        const indice = pontos.reduce((melhor, p, i) => melhor === null || distancia(p) < distancia(pontos[melhor]) ? i : melhor, null);
+        return indice !== null && distancia(pontos[indice]) < 0.0015 ? indice : null;
+    };
+    function definir({turno = '', pedido = null, reservados = []} = {}) {
+        const ida = maisPerto(pedido?.ida), volta = maisPerto(pedido?.volta);
+        estado = {
+            turno, dias: new Set(pedido?.dias || [0,1,2,3,4]),
+            usa: {ida: !pedido || Boolean(pedido.ida), volta: !pedido || Boolean(pedido.volta)},
+            ponto: {ida, volta: volta ?? ida}, outro: ida !== null && volta !== null && ida !== volta,
+            linha: {}, excecoes: {}, reservados: new Set(reservados),
+        };
+        atualizar();
+    }
+
+    q('[data-dias]').replaceChildren(...DIAS.map(dia => {
+        const botao = el('button', 'chip', NOMES[dia]);
+        botao.type = 'button';
+        botao.dataset.dia = dia;
+        return botao;
+    }));
+    raiz.addEventListener('click', event => {
+        const botao = event.target.closest('button.chip');
+        if (!botao) return;
+        if (botao.dataset.turno) { estado.turno = botao.dataset.turno; estado.linha = {}; estado.excecoes = {}; }
+        if (botao.dataset.sentido) estado.usa[botao.dataset.sentido] = !estado.usa[botao.dataset.sentido];
+        if (botao.dataset.dia) { const dia = Number(botao.dataset.dia); estado.dias.has(dia) ? estado.dias.delete(dia) : estado.dias.add(dia); }
+        atualizar();
+    });
+    raiz.querySelectorAll('[data-ponto]').forEach(select => select.addEventListener('change', () => {
+        estado.ponto[select.dataset.ponto] = select.value === '' ? null : Number(select.value);
+        atualizar();
+    }));
+    q('[data-outro]').addEventListener('change', event => {
+        estado.outro = event.target.checked;
+        if (!estado.outro) estado.ponto.volta = estado.ponto.ida;
+        atualizar();
+    });
+
+    // Sem nenhuma linha cadastrada não há o que pedir: o cadastro segue sem transporte.
+    const semLinhas = !programacoes.length;
+    form.addEventListener('submit', event => {
+        if (semLinhas && !vinculo) return;
+        const saida = q('[data-saida]');
+        saida.replaceChildren();
+        const campo = (nome, valor) => { const input = el('input'); input.type = 'hidden'; input.name = nome; input.value = valor; saida.append(input); };
+        let erro = '';
+        if (!estado.turno) erro = 'Escolha o turno de estudo.';
+        else if (!estado.dias.size) erro = 'Marque ao menos um dia.';
+        else if (!sentidosUsados().length) erro = 'Marque a ida, a volta ou as duas.';
+        else if (sentidosUsados().some(s => pontoDe(s) === null)) erro = 'Escolha o ponto do aluno.';
+        campo('turno_estudo', estado.turno);
+        if (vinculo) {
+            const lista = erro ? [] : reservas().filter(r => !r.fora);
+            const falta = lista.find(r => !r.parada);
+            if (!erro && falta) erro = `Não há linha com vaga para ${NOMES[falta.dia]} na ${falta.sentido}. Ajuste o ponto, o dia ou a linha.`;
+            if (!erro && !lista.length) erro = 'Nenhum dia ficou com transporte.';
+            campo('vinculos_transporte', JSON.stringify(lista.map(r => {
+                if (!r.parada) return null;
+                const [de, ate] = trecho(r.programacao, r.parada);
+                return {dia_semana: r.dia, programacao_id: r.programacao.id, ponto_embarque_id: de.id, ponto_desembarque_id: ate.id};
+            }).filter(Boolean)));
+        } else if (!erro) {
+            estado.dias.forEach(dia => campo('dias', dia));
+            sentidosUsados().forEach(s => campo(`ponto_${s}`, linhasDoTurno(s).map(p => paradaEm(p, pontoDe(s))).find(Boolean).id));
+        }
+        if (erro) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            q('[data-erro]').textContent = erro;
+            q('[data-erro]').hidden = false;
+            q('[data-erro]').scrollIntoView({block: 'center'});
+        }
+    }, true);
+    window.montadorTransporte = {definir};
+    definir({turno: raiz.dataset.turnoInicial || '', pedido: JSON.parse(document.getElementById('montador-pedido').textContent)});
+})();
+</script>

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
@@ -19,6 +20,7 @@ import secrets
 from django.core.paginator import Paginator, EmptyPage
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
+from transporte.pedidos import montar_opcoes
 from alunos.validators import parse_data_nascimento
 from transporte.models import (
     ProgramacaoTransporte, Rota, Veiculo, Viagem,
@@ -380,30 +382,33 @@ def painel_instituicao_aprovacoes(request):
     if foco.isdigit():
         alunos.sort(key=lambda aluno: (aluno.pk != int(foco), aluno.pk))
 
-    programacoes = ProgramacaoTransporte.objects.filter(
-        ativa=True, rota__ativa=True, motorista__usuario__is_aprovado=True,
-        motorista__usuario__is_active=True, veiculo__ativo=True,
-    ).order_by('horario_saida', 'pk')
     contexto = {
         'responsaveis_pendentes': responsaveis,
         'alunos_pendentes': alunos,
-        'programacoes_transporte': [{
-            'id': item.pk,
-            'sentido': item.rota.sentido,
-            'turno': item.turno,
-            'saida': item.horario_saida.strftime('%H:%M'),
-            'veiculo': f'{item.veiculo.modelo} · {item.veiculo.placa}',
-            'rota': item.rota.nome,
-            'dias': item.dias_semana,
-            'paradas': [{
-                'id': parada.pk,
-                'nome': parada.nome,
-                'ordem': parada.ordem,
-            } for parada in item.rota.paradas.all()],
-        } for item in programacoes.select_related('rota', 'veiculo').prefetch_related('rota__paradas')],
-        'turnos_estudo': Aluno.TURNOS_ESTUDO,
     }
     return render(request, 'usuarios/painel_aprovacoes.html', contexto)
+
+
+@login_required(login_url='login')
+def analisar_aluno_pendente(request, aluno_id):
+    """Tela própria de aprovação: pedido do responsável, linha sugerida e ajustes."""
+    if not hasattr(request.user, 'instituicao'):
+        return redirect('home')
+    aluno = get_object_or_404(
+        Aluno.objects.select_related('responsavel__usuario'),
+        pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
+    )
+    Aluno.objects.filter(pk=aluno.pk).update(instituicao_notificacao_vista=True)
+    hoje = timezone.localdate()
+    nascimento = aluno.data_nascimento
+    return render(request, 'usuarios/analisar_aluno.html', {
+        'aluno': aluno,
+        'idade': hoje.year - nascimento.year - ((hoje.month, hoje.day) < (nascimento.month, nascimento.day)),
+        'pedido': aluno.pedido_transporte,
+        'opcoes': montar_opcoes(),
+        'turnos_estudo': Aluno.TURNOS_ESTUDO,
+        'carto_api_key': settings.CARTO_API_KEY,
+    })
 
 
 @login_required(login_url='login')
@@ -548,7 +553,7 @@ def aprovar_cadastro(request, tipo, obj_id):
         try:
             vinculos = json.loads(request.POST.get('vinculos_transporte', ''))
             if not isinstance(vinculos, list) or not vinculos:
-                raise ValidationError('Defina ao menos uma programação de ida e volta.')
+                raise ValidationError('Defina ao menos uma viagem de ida ou de volta.')
             dias_selecionados = {}
             for item in vinculos:
                 if not isinstance(item, dict):
@@ -581,10 +586,6 @@ def aprovar_cadastro(request, tipo, obj_id):
                     int(item['ponto_embarque_id']),
                     int(item['ponto_desembarque_id']),
                 )
-            dias_ativos = {dia for dia, _ in dias_selecionados}
-            for dia in dias_ativos:
-                if (dia, 'ida') not in dias_selecionados or (dia, 'volta') not in dias_selecionados:
-                    raise ValidationError('Cada dia de transporte precisa ter programação de ida e volta.')
             if len(dias_selecionados) != len(vinculos):
                 raise ValidationError('Há programações repetidas na seleção.')
 
@@ -626,6 +627,8 @@ def aprovar_cadastro(request, tipo, obj_id):
             else:
                 detalhe = 'Confira as programações e os pontos selecionados.'
             messages.error(request, detalhe)
+            if request.POST.get('origem') == 'analise':
+                return redirect('analisar_aluno_pendente', aluno_id=obj.pk)
             return redirect(url_painel)
 
     messages.success(request, 'Cadastro aprovado com sucesso!')

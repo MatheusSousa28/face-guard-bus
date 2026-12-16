@@ -8,6 +8,9 @@ from django.core.files.base import ContentFile
 from alunos.models import Aluno
 from PIL import Image, UnidentifiedImageError
 from alunos.validators import parse_data_nascimento
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from transporte.pedidos import ler_pedido, montar_opcoes
 
 
 def codificar_foto_aluno(arquivo):
@@ -78,7 +81,18 @@ def cadastro_aluno(request):
             messages.error(request, 'Não foi possível processar a captura facial. Verifique a imagem e tente novamente.')
             return redirect('cadastro_aluno')
 
+        turno_estudo, pedido = '', None
+        # Sem linhas cadastradas não há ponto a escolher.
+        if montar_opcoes(com_vagas=False)['pontos']:
+            try:
+                turno_estudo, pedido = ler_pedido(request.POST)
+            except ValidationError as erro:
+                messages.error(request, ' '.join(erro.messages))
+                return redirect('cadastro_aluno')
+
         novo_aluno = Aluno(
+            turno_estudo=turno_estudo,
+            pedido_transporte=pedido,
             nome=nome,
             data_nascimento=data_nascimento,
             responsavel=request.user.responsavel,
@@ -92,7 +106,11 @@ def cadastro_aluno(request):
         messages.success(request, "Aluno cadastrado com sucesso! Aguarde a aprovação da instituição.")
         return redirect('home')
 
-    return render(request, 'alunos/cadastro_aluno.html')
+    return render(request, 'alunos/cadastro_aluno.html', {
+        'opcoes': montar_opcoes(com_vagas=False),
+        'turnos_estudo': Aluno.TURNOS_ESTUDO,
+        'carto_api_key': settings.CARTO_API_KEY,
+    })
 
 
 @login_required(login_url='login')

@@ -9,6 +9,7 @@ urlpatterns = [
     path('perfil/alterar-senha/', views.alterar_senha_propria, name='alterar_senha_propria'),
     path('cadastro/', view=views.cadastro_responsavel, name='cadastro'),
     path('painel/aprovacoes/', views.painel_instituicao_aprovacoes, name='painel_aprovacoes'),
+    path('painel/aprovacoes/aluno/<int:aluno_id>/analisar/', views.analisar_aluno_pendente, name='analisar_aluno_pendente'),
     path('painel/aprovacoes/<str:tipo>/<int:obj_id>/editar/', views.editar_cadastro_pendente, name='editar_cadastro_pendente'),
     path('painel/aluno/<int:aluno_id>/editar-pendente/', views.editar_aluno_pendente_instituicao, name='editar_aluno_pendente_instituicao'),
     path('painel/notificacoes/aluno/<int:aluno_id>/vista/', views.marcar_notificacao_aluno_vista, name='marcar_notificacao_aluno_vista'),

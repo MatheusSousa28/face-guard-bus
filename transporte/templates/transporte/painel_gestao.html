@@ -19,7 +19,7 @@
     </div>
     {% endif %}
 
-    <nav aria-label="Seções do transporte" class="mt-5 flex gap-1 overflow-x-auto border-b border-gray-200">
+    <nav data-acoes aria-label="Seções do transporte" class="mt-5 flex gap-1 overflow-x-auto border-b border-gray-200">
         {% for chave, titulo, total in abas %}
         <a href="?aba={{ chave }}" {% if chave == aba %}aria-current="page"{% endif %} class="whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold {% if chave == aba %}border-blue-700 text-blue-800{% else %}border-transparent text-gray-500 hover:text-gray-800{% endif %}">{{ titulo }} <span class="ml-1 rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600">{{ total }}</span></a>
         {% endfor %}

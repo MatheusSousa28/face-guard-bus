@@ -22,7 +22,7 @@
                     <p class="text-sm text-gray-600">Capacidade informativa: {{ veiculo.capacidade }} alunos</p>
                     <p class="text-sm text-gray-600 mb-4">Motoristas Vinculados: <span class="font-bold text-blue-600">{{ veiculo.motoristas_autorizados.count }}</span></p>
                 </div>
-                <div class="p-4 bg-gray-50 border-t flex gap-2">
+                <div data-acoes class="p-4 bg-gray-50 border-t flex gap-2">
                     <a href="{% url 'editar_veiculo' veiculo.id %}" class="flex-1 bg-yellow-400 hover:bg-yellow-500 text-yellow-900 text-center py-2 rounded font-bold transition">Editar</a>
                     <form method="POST" action="{% url 'deletar_veiculo' veiculo.id %}" class="flex-1" data-delete-vehicle data-number="{{ veiculo.id }}" data-name="{{ veiculo.modelo }} ({{ veiculo.placa }})">
                         {% csrf_token %}<button class="w-full bg-red-600 hover:bg-red-700 text-white py-2 rounded font-bold transition">Excluir</button>

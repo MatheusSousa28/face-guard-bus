@@ -79,7 +79,7 @@
                     {% endif %}
                 </div>
 
-                <div class="mt-4 flex flex-wrap gap-2">
+                <div {% if aluno.evento_ativo_tipo %}data-acoes{% endif %} class="mt-4 flex flex-wrap gap-2">
                     <a href="{% url 'editar_aluno_responsavel' aluno.id %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Editar dados</a>
                     {% if aluno.evento_ativo_tipo %}<a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ aluno.evento_ativo_rota }}" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-blue-800">Ver viagem</a>{% endif %}
                 </div>

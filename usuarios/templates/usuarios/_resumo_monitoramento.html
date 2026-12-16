@@ -155,14 +155,13 @@ document.querySelectorAll('[data-async-review]').forEach(form => form.addEventLi
         const carousel = document.getElementById('carrossel-interrupcoes');
         const remaining = [...carousel.querySelectorAll('.interrupcao-slide')].filter(item => item !== slide);
         slide.remove();
-        document.dispatchEvent(new CustomEvent('interruption-reviewed'));
+        document.dispatchEvent(new CustomEvent('interruption-reviewed', {detail: {rotaId: result.rota_id}}));
         const count = remaining.length;
         const badge = carousel.closest('section')?.querySelector('[data-review-pending-count]');
         if (badge) badge.textContent = count === 1 ? '1 revisão pendente' : `${count} revisões pendentes`;
         const position = document.getElementById('posicao-interrupcao');
         if (!remaining.length) {
-            carousel.innerHTML = '<p class="p-5 text-sm text-gray-600">Todas as viagens foram revisadas.</p>';
-            document.querySelector('[aria-label="Navegação das interrupções"]')?.remove();
+            carousel.closest('section').remove();
         } else {
             const firstSlide = remaining.find(item => item.querySelector('[data-async-review]')) || remaining[0];
             remaining.forEach((item, index) => {

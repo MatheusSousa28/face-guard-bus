@@ -15,6 +15,8 @@ class Aluno(models.Model):
     turno_estudo = models.CharField(max_length=32, choices=TURNOS_ESTUDO, blank=True)
     #fk para o responsavel pelo aluno
     responsavel = models.ForeignKey(Responsavel, on_delete=models.CASCADE, related_name='alunos')
+    # O que o responsável pediu no cadastro: dias e ponto da ida e da volta.
+    pedido_transporte = models.JSONField(null=True, blank=True)
     #campo para armazenar dados faciais dos alunos
     dados_faciais = models.TextField(blank=True, null=True) 
     #campo para a foto visual que aparecerá no painel

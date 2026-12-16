@@ -73,7 +73,7 @@
         <h1 class="font-display text-3xl font-bold text-gray-900">Acompanhamento da frota</h1>
         <p class="mt-1 text-gray-600">Monitore viagens em andamento e consulte o histórico operacional.</p>
     </header>
-    <div class="mb-6 flex flex-wrap justify-center gap-2" role="tablist" aria-label="Visão da frota">
+    <div data-acoes class="mb-6 flex flex-wrap justify-center gap-2" role="tablist" aria-label="Visão da frota">
         <button id="aba-ativas" type="button" role="tab" aria-selected="true" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Viagens ativas</button>
         <button id="aba-historico" type="button" role="tab" aria-selected="false" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Histórico de viagens</button>
     </div>
@@ -364,6 +364,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     let tab = initialTab, selected = initialRoute, page = initialPage, pages = 1, renderedActivePage = null, refreshTimer, selectedPositionTimer, requestCounter = 0, listRequestCounter = 0, selectedPositionRequestCounter = 0, selectedPositionInFlight = false, routeCards = [], mapRequestCounter = 0, pendingRouteLoad = null;
     let mapFocusTimer=null, lastMapInteraction=0, lastActivePositions=[];
+    // Viagem revisada enquanto estava selecionada: fica na lista até a seleção mudar.
+    let reviewedRoute=null;
+    const heldRoute=()=>tab==='ativas' && reviewedRoute && String(selectedByTab.ativas)===String(reviewedRoute.id) ? reviewedRoute : null;
     const selectedByTab={ativas:initialTab==='ativas'?initialRoute:null,historico:initialTab==='historico'?initialRoute:null};
     const searchByTab={ativas:initialQuery.get('q')||'',historico:initialQuery.get('q')||''};
     const statusByTab={ativas:initialTab==='ativas'?(initialQuery.get('situacao')||''):'',historico:initialTab==='historico'?(initialQuery.get('situacao')||''):''};
@@ -601,7 +604,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fadeOnScroll($('lista-rotas'));
     const ico=(nome,classe='h-5 w-5')=>`<svg class="${classe}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
     function aplicarEstadoVazio() {
-        const semAtivas=tab==='ativas' && possuiRotas.ativas===false;
+        const semAtivas=tab==='ativas' && possuiRotas.ativas===false && !heldRoute();
         const semHistorico=tab==='historico' && possuiRotas.historico===false;
         $('vazio-ativas').classList.toggle('hidden',!semAtivas);
         $('vazio-historico').classList.toggle('hidden',!semHistorico);
@@ -612,7 +615,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if(semAtivas){$('lista-rotas').innerHTML='';$('mensagem-mapa').textContent='';}
     }
     function renderCards(cards, append=false) {
-        const previousCards=routeCards;
+        const previousCards=routeCards, held=heldRoute();
+        if(held && !cards.some(r=>String(r.id)===String(held.id)))cards=[held,...cards];
         routeCards = append ? routeCards.concat(cards) : cards;
         const sameActiveCards=tab==='ativas' && !append && renderedActivePage===page
             && previousCards.length===routeCards.length
@@ -621,6 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return String(old.id)===String(current.id)
                     && imageCacheKey(old.veiculo_foto)===imageCacheKey(current.veiculo_foto)
                     && imageCacheKey(old.motorista_foto)===imageCacheKey(current.motorista_foto)
+                    && old.revisada===current.revisada
                     && old.placa===current.placa
                     && old.motorista===current.motorista
                     && old.inicio===current.inicio;
@@ -628,7 +633,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sameActiveCards) {
             routeCards.forEach(route=>{
                 const badge=$('rota-card-'+route.id)?.querySelector('[data-route-status]');
-                if (!badge) return;
+                if (!badge || route.revisada) return;
                 const status=route.interrompida?'Interrompida':route.gps_status==='atualizado'?'Em andamento':'Sem sinal';
                 badge.textContent=status;
                 badge.className=`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${route.interrompida?'bg-rose-100 text-rose-800':'bg-emerald-100 text-emerald-800'}`;
@@ -1776,6 +1781,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     updatePendingNotice();
     document.addEventListener('interruption-reviewed',updatePendingNotice);
+    document.addEventListener('interruption-reviewed',event=>{
+        const card=tab==='ativas' && routeCards.find(r=>String(r.id)===String(event.detail.rotaId));
+        if(card && String(selected)===String(card.id))reviewedRoute={...card,ativa:false,revisada:true,gps_status:'historica'};
+        fetchData();
+    });
     let currentSlide=0;
     const showSlide=index=>{
         const slides=[...document.querySelectorAll('.interrupcao-slide')];
