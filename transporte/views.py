@@ -39,6 +39,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from monitoramento.models import Evento, OcorrenciaTransporte
 import base64
+from pathlib import Path
 import binascii
 import math
 import numpy as np
@@ -170,10 +171,14 @@ def finalizar_rota(request):
 
 
 MAXIMO_IMAGENS_REVISAO = 3
+TAMANHO_MAXIMO_IMAGEM_REVISAO = 3 * 1024 * 1024
+FORMATOS_IMAGEM_REVISAO = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG'}
 
 
 def _imagem_valida(arquivo):
-    if arquivo.size > 5 * 1024 * 1024:
+    # A extensão vai para o nome salvo, então ela precisa corresponder ao conteúdo.
+    esperado = FORMATOS_IMAGEM_REVISAO.get(Path(arquivo.name).suffix.lower())
+    if not esperado or arquivo.size > TAMANHO_MAXIMO_IMAGEM_REVISAO:
         return False
     try:
         imagem = Image.open(arquivo)
@@ -182,7 +187,7 @@ def _imagem_valida(arquivo):
         return False
     finally:
         arquivo.seek(0)
-    return imagem.format in {'JPEG', 'PNG', 'WEBP'}
+    return imagem.format == esperado
 
 
 def _registro_da_revisao(rota, ver_imagens):
@@ -236,7 +241,7 @@ def resolver_rota_interrompida(request, rota_id):
     if len(imagens) > MAXIMO_IMAGENS_REVISAO:
         return erro_revisao(f'Anexe no máximo {MAXIMO_IMAGENS_REVISAO} imagens.')
     if not all(_imagem_valida(imagem) for imagem in imagens):
-        return erro_revisao('Cada anexo deve ser uma imagem JPG, PNG ou WEBP de até 5 MB.')
+        return erro_revisao('Cada anexo deve ser uma imagem PNG ou JPG de até 3 MB.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(

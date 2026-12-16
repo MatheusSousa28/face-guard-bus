@@ -1088,7 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const next=(data.pontos_trecho||[]).find(point=>forecast[point.id]);
             if(next)facts.push(fact('pin','Próximo ponto',`${next.nome}, às ${forecast[next.id].horario}`));
         } else facts.push(fact('user-plus','Embarques',r.embarques),fact('flag','Fim da viagem',r.fim||'Não informado'));
-        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><button type="button" data-alternar-detalhes aria-controls="detalhes-rota" aria-expanded="${detailsOpen}" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} ${detailsOpen?'Ocultar detalhes':'Ver detalhes da viagem'}</button></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
+        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><div class="flex flex-col items-stretch gap-2"><button type="button" data-alternar-detalhes aria-controls="detalhes-rota" aria-expanded="${detailsOpen}" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} ${detailsOpen?'Ocultar detalhes':'Ver detalhes da viagem'}</button>${r.ativa&&r.interrompida&&$('resumo-monitoramento')?`<button type="button" data-revisar="${r.id}" class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700">${ico('alert','h-4 w-4')} Revisar agora</button>`:''}</div></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
         box.classList.remove('hidden');
         // Só redesenha quando algo muda, para o botão não perder o foco a cada atualização.
         if(html!==summaryHtml){summaryHtml=html;box.innerHTML=html;}
@@ -1101,14 +1101,17 @@ document.addEventListener('DOMContentLoaded', () => {
         $('resumo-viagem').querySelector('[data-alternar-detalhes]')?.focus({preventScroll:true});
         if(detailsOpen)$('detalhes-rota').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     });
-    document.addEventListener('click',event=>{
-        const button=event.target.closest('[data-ir-para]');
-        const target=button && $(button.dataset.irPara);
-        if(!target)return;
+    function highlightSection(target) {
         target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
         const highlight=['ring-4','ring-amber-400'];
         target.classList.add(...highlight);
         setTimeout(()=>target.classList.remove(...highlight),2000);
+    }
+    document.addEventListener('click',event=>{
+        const button=event.target.closest('[data-ir-para]');
+        const target=button && $(button.dataset.irPara);
+        if(!target)return;
+        highlightSection(target);
     });
     // Desenha pontos da rota, início, fim e paradas; devolve só o que de fato foi para o mapa.
     function addRoutePoints(data) {
@@ -1153,7 +1156,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if(far(first,points[0]))add(points.length?'gpsStart':'start',[first.latitude,first.longitude],points.length?MAP_PINS.gpsStart.label:'Início do trajeto',[r.inicio||'Horário não informado']);
             // Com o ônibus no mapa, ele próprio marca a posição atual.
             const onMap=data.posicoes_ativas?.some(position=>String(position.rota_id)===String(r.id));
-            if(path.length>1&&!onMap){
+            // Na interrompida, onde o sinal parou importa mesmo que seja junto da chegada.
+            if(r.interrompida&&!onMap)end=add('last',[last.latitude,last.longitude],'Último GPS recebido',[r.ultima_atualizacao||'Horário não informado']);
+            else if(path.length>1&&!onMap){
                 if(r.ativa)end=add('last',[last.latitude,last.longitude],MAP_PINS.last.label,[r.ultima_atualizacao||'Horário não informado']);
                 else if(far(last,arrival))end=add(arrival?'gpsEnd':'finish',[last.latitude,last.longitude],arrival?MAP_PINS.gpsEnd.label:'Fim da viagem',[r.fim||'Horário não informado']);
             }
@@ -1704,6 +1709,25 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     $('pagina-anterior').onclick=()=>{if(page>1){showRouteListLoading();stopSelectedPositionPolling();page--;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
     $('pagina-proxima').onclick=()=>{if(page<pages){showRouteListLoading();stopSelectedPositionPolling();page++;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
+    // Leva ao card de revisão já mostrando a viagem escolhida.
+    function goToReview(routeId) {
+        const slides=[...document.querySelectorAll('.interrupcao-slide')];
+        const index=slides.findIndex(slide=>slide.querySelector(`form[action*="/rotas/${routeId}/"]`));
+        if(index<0){
+            // Interrompida depois que a página abriu: recarrega para o card incluir a viagem.
+            const url=new URL(location.href);
+            if(url.searchParams.has('revisar'))return;
+            url.searchParams.set('revisar',routeId);
+            location.assign(url);
+            return;
+        }
+        showSlide(index);
+        highlightSection($('resumo-monitoramento'));
+    }
+    document.addEventListener('click',event=>{
+        const button=event.target.closest('[data-revisar]');
+        if(button)goToReview(button.dataset.revisar);
+    });
     function updatePendingNotice() {
         const notice=$('aviso-pendentes');
         if(!notice)return;
@@ -1732,6 +1756,14 @@ document.addEventListener('DOMContentLoaded', () => {
     $('proxima-interrupcao')?.addEventListener('click',()=>showSlide(currentSlide+1));
     document.addEventListener('interruption-reviewed',()=>showSlide(0));
     changeTab(tab,true);
+    // Volta da recarga pedida pelo "Revisar agora". O parâmetro sai antes, para não repetir.
+    const review=initialQuery.get('revisar');
+    if(review){
+        const url=new URL(location.href);
+        url.searchParams.delete('revisar');
+        history.replaceState(history.state,'',url);
+        if(document.querySelector(`.interrupcao-slide form[action*="/rotas/${CSS.escape(review)}/"]`))goToReview(review);
+    }
 });
 </script>
 {% endblock %}

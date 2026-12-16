@@ -338,9 +338,12 @@ def gerar_historico(dias=1, agora=None):
                     responsaveis_notificados_revisao=True,
                 )
                 vinculos = _vinculos(programacao, data)
-                pontos += _pontos(rota, trajeto, duracao, 0, duracao)
-                eventos += _eventos(rota, viagem, vinculos, duracao, duracao + 60)
-                _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao)
+                # Na interrompida nada é registrado depois que o sinal se perde.
+                gravado = duracao // 2 if revisada else duracao
+                pontos += _pontos(rota, trajeto, duracao, 0, gravado)
+                eventos += _eventos(rota, viagem, vinculos, duracao, gravado if revisada else duracao + 60)
+                if not revisada:
+                    _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao)
 
         Localizacao.objects.bulk_create(pontos, batch_size=2000)
         Evento.objects.bulk_create(eventos, batch_size=1000)

@@ -14,7 +14,7 @@ from PIL import Image
 from alunos.models import Aluno
 from monitoramento.models import Evento
 from usuarios.models import Instituicao, Motorista, Responsavel, Usuario
-from .models import ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo
+from .models import Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo
 
 
 def imagem(nome='foto.png'):
@@ -91,6 +91,22 @@ class RegistroDaRevisaoTests(TestCase):
         rota.refresh_from_db()
         self.assertTrue(rota.ativa)
 
+    def test_aceita_so_png_e_jpg_de_ate_3_mb(self):
+        def anexo(nome, formato, sobra=0):
+            buffer = BytesIO()
+            Image.new('RGB', (4, 4)).save(buffer, formato)
+            return SimpleUploadedFile(nome, buffer.getvalue() + bytes(sobra))
+
+        rota = self.interrompida()
+        for recusado in (
+            anexo('foto.webp', 'WEBP'), anexo('foto.png', 'WEBP'), anexo('foto.html', 'PNG'),
+            anexo('foto.png', 'PNG', sobra=3 * 1024 * 1024),
+        ):
+            self.assertEqual(self.revisar(rota, imagens=[recusado]).status_code, 400, recusado.name)
+        aceitos = [anexo('a.png', 'PNG'), anexo('b.jpg', 'JPEG'), anexo('c.JPEG', 'JPEG')]
+        self.assertEqual(self.revisar(rota, imagens=aceitos).status_code, 200)
+        self.assertEqual(rota.imagens_revisao.count(), 3)
+
     def test_ciencia_registra_autor_e_data(self):
         rota = self.interrompida(ativa=False)
         self.client.force_login(self.escola)
@@ -156,3 +172,27 @@ class NomesDosPontosTests(TestCase):
         demonstracao.refresh_from_db()
         real.refresh_from_db()
         self.assertEqual((demonstracao.nome, real.nome), ('Rua A', 'Rua A, ponto 2'))
+
+
+class RegistrosDaInterrompidaTests(TestCase):
+    def test_migracao_corta_o_que_veio_depois_da_perda_do_sinal(self):
+        usuario = Usuario.objects.create_user(username='m', email='m@example.test', password='senha-teste-123')
+        motorista = Motorista.objects.create(usuario=usuario, cpf='33333333333')
+        veiculo = Veiculo.objects.create(modelo='Ônibus', capacidade=20, placa='BBB1B11', cor='Azul')
+        perdido = timezone.now() - timedelta(hours=1)
+        migracao = import_module('transporte.migrations.0015_interrompidas_sem_registro_apos_a_perda_do_sinal')
+
+        def viagem(observacao):
+            rota = Rota.objects.create(
+                veiculo=veiculo, motorista=motorista, ativa=False, interrompida=True,
+                inicio=perdido - timedelta(minutes=10), interrompida_em=perdido,
+                observacao_resolucao=observacao,
+            )
+            for minutos in (-5, 5):
+                ponto = Localizacao.objects.create(rota=rota, latitude=-16, longitude=-48)
+                Localizacao.objects.filter(pk=ponto.pk).update(timestamp=perdido + timedelta(minutes=minutos))
+            return rota
+
+        gerada, manual = viagem(migracao.OBSERVACAO), viagem('Revisada por uma pessoa.')
+        migracao.cortar_registros(apps, SimpleNamespace(connection=connection))
+        self.assertEqual((gerada.coordenadas.count(), manual.coordenadas.count()), (1, 2))
