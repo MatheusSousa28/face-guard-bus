@@ -26,12 +26,17 @@ class Command(BaseCommand):
         responsavel = os.environ.get('SIMULACAO_RESPONSAVEL', '')
         if simulacao.preparar_cenario(responsavel_email=responsavel):
             self.stdout.write('Cenário de demonstração preparado.')
-        simulacao.recolher()
+        # Os ônibus deixados pela execução anterior são recolhidos dentro do laço: durante
+        # uma publicação o servidor antigo ainda grava posições e a primeira tentativa falha.
+        recolhido = False
         rodando, proxima_manutencao = False, 0
         while True:
             espera = options['intervalo']
             try:
                 close_old_connections()
+                if not recolhido:
+                    simulacao.recolher()
+                    recolhido = True
                 if segundos_sem_atividade() > OCIOSO_APOS:
                     if rodando:
                         simulacao.recolher()

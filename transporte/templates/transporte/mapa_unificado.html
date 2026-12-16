@@ -28,6 +28,7 @@
     .route-page-buttons { display:flex; width:100%; justify-content:space-between; gap:.5rem; }
     .route-event-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
     .route-map-legend:empty { display:none; }
+    #detalhes-rota[data-recolhido] { display:none; }
     /* Esmaece só a borda onde ainda há conteúdo para rolar. */
     .rolagem-suave { --fade-top:0px; --fade-bottom:0px; overflow-y:auto; -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--fade-top),#000 calc(100% - var(--fade-bottom)),transparent); mask-image:linear-gradient(to bottom,transparent,#000 var(--fade-top),#000 calc(100% - var(--fade-bottom)),transparent); }
     #lista-rotas { max-height:52vh; }
@@ -227,7 +228,7 @@
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
         </section>
     </div>
-    <section id="detalhes-rota" class="route-detail-card mt-4 scroll-mt-24 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
+    <section id="detalhes-rota" data-recolhido class="route-detail-card mt-4 scroll-mt-24 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
     {% if user.instituicao or user.is_superuser %}
     <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
     {% endif %}
@@ -1056,6 +1057,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         openBalloons.forEach(fitBalloon);
         renderSummary();
+        const eta=$('detalhes-rota').querySelector(`[data-eta="${lastSelectedRouteData?.rota?.id}"]`);
+        if(eta)eta.innerHTML=arrivalAtDestination(lastSelectedRouteData);
+    }
+    // Os detalhes começam recolhidos a cada viagem escolhida.
+    let detailsOpen=false, detailsRouteId=null;
+    const showDetails=()=>$('detalhes-rota').toggleAttribute('data-recolhido',!detailsOpen);
+    function arrivalAtDestination(data) {
+        const forecast=data.previsao_pontos;
+        if(!forecast)return 'Calculando…';
+        const end=forecast.pontos.fim;
+        if(end)return `às ${safe(end.horario)}, em cerca de ${duration(end.minutos*60)}`;
+        if(forecast.motivo)return `Sem previsão. ${safe(forecast.motivo)}`;
+        return 'O ônibus já chegou ao destino';
     }
     // Essencial da viagem junto do mapa, para ninguém pensar que a seleção não trouxe mais nada.
     let summaryHtml='';
@@ -1071,11 +1085,19 @@ document.addEventListener('DOMContentLoaded', () => {
             const next=(data.pontos_trecho||[]).find(point=>forecast[point.id]);
             if(next)facts.push(fact('pin','Próximo ponto',`${next.nome}, às ${forecast[next.id].horario}`));
         } else facts.push(fact('user-plus','Embarques',r.embarques),fact('flag','Fim da viagem',r.fim||'Não informado'));
-        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><button type="button" data-ir-para="detalhes-rota" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} Ver detalhes da viagem</button></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
+        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><button type="button" data-alternar-detalhes aria-controls="detalhes-rota" aria-expanded="${detailsOpen}" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} ${detailsOpen?'Ocultar detalhes':'Ver detalhes da viagem'}</button></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
         box.classList.remove('hidden');
         // Só redesenha quando algo muda, para o botão não perder o foco a cada atualização.
         if(html!==summaryHtml){summaryHtml=html;box.innerHTML=html;}
     }
+    document.addEventListener('click',event=>{
+        if(!event.target.closest('[data-alternar-detalhes]'))return;
+        detailsOpen=!detailsOpen;
+        showDetails();
+        renderSummary();
+        $('resumo-viagem').querySelector('[data-alternar-detalhes]')?.focus({preventScroll:true});
+        if(detailsOpen)$('detalhes-rota').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+    });
     document.addEventListener('click',event=>{
         const button=event.target.closest('[data-ir-para]');
         const target=button && $(button.dataset.irPara);
@@ -1161,6 +1183,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderDetails(data,{focusMap=false}={}) {
         if (!data.rota) return;
         lastSelectedRouteData=data;
+        if(detailsRouteId!==data.rota.id){detailsRouteId=data.rota.id;detailsOpen=false;}
+        showDetails();
+        const eventsOpen=$('detalhes-rota').querySelector(`[data-eventos="${data.rota.id}"]`)?.open;
         const r = data.rota, color = routeColor(r.id), listKey=key=>`rota-${r.id}-${key}`;
         const oldImages=new Map();
         $('detalhes-rota').querySelectorAll('img[data-image-url]').forEach(image=>{
@@ -1194,11 +1219,10 @@ document.addEventListener('DOMContentLoaded', () => {
         $('detalhes-rota').classList.remove('hidden');
         $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl','bg-white object-contain p-0.5')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.sentido?` · ${safe(r.sentido)}`:''}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.revisada?'Revisada':r.interrompida?(r.ativa?'Interrompida':'Encerrada automaticamente'):r.ativa?'Em andamento':'Concluída'}</span></div>
          ${reviewSection(r.revisao)}
-         <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span class="inline-flex items-center gap-1">${ico('clock','h-3.5 w-3.5')} ${safe(r.inicio||'Início n/d')}</span><span class="inline-flex items-center gap-1">${ico('hourglass','h-3.5 w-3.5')} ${duration(r.duracao_segundos)}</span><span data-selected-gps-status class="inline-flex items-center gap-1">${ico('signal','h-3.5 w-3.5')} ${gpsLabel(r)}</span><span class="inline-flex items-center gap-1">${ico('flag','h-3.5 w-3.5')} ${safe(r.fim||'Em andamento')}</span></div></div>
+         <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span class="inline-flex items-center gap-1">${ico('clock','h-3.5 w-3.5')} ${safe(r.inicio||'Início n/d')}</span><span class="inline-flex items-center gap-1">${ico('hourglass','h-3.5 w-3.5')} ${duration(r.duracao_segundos)}</span><span data-selected-gps-status class="inline-flex items-center gap-1">${ico('signal','h-3.5 w-3.5')} ${gpsLabel(r)}</span><span class="inline-flex items-center gap-1">${ico('flag','h-3.5 w-3.5')} ${safe(r.fim||'Em andamento')}</span></div>${r.ativa&&!r.interrompida?`<div class="flex w-full items-center gap-3 border-t border-slate-200 pt-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico('flag')}</span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Chegada estimada ao destino</p><p data-eta="${r.id}" class="break-words text-sm font-semibold text-slate-900">${arrivalAtDestination(data)}</p></div></div>`:''}</div>
           <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">${[['user-plus','Embarques',r.embarques,'#1e3a8a','registros'],['user-minus','Desembarques',r.desembarques,'#1d4ed8','registros'],['users','A bordo',`${r.passageiros_presentes ?? board.length}/${maximumCapacity}`,'#0ea5e9','presentes / capacidade máxima'],['ticket','Vagas reservadas',`${r.vagas_reservadas ?? 0}/${maximumCapacity}`,'#3b82f6','vínculos / capacidade máxima'],['child','Alunos na execução',r.total_alunos,'#0369a1','alunos únicos com eventos']].map(([icon,label,value,accent,description])=>`<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${label}</span><span class="text-gray-500">${ico(icon,'h-4 w-4')}</span></div><p class="mt-1 text-xl font-bold">${value}</p><p class="mt-0.5 text-[10px] text-gray-500">${description}</p></article>`).join('')}</div>
-         ${segmentSection(r.ocupacao_trechos,maximumCapacity)}
-        <div class="mt-5 grid gap-5 lg:grid-cols-3"><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${r.ativa?`${ico('users','h-5 w-5 text-emerald-600')} A bordo agora`:`${ico('user-minus','h-5 w-5 text-emerald-600')} Desembarcaram`} <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">${(r.ativa?board:left).length}</span></h3>${paginatedList(r.ativa?board:left,listKey('board'),studentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('ticket','h-5 w-5 text-amber-600')} Alunos previstos <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">${planned.length}</span></h3>${paginatedList(planned,listKey('planned'),plannedStudentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('child','h-5 w-5 text-violet-600')} Passaram pela viagem <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">${history.length}</span></h3>${paginatedList(history,listKey('history'),studentList)}</section></div>
-         <section class="mt-5 rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('clock','h-5 w-5 text-slate-600')} Eventos da viagem <span class="text-xs font-normal text-gray-500">${data.eventos.length}</span></h3>${paginatedList(groupedEvents,listKey('events'),eventList)}</section>
+        <div class="mt-5 grid gap-5 ${r.ocupacao_trechos?.length?'lg:grid-cols-2':'lg:grid-cols-3'}">${segmentSection(r.ocupacao_trechos,maximumCapacity)}<section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${r.ativa?`${ico('users','h-5 w-5 text-emerald-600')} A bordo agora`:`${ico('user-minus','h-5 w-5 text-emerald-600')} Desembarcaram`} <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">${(r.ativa?board:left).length}</span></h3>${paginatedList(r.ativa?board:left,listKey('board'),studentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('ticket','h-5 w-5 text-amber-600')} Alunos previstos <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">${planned.length}</span></h3>${paginatedList(planned,listKey('planned'),plannedStudentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('child','h-5 w-5 text-violet-600')} Passaram pela viagem <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">${history.length}</span></h3>${paginatedList(history,listKey('history'),studentList)}</section></div>
+         <details data-eventos="${r.id}" class="group mt-5 rounded-xl border p-4"${eventsOpen?' open':''}><summary class="flex cursor-pointer list-none items-center gap-2 font-bold [&::-webkit-details-marker]:hidden">${ico('clock','h-5 w-5 text-slate-600')} Eventos da viagem <span class="text-xs font-normal text-gray-500">${data.eventos.length}</span><span class="ml-auto flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-blue-700 shadow-sm transition group-open:rotate-180" aria-hidden="true"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></summary><div class="mt-3">${paginatedList(groupedEvents,listKey('events'),eventList)}</div></details>
         ${r.ocorrencias?`<p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">${r.ocorrencias} ocorrência(s) de face desconhecida registradas.</p>`:''}`;
         $('detalhes-rota').querySelectorAll('img[data-image-url]').forEach(image=>{
             const matches=oldImages.get(image.dataset.imageUrl);
@@ -1246,7 +1270,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const share=capacity?Math.min(100,Math.round(segment.alunos/capacity*100)):0, full=segment.alunos>capacity;
             return `<li class="ml-[13px] border-l-2 border-slate-300 py-2 pl-7"><div class="flex items-baseline justify-between gap-3 text-xs"><span class="font-bold ${full?'text-red-700':'text-gray-900'}">${segment.alunos} aluno${segment.alunos===1?'':'s'}</span><span class="text-gray-500">${capacity} vagas</span></div><div class="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label="${segment.alunos} de ${capacity} vagas reservadas"><span class="block h-full rounded-full ${full?'bg-red-600':'bg-blue-600'}" style="width:${share}%"></span></div></li>`;
         };
-        return `<section class="mt-5 rounded-xl border p-4"><h3 class="font-bold">Lotação prevista por trecho</h3><p class="mb-4 text-xs text-gray-500">Quantos alunos têm vaga reservada entre um ponto e o próximo.</p><ol class="max-w-xl">${segments.map((segment,index)=>stop(index,segment.de)+bar(segment)).join('')}${stop(segments.length,segments[segments.length-1].ate)}</ol></section>`;
+        return `<section class="rounded-xl border p-4"><h3 class="font-bold">Lotação prevista por trecho</h3><p class="mb-4 text-xs text-gray-500">Quantos alunos têm vaga reservada entre um ponto e o próximo.</p><ol class="max-w-xl">${segments.map((segment,index)=>stop(index,segment.de)+bar(segment)).join('')}${stop(segments.length,segments[segments.length-1].ate)}</ol></section>`;
     }
     function paginatedList(items, key, renderer) {
         if (!items.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum registro.</p>';
