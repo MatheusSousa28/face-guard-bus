@@ -10,7 +10,7 @@ from usuarios.models import Instituicao, Motorista, RegistroAuditoria, Responsav
 from .models import (
     Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
 )
-from .previsao import Trajeto, calcular_previsao, calcular_progresso
+from .previsao import Trajeto, calcular_previsao, calcular_progresso, prever_pontos
 
 
 class PrevisaoRotaTests(TestCase):
@@ -91,6 +91,25 @@ class PrevisaoRotaTests(TestCase):
         self.posicionar_onibus(-47.99)
         depois = timezone.now() + timedelta(minutes=3)
         self.assertFalse(calcular_previsao(self.rota, agora=depois)['disponivel'])
+
+    def test_pontos_ainda_nao_alcancados_recebem_estimativa(self):
+        self.posicionar_onibus(-47.98)
+        *_, escola = self.rota.viagem.programacao.rota.paradas.all()
+        pontos = prever_pontos(self.rota)['pontos']
+        self.assertEqual(set(pontos), {str(escola.pk), 'fim'})
+        self.assertEqual(pontos[str(escola.pk)]['minutos'], 10)
+
+    def test_pontos_pendentes_sem_sinal_informam_o_motivo(self):
+        self.posicionar_onibus(-47.98)
+        previsao = prever_pontos(self.rota, agora=timezone.now() + timedelta(minutes=3))
+        self.assertIn('Sem sinal', previsao['motivo'])
+        self.assertEqual(set(previsao['pontos'].values()), {None})
+
+    def test_api_de_posicao_envia_a_previsao_dos_pontos(self):
+        self.posicionar_onibus(-47.98)
+        self.client.force_login(self.responsavel.usuario)
+        dados = self.client.get(reverse('api_posicao_rota', args=(self.rota.pk,))).json()
+        self.assertIn('fim', dados['previsao_pontos']['pontos'])
 
     def test_progresso_nao_salta_para_a_volta_na_mesma_rua(self):
         ida_e_volta = Trajeto([[-16, -48.00], [-16, -47.96], [-16.0001, -48.00]])

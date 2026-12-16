@@ -12,6 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from .models import (
+    ImagemRevisao,
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Localizacao,
     Veiculo, Viagem, VinculoTransporte,
 )
@@ -28,7 +29,7 @@ from .services import (
     validar_disponibilidade_programacao,
     validar_conflito_viagem,
 )
-from .previsao import calcular_previsao
+from .previsao import calcular_previsao, prever_pontos
 from usuarios.models import Motorista
 from usuarios.monitoramento import obter_contexto_monitoramento
 from alunos.models import Aluno
@@ -168,6 +169,46 @@ def finalizar_rota(request):
     return redirect('home')
 
 
+MAXIMO_IMAGENS_REVISAO = 3
+
+
+def _imagem_valida(arquivo):
+    if arquivo.size > 5 * 1024 * 1024:
+        return False
+    try:
+        imagem = Image.open(arquivo)
+        imagem.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return False
+    finally:
+        arquivo.seek(0)
+    return imagem.format in {'JPEG', 'PNG', 'WEBP'}
+
+
+def _registro_da_revisao(rota, ver_imagens):
+    """Como uma viagem interrompida foi encerrada; None para as demais."""
+    if rota.ativa or not rota.interrompida:
+        return None
+
+    def autor(usuario):
+        return (usuario.get_full_name() or usuario.email) if usuario else ''
+
+    def quando(momento):
+        return timezone.localtime(momento).strftime('%d/%m/%Y %H:%M') if momento else ''
+
+    if rota.resolvida_em:
+        imagens = rota.imagens_revisao.all() if ver_imagens else []
+        return {
+            'tipo': 'revisao', 'por': autor(rota.resolvida_por), 'em': quando(rota.resolvida_em),
+            'observacao': rota.observacao_resolucao,
+            'imagens': [item.imagem.url for item in imagens],
+        }
+    return {
+        'tipo': 'automatica', 'ciente': rota.instituicao_ciente_encerramento,
+        'por': autor(rota.ciente_por), 'em': quando(rota.ciente_em),
+    }
+
+
 @login_required(login_url='login')
 def resolver_rota_interrompida(request, rota_id):
     if request.method != 'POST':
@@ -191,6 +232,11 @@ def resolver_rota_interrompida(request, rota_id):
         return erro_revisao('Informe uma observação de até 500 caracteres para registrar a revisão da viagem.')
     if request.POST.get('confirmacao_seguranca') != 'on':
         return erro_revisao('Confirme que a situação dos alunos foi verificada antes de encerrar a viagem.')
+    imagens = request.FILES.getlist('imagens')
+    if len(imagens) > MAXIMO_IMAGENS_REVISAO:
+        return erro_revisao(f'Anexe no máximo {MAXIMO_IMAGENS_REVISAO} imagens.')
+    if not all(_imagem_valida(imagem) for imagem in imagens):
+        return erro_revisao('Cada anexo deve ser uma imagem JPG, PNG ou WEBP de até 5 MB.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
@@ -211,6 +257,8 @@ def resolver_rota_interrompida(request, rota_id):
         ])
         if rota.viagem_id:
             Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
+        for imagem in imagens:
+            ImagemRevisao.objects.create(rota=rota, imagem=imagem)
 
     if resposta_ajax:
         return JsonResponse({
@@ -253,7 +301,9 @@ def confirmar_ciencia_rota_encerrada(request, rota_id):
         if not rota:
             return erro_ciencia('Esta viagem não possui um aviso pendente de ciência.', 404)
         rota.instituicao_ciente_encerramento = True
-        rota.save(update_fields=['instituicao_ciente_encerramento'])
+        rota.ciente_por = request.user
+        rota.ciente_em = timezone.now()
+        rota.save(update_fields=['instituicao_ciente_encerramento', 'ciente_por', 'ciente_em'])
 
     if resposta_ajax:
         return JsonResponse({
@@ -541,6 +591,52 @@ def _pagina_da_rota(request, rotas):
     return ids.index(int(rota_id)) // ROTAS_POR_PAGINA + 1 if int(rota_id) in ids else None
 
 
+def _posicoes_no_mapa(rotas, agora):
+    """Última posição de cada ônibus das viagens ativas informadas."""
+    ultima = Localizacao.objects.filter(rota_id=OuterRef('pk')).order_by('-timestamp', '-pk')
+    rotas = list(
+        rotas.filter(ativa=True, veiculo__isnull=False)
+        .annotate(_posicao_id=Subquery(ultima.values('pk')[:1]))
+        .select_related('veiculo', 'motorista__usuario')
+    )
+    localizacoes = Localizacao.objects.in_bulk(
+        [rota._posicao_id for rota in rotas if rota._posicao_id],
+    )
+
+    def url_imagem(campo):
+        try:
+            return campo.url if campo else ''
+        except (ValueError, AttributeError):
+            return ''
+
+    posicoes = []
+    for rota in rotas:
+        posicao = localizacoes.get(rota._posicao_id)
+        if not posicao:
+            continue
+        posicoes.append({
+            'rota_id': rota.id,
+            'latitude': float(posicao.latitude),
+            'longitude': float(posicao.longitude),
+            'veiculo': str(rota.veiculo),
+            'placa': rota.veiculo.placa,
+            'cor': rota.veiculo.tom_azul,
+            'veiculo_foto': url_imagem(rota.veiculo.foto),
+            'motorista_foto': url_imagem(rota.motorista.foto_perfil) if rota.motorista_id else '',
+            'motorista': (
+                f"{rota.motorista.usuario.first_name} {rota.motorista.usuario.last_name}".strip()
+                if rota.motorista_id else 'Não informado'
+            ),
+            'gps_status': 'interrompida' if rota.interrompida else (
+                'atualizado' if agora - posicao.timestamp <= timedelta(seconds=90)
+                else 'sem_sinal'
+            ),
+            'atualizado_em': timezone.localtime(posicao.timestamp).strftime('%H:%M:%S'),
+            'inicio_iso': rota.inicio.isoformat() if rota.inicio else None,
+        })
+    return posicoes
+
+
 @login_required(login_url='login')
 def api_frota_mapa_unificada(request):
     usuario = request.user
@@ -617,8 +713,10 @@ def api_frota_mapa_unificada(request):
             rotas = rotas.filter(inicio__date__gte=data_inicio)
         if data_fim:
             rotas = rotas.filter(inicio__date__lte=data_fim)
-        if estado == 'interrompida':
-            rotas = rotas.filter(interrompida=True)
+        if estado == 'revisada':
+            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=False)
+        elif estado == 'encerrada':
+            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=True)
         elif estado == 'concluida':
             rotas = rotas.filter(interrompida=False)
         if termo:
@@ -634,7 +732,9 @@ def api_frota_mapa_unificada(request):
         rotas_filtradas = rotas
         total_historico = rotas_filtradas.count()
         resumo['concluidas'] = rotas_filtradas.filter(interrompida=False).count()
-        resumo['interrompidas'] = rotas_filtradas.filter(interrompida=True).count()
+        resumo['revisadas'] = rotas_filtradas.filter(
+            interrompida=True, resolvida_em__isnull=False,
+        ).count()
         resumo['embarques'] = Evento.objects.filter(
             rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
         ).count()
@@ -674,6 +774,9 @@ def api_frota_mapa_unificada(request):
                 Q(_ultima_gps_timestamp__isnull=True) | Q(_ultima_gps_timestamp__lt=limite_sinal)
             )
         rotas_filtradas = rotas
+        # Acompanhamento da visão geral: só as posições, sem refazer a lista e os indicadores.
+        if request.GET.get('somente_posicoes') == '1':
+            return JsonResponse({'posicoes_ativas': _posicoes_no_mapa(rotas_filtradas, agora)})
         total_ativas = rotas_filtradas.count()
         if not somente_lista:
             resumo['rotas_em_andamento'] = rotas_filtradas.filter(interrompida=False).count()
@@ -777,7 +880,7 @@ def api_frota_mapa_unificada(request):
             'trajeto_nome': item.viagem.programacao.rota.nome if item.viagem_id else '',
             'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
             'inicio': inicio, 'ativa': item.ativa, 'interrompida': item.interrompida,
-            'revisada': bool(not item.ativa and item.resolvida_por_id),
+            'revisada': bool(not item.ativa and item.resolvida_em),
             'gps_status': gps_status,
             'veiculo_foto': url_imagem(item.veiculo.foto) if item.veiculo_id else '',
             'motorista_foto': url_imagem(item.motorista.foto_perfil) if item.motorista_id else '',
@@ -797,28 +900,10 @@ def api_frota_mapa_unificada(request):
             'paginas': paginas_ativas,
         })
     posicoes_ativas = []
-    if rota and rota.ativa and rota.veiculo_id:
-        ultima_posicao = rota.coordenadas.order_by('-timestamp', '-pk').first()
-        if ultima_posicao:
-            posicoes_ativas.append({
-                'rota_id': rota.id,
-                'latitude': float(ultima_posicao.latitude),
-                'longitude': float(ultima_posicao.longitude),
-                'veiculo': str(rota.veiculo),
-                'placa': rota.veiculo.placa,
-                'cor': rota.veiculo.tom_azul,
-                'veiculo_foto': url_imagem(rota.veiculo.foto),
-                'motorista_foto': url_imagem(rota.motorista.foto_perfil) if rota.motorista_id else '',
-                'motorista': (
-                    f"{rota.motorista.usuario.first_name} {rota.motorista.usuario.last_name}".strip()
-                    if rota.motorista_id else 'Não informado'
-                ),
-                'gps_status': 'interrompida' if rota.interrompida else (
-                    'atualizado' if agora - ultima_posicao.timestamp <= timedelta(seconds=90)
-                    else 'sem_sinal'
-                ),
-                'atualizado_em': timezone.localtime(ultima_posicao.timestamp).strftime('%H:%M:%S'),
-            })
+    if rota is None and contexto != 'historico':
+        posicoes_ativas = _posicoes_no_mapa(rotas_filtradas, agora)
+    elif rota and rota.ativa:
+        posicoes_ativas = _posicoes_no_mapa(Rota.objects.filter(pk=rota.pk), agora)
 
     if rota is None:
         return JsonResponse({
@@ -1023,7 +1108,8 @@ def api_frota_mapa_unificada(request):
             'id': rota.id,
             'ativa': rota.ativa,
             'interrompida': rota.interrompida,
-            'revisada': bool(not rota.ativa and rota.resolvida_por_id),
+            'revisada': bool(not rota.ativa and rota.resolvida_em),
+            'revisao': _registro_da_revisao(rota, is_admin),
             'inicio': timezone.localtime(rota.inicio).strftime('%d/%m/%Y %H:%M:%S') if rota.inicio else None,
             'fim': timezone.localtime(rota.fim).strftime('%d/%m/%Y %H:%M:%S') if rota.fim else None,
             'duracao_segundos': max(0, int(((rota.fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,
@@ -1129,6 +1215,7 @@ def api_posicao_rota(request, rota_id):
         'rota_id': rota.pk,
         'ativa': rota.ativa,
         'interrompida': rota.interrompida,
+        'inicio_iso': rota.inicio.isoformat() if rota.inicio else None,
         'gps_status': 'atualizado' if gps_recente else 'sem_sinal',
         'posicao': {
             'latitude': float(ultima_posicao.latitude),
@@ -1136,6 +1223,7 @@ def api_posicao_rota(request, rota_id):
             'atualizado_em': timezone.localtime(ultima_posicao.timestamp).strftime('%H:%M:%S'),
             'id': ultima_posicao.pk,
         } if ultima_posicao else None,
+        'previsao_pontos': prever_pontos(rota),
     })
 
 
@@ -1174,7 +1262,10 @@ def api_filtros_monitoramento(request):
     is_responsavel = hasattr(usuario, 'responsavel')
     tipo = request.GET.get('tipo', '')
     termo = request.GET.get('q', '').strip()[:80]
-    if not termo:
+    # Com ``id``, devolve o nome de uma opção já escolhida (usado ao recarregar a página).
+    identificador = request.GET.get('id', '')[:18]
+    identificador = int(identificador) if identificador.isdecimal() else None
+    if not termo and identificador is None:
         return JsonResponse({'results': []})
 
     if tipo == 'aluno' and (is_admin or is_responsavel):
@@ -1183,22 +1274,31 @@ def api_filtros_monitoramento(request):
             alunos = alunos.filter(responsavel=usuario.responsavel)
         else:
             alunos = alunos.filter(is_aprovado=True)
+        busca = Q(pk=identificador) if identificador is not None else Q(nome__icontains=termo)
         resultados = [
             {'id': aluno.pk, 'label': aluno.nome}
-            for aluno in alunos.filter(nome__icontains=termo).order_by('nome', 'pk')[:25]
+            for aluno in alunos.filter(busca).order_by('nome', 'pk')[:25]
         ]
     elif tipo == 'motorista' and is_admin:
-        motoristas = Motorista.objects.filter(
-            deleted_at__isnull=True, usuario__is_active=True, usuario__is_aprovado=True,
-        ).filter(
-            Q(usuario__first_name__icontains=termo)
-            | Q(usuario__last_name__icontains=termo)
-        ).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name', 'pk')[:25]
+        if identificador is not None:
+            motoristas = Motorista.objects.filter(pk=identificador)
+        else:
+            motoristas = Motorista.objects.filter(
+                deleted_at__isnull=True, usuario__is_active=True, usuario__is_aprovado=True,
+            ).filter(
+                Q(usuario__first_name__icontains=termo)
+                | Q(usuario__last_name__icontains=termo)
+            )
+        motoristas = motoristas.select_related('usuario').order_by(
+            'usuario__first_name', 'usuario__last_name', 'pk',
+        )[:25]
         resultados = [{'id': pessoa.pk, 'label': pessoa.usuario.get_full_name()} for pessoa in motoristas]
     elif tipo == 'veiculo' and is_admin:
-        veiculos = Veiculo.objects.filter(
-            Q(modelo__icontains=termo) | Q(placa__icontains=termo)
-        ).order_by('modelo', 'placa', 'pk')[:25]
+        busca = (
+            Q(pk=identificador) if identificador is not None
+            else Q(modelo__icontains=termo) | Q(placa__icontains=termo)
+        )
+        veiculos = Veiculo.objects.filter(busca).order_by('modelo', 'placa', 'pk')[:25]
         resultados = [{'id': veiculo.pk, 'label': f'{veiculo.modelo} · {veiculo.placa}'} for veiculo in veiculos]
     else:
         return JsonResponse({'error': 'Filtro indisponível para este perfil.'}, status=403)

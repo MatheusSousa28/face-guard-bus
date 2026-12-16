@@ -94,6 +94,13 @@
         <p class="mt-1 text-sm text-gray-500">As viagens dos seus alunos aparecerão aqui</p>
         {% endif %}
     </div>
+    {% if user.instituicao or user.is_superuser %}
+    <div id="aviso-pendentes" class="mb-5 hidden flex-wrap items-center gap-3 rounded-2xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 shadow-sm" role="status">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-700 shadow-sm" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
+        <div class="min-w-0 flex-1 basis-48"><p data-aviso-titulo class="font-bold text-gray-900"></p><p class="text-xs text-gray-600">Viagens interrompidas aguardam a sua verificação.</p></div>
+        <button type="button" data-ir-para="resumo-monitoramento" class="rounded-lg bg-amber-800 px-4 py-2 text-sm font-bold text-white transition hover:bg-amber-900">Revisar agora</button>
+    </div>
+    {% endif %}
     <section id="indicadores" class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-live="polite"></section>
     <div id="monitoring-layout" class="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[350px_minmax(0,1fr)]">
         <aside id="painel-lista-rotas" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -102,7 +109,7 @@
                 <h2 id="titulo-lista" class="font-bold text-gray-900">Viagens em andamento</h2>
             </div>
             <div id="painel-lista-corpo" class="p-4">
-                <button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters-panel" class="mb-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">Exibir filtros de pesquisa</button>
+                <button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters-panel" class="mb-3 flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><span data-rotulo>Exibir filtros de pesquisa</span><span id="filters-count" class="hidden shrink-0 items-center gap-1.5 rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-bold text-white"></span></button>
                 <div id="filters-panel" class="monitor-filter-drawer" data-open="false" aria-hidden="true" inert>
                   <div class="monitor-filter-drawer-inner">
                     <label class="mb-1 block text-sm font-semibold text-gray-700" for="pesquisa-rota">Pesquisar viagem, ônibus ou motorista</label>
@@ -123,6 +130,7 @@
                                 <p><strong>Em andamento:</strong> viagem ativa que ainda não foi interrompida. Pode estar com GPS recente ou temporariamente sem sinal.</p>
                                 <p class="mt-2"><strong>Sem sinal:</strong> viagem ativa sem uma posição GPS nos últimos 90 segundos.</p>
                                 <p class="mt-2"><strong>Interrompida:</strong> sem posição GPS por 15 minutos; se nunca recebeu GPS, a contagem começa no início da viagem.</p>
+                                <p class="mt-2"><strong>Encerrada automaticamente:</strong> viagem interrompida sem alunos a bordo, fechada pelo sistema.</p>
                                 <p class="mt-2"><strong>Revisada:</strong> viagem interrompida que a instituição verificou e encerrou.</p>
                                 <p class="mt-2"><strong>Concluída:</strong> viagem encerrada normalmente, sem interrupção por falta de GPS.</p>
                             </div>
@@ -169,6 +177,7 @@
                         </div>
                     </div>
                 {% endif %}
+                    <button id="filters-search" type="button" class="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-search"/></svg> Buscar</button>
                   </div>
                 </div>
                 <p id="estado-lista" class="mb-2 text-sm text-gray-500" aria-live="polite"></p>
@@ -185,23 +194,32 @@
           </div>
         </aside>
         <section id="painel-mapa" class="flex min-h-[430px] min-w-0 flex-col">
-            <div id="mapa-frota-container" class="relative min-h-[380px] flex-1">
+            <div id="mapa-frota-container" class="relative scroll-mt-24 min-h-[380px] flex-1">
                 <div id="mapa-frota" class="z-0 h-full min-h-[380px] w-full rounded-xl border border-gray-200 shadow-sm"></div>
                 <div id="carregando-mapa" class="absolute inset-0 z-[1000] hidden items-center justify-center rounded-xl bg-white/75 backdrop-blur-[2px]" role="status" aria-live="polite">
                     <div class="rounded-xl bg-white px-6 py-4 text-center shadow-lg"><span class="text-sm font-bold text-slate-800">Carregando viagem...</span><div class="fleet-progress mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-blue-100"></div></div>
                 </div>
             </div>
-            <div id="previsao-rota" class="mt-3 hidden rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-slate-800">
+            <div id="resumo-viagem" class="mt-3 hidden rounded-2xl border border-gray-200 border-b-4 border-b-blue-700 bg-white p-4 shadow-sm"></div>
+            <div id="previsao-rota" class="mt-3 hidden rounded-2xl border border-gray-200 bg-white p-4 text-sm text-slate-800 shadow-sm">
                 {% csrf_token %}
-                <label class="flex cursor-pointer items-center justify-between gap-3">
-                    <span class="font-semibold">Estimativas de tempo com minha localização</span>
-                    <input id="previsao-ativar" type="checkbox" role="switch" data-no-validation-message="true" class="h-5 w-5 shrink-0 accent-blue-700">
+                <label class="flex cursor-pointer items-center gap-3">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-clock"/></svg></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-display text-base font-bold text-gray-900">Estimativa de chegada</span>
+                        <span class="block text-xs text-gray-500">Usar minha localização para calcular o tempo de espera</span>
+                    </span>
+                    <span class="relative inline-flex shrink-0">
+                        <input id="previsao-ativar" type="checkbox" role="switch" data-no-validation-message="true" class="peer sr-only">
+                        <span class="h-6 w-11 rounded-full bg-slate-300 transition peer-checked:bg-blue-700 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-700 peer-focus-visible:ring-offset-2 peer-disabled:opacity-50" aria-hidden="true"></span>
+                        <span class="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" aria-hidden="true"></span>
+                    </span>
                 </label>
-                <p id="previsao-estado" class="mt-1 text-xs text-slate-600" aria-live="polite"></p>
-                <div id="previsao-conteudo" class="mt-3 hidden border-t border-blue-200 pt-3">
-                    <p id="previsao-fim" class="font-semibold" aria-live="polite"></p>
-                    <div id="previsao-espera" class="mt-2" aria-live="polite"></div>
-                    <p class="mt-2 text-xs text-slate-500">Estimativa pelo trajeto, horário programado e GPS do ônibus. Não considera o trânsito.</p>
+                <p id="previsao-estado" class="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600" aria-live="polite"></p>
+                <div id="previsao-conteudo" class="mt-3 hidden">
+                    <div id="previsao-espera" aria-live="polite"></div>
+                    <div id="previsao-fim" class="mt-3" aria-live="polite"></div>
+                    <p class="mt-3 flex items-start gap-2 text-xs text-slate-500"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg><span>Estimativa pelo trajeto, horário programado e GPS do ônibus. Não considera o trânsito.</span></p>
                 </div>
             </div>
             <div id="legenda-mapa" class="route-map-legend mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600" aria-live="polite">
@@ -209,12 +227,18 @@
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
         </section>
     </div>
-    <section id="detalhes-rota" class="route-detail-card mt-4 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
+    <section id="detalhes-rota" class="route-detail-card mt-4 scroll-mt-24 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
     {% if user.instituicao or user.is_superuser %}
     <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
     {% endif %}
-    {% if user.instituicao or user.is_superuser %}<div id="resumo-monitoramento">{% include 'usuarios/_resumo_monitoramento.html' %}</div>{% endif %}
+    {% if user.instituicao or user.is_superuser %}<div id="resumo-monitoramento" class="scroll-mt-24 rounded-2xl">{% include 'usuarios/_resumo_monitoramento.html' %}</div>{% endif %}
 </div>
+<dialog id="imagens-revisao" class="w-[min(48rem,94vw)] rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/60" aria-labelledby="imagens-revisao-titulo">
+    <div class="p-4">
+        <div class="mb-3 flex items-center justify-between gap-3"><h2 id="imagens-revisao-titulo" class="font-display text-lg font-bold text-gray-900">Imagens da revisão</h2><button type="button" data-fechar-imagens class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Fechar</button></div>
+        <div data-imagens class="space-y-3"></div>
+    </div>
+</dialog>
 <div id="carregando-aba" data-lock-scroll class="fixed inset-0 z-[2000] hidden items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
     <div class="w-full max-w-sm rounded-2xl border border-slate-100 bg-white p-7 text-center shadow-2xl">
         <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-bus"/></svg></div>
@@ -325,10 +349,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const button=event.currentTarget, panel=$('filters-panel');
         const open=button.getAttribute('aria-expanded')!=='true';
         button.setAttribute('aria-expanded',String(open));
-        button.textContent=open?'Ocultar filtros de pesquisa':'Exibir filtros de pesquisa';
+        button.querySelector('[data-rotulo]').textContent=open?'Ocultar filtros de pesquisa':'Exibir filtros de pesquisa';
         panel.dataset.open=String(open);
         panel.setAttribute('aria-hidden',String(!open));
         panel.toggleAttribute('inert',!open);
+        if(!open)discardDraft();
         panel.addEventListener('transitionend',event=>{
             if(event.propertyName==='grid-template-rows')mapa.invalidateSize({pan:false});
         },{once:true});
@@ -341,6 +366,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const statusByTab={ativas:initialTab==='ativas'?(initialQuery.get('situacao')||''):'',historico:initialTab==='historico'?(initialQuery.get('situacao')||''):''};
     const datesByTab={ativas:{inicio:'',fim:''},historico:{inicio:initialQuery.get('data_inicio')||'',fim:initialQuery.get('data_fim')||''}};
     let localizarRota = Boolean(initialRoute && !initialQuery.get('pagina'));
+    // Os campos são um rascunho: a lista só usa o que foi aplicado em "Buscar".
+    let applied={};
+    const filterNames={};
+    const readFields=()=>{
+        const value=id=>$(id)?.value.trim()||'', date=id=>window.faceguardDateToIso?.($(id).value)||'';
+        return {q:value('pesquisa-rota'),situacao:value('filtro-situacao'),aluno:value('filtro-aluno'),motorista:value('filtro-motorista'),veiculo:value('filtro-veiculo'),data_inicio:date('data-inicio'),data_fim:date('data-fim')};
+    };
     ['aluno','motorista','veiculo'].forEach(key => {
         const input=$(`busca-${key}-filtro`), selectedFilter=$(`filtro-${key}`), options=$(`opcoes-${key}-filtro`);
         if(!input || !selectedFilter || !options)return;
@@ -358,10 +390,9 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         input.addEventListener('input',()=>{
             clearTimeout(timer);
-            const hadSelection=Boolean(selectedFilter.value);
-            if(hadSelection){selectedFilter.value='';page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();}
+            selectedFilter.value='';
             const query=input.value.trim();
-            if(!query){hideOptions();if(hadSelection)fetchData();return;}
+            if(!query){controller?.abort();hideOptions();return;}
             timer=setTimeout(async()=>{
                 controller?.abort();
                 controller=new AbortController();
@@ -384,15 +415,41 @@ document.addEventListener('DOMContentLoaded', () => {
             const option=event.target.closest('[data-filter-id]');
             if(!option)return;
             selectedFilter.value=option.dataset.filterId;
-            input.value=option.dataset.filterLabel;
-            page=1;selected=null;selectedByTab[tab]=null;
-            stopSelectedPositionPolling();
-            clearRouteLayers();layerBuses.clearLayers();
-            $('detalhes-rota').classList.add('hidden');
-            hideOptions();syncRouteUrl();showRouteListLoading();fetchData();
+            input.value=filterNames[`${key}:${selectedFilter.value}`]=option.dataset.filterLabel;
+            hideOptions();
         });
-        input.addEventListener('keydown',event=>{if(event.key==='Escape')hideOptions();});
+        // Texto digitado sem escolher uma opção não vale como filtro.
+        const discardTyped=()=>{
+            clearTimeout(timer);
+            controller?.abort();
+            if(!selectedFilter.value)input.value='';
+            hideOptions();
+        };
+        const field=input.closest(`[data-monitor-filter="${key}"]`);
+        field.addEventListener('focusout',event=>{if(!field.contains(event.relatedTarget))discardTyped();});
+        // Mantém o foco no campo ao clicar numa opção, inclusive onde o clique não foca botões.
+        options.addEventListener('mousedown',event=>{if(event.target.closest('[data-filter-id]'))event.preventDefault();});
+        input.addEventListener('keydown',event=>{
+            if(event.key==='Escape'){event.preventDefault();discardTyped();}
+        });
         document.addEventListener('click',event=>{if(!event.target.closest(`[data-monitor-filter="${key}"]`))hideOptions();});
+        // O endereço guarda só o código; ao recarregar, busca o nome de volta.
+        const savedId=selectedFilter.value;
+        if(savedId){
+            const url=new URL(filterApi);
+            url.search=new URLSearchParams({tipo:key,id:savedId}).toString();
+            fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'}})
+                .then(response=>{if(!response.ok)throw new Error();return response.json();})
+                .then(data=>{
+                    if(selectedFilter.value!==savedId)return;
+                    const found=data.results?.[0];
+                    if(found){input.value=filterNames[`${key}:${savedId}`]=found.label;return;}
+                    // Cadastro que não existe mais: o filtro sai, para o campo vazio não esconder viagens.
+                    selectedFilter.value=applied[key]='';
+                    reloadFiltered();
+                })
+                .catch(()=>{});
+        }
     });
     const routeColor = id => colors[(Number(id)-1)%colors.length];
     const imageCache = new Map();
@@ -457,35 +514,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const params = () => {
         const p = new URLSearchParams({contexto: tab === 'ativas' ? 'ativas' : 'historico'});
-        const dateIso=id=>window.faceguardDateToIso?.($(id).value)||'';
-        if ($('pesquisa-rota').value.trim()) p.set('q', $('pesquisa-rota').value.trim());
-        if ($('filtro-situacao').value) p.set('situacao', $('filtro-situacao').value);
-        ['aluno','motorista','veiculo'].forEach(key => { const filter=$(`filtro-${key}`); if(filter?.value)p.set(key,filter.value); });
+        ['q','situacao','aluno','motorista','veiculo'].forEach(key=>{if(applied[key])p.set(key,applied[key]);});
         p.set('pagina', String(page));
-        if (tab === 'historico') {
-            if (dateIso('data-inicio')) p.set('data_inicio', dateIso('data-inicio'));
-            if (dateIso('data-fim')) p.set('data_fim', dateIso('data-fim'));
-        }
+        if (tab === 'historico') ['data_inicio','data_fim'].forEach(key=>{if(applied[key])p.set(key,applied[key]);});
         return p;
     };
+    // Mostra no botão quantos filtros estão valendo, mesmo com os campos recolhidos.
+    function updateFilterCount() {
+        const values=['q','situacao','aluno','motorista','veiculo'].map(key=>applied[key]);
+        // O período conta como um filtro só e existe apenas no histórico.
+        if(tab==='historico')values.push(applied.data_inicio||applied.data_fim);
+        const total=values.filter(Boolean).length, badge=$('filters-count');
+        badge.classList.toggle('hidden',!total);
+        badge.classList.toggle('inline-flex',Boolean(total));
+        badge.innerHTML=total?`${ico('search','h-3.5 w-3.5')} ${total} ${total===1?'filtro':'filtros'}`:'';
+    }
     function syncRouteUrl() {
+        updateFilterCount();
         const url=new URL(location.href);
         url.searchParams.set('contexto',tab==='ativas'?'ativas':'historico');
         if(selected)url.searchParams.set('rota',selected);
         else url.searchParams.delete('rota');
         if(page>1)url.searchParams.set('pagina',String(page));
         else url.searchParams.delete('pagina');
-        if($('pesquisa-rota').value.trim())url.searchParams.set('q',$('pesquisa-rota').value.trim());
-        else url.searchParams.delete('q');
-        if($('filtro-situacao').value)url.searchParams.set('situacao',$('filtro-situacao').value);
-        else url.searchParams.delete('situacao');
-        ['aluno','motorista','veiculo'].forEach(key => { const filter=$(`filtro-${key}`); if(filter?.value)url.searchParams.set(key,filter.value); else url.searchParams.delete(key); });
-        if(tab==='historico'){
-            if(window.faceguardDateToIso?.($('data-inicio').value))url.searchParams.set('data_inicio',window.faceguardDateToIso($('data-inicio').value));
-            else url.searchParams.delete('data_inicio');
-            if(window.faceguardDateToIso?.($('data-fim').value))url.searchParams.set('data_fim',window.faceguardDateToIso($('data-fim').value));
-            else url.searchParams.delete('data_fim');
-        }
+        ['q','situacao','aluno','motorista','veiculo'].forEach(key=>{if(applied[key])url.searchParams.set(key,applied[key]);else url.searchParams.delete(key);});
+        if(tab==='historico')['data_inicio','data_fim'].forEach(key=>{if(applied[key])url.searchParams.set(key,applied[key]);else url.searchParams.delete(key);});
         history.replaceState({rota:selected,contexto:tab},'',url);
     }
     const duration = seconds => {
@@ -518,7 +571,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ] : [
             ['compass','Viagens exibidas',payload.total,'#1e3a8a'],
             ['check-circle','Concluídas',payload.resumo?.concluidas ?? '—','#1d4ed8'],
-            ['alert','Interrompidas',payload.resumo?.interrompidas ?? '—','#172554'],
+            ['shield','Revisadas',payload.resumo?.revisadas ?? '—','#172554'],
             ['user-plus','Embarques',payload.resumo?.embarques ?? '—','#3b82f6'],
             ['user-minus','Desembarques',payload.resumo?.desembarques ?? '—','#0369a1']
         ];
@@ -584,21 +637,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const routeList=$('lista-rotas'), firstRender=!routeList.querySelector('[data-rota]'), scrolled=routeList.scrollTop;
         if (!append) routeList.innerHTML = '';
         if (!routeCards.length) $('lista-rotas').innerHTML = '<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">Nenhuma viagem encontrada com esses filtros.</p>';
-        const visibleCards = tab === 'ativas'
-            ? routeCards
-            : routeCards;
+        // A viagem que está no mapa fica no topo; as demais mantêm a ordem.
+        const visibleCards=[...routeCards].sort((a,b)=>(String(b.id)===String(selected))-(String(a.id)===String(selected)));
         visibleCards.forEach(r => {
             if (append && $('rota-card-' + r.id)) return;
-            const status = r.revisada ? 'Revisada' : r.interrompida ? 'Interrompida' : r.ativa ? (r.gps_status === 'atualizado' ? 'Em andamento' : 'Sem sinal') : 'Concluída';
+            const status = r.revisada ? 'Revisada' : r.interrompida ? (r.ativa ? 'Interrompida' : 'Encerrada automaticamente') : r.ativa ? (r.gps_status === 'atualizado' ? 'Em andamento' : 'Sem sinal') : 'Concluída';
             const color = routeColor(r.id);
             const selectedCard = String(selected)===String(r.id);
             $('lista-rotas').insertAdjacentHTML('beforeend', `<button id="rota-card-${r.id}" type="button" data-rota="${r.id}" style="border-color:${selectedCard?color:''};--route-color:${color}" class="group w-full rounded-xl border-2 ${selectedCard?'bg-blue-50 shadow-sm':'border-gray-100 bg-white'} p-3 text-left transition hover:border-[var(--route-color)] hover:shadow-sm">
                 <span class="flex items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-12 w-12 rounded-xl','bg-white object-contain p-0.5')}<span class="min-w-0 flex-1"><strong class="block truncate text-sm text-gray-900" title="${safe(tripName(r))}">Viagem #${r.id} · ${safe(r.placa)}</strong><span class="mt-1 flex flex-wrap items-center gap-1">${directionBadge(r)}<span data-route-status class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-700'}">${status}</span></span>
                 <span class="mt-1 flex items-center gap-1.5 text-xs text-gray-500">${avatar(r.motorista_foto,r.motorista,'h-5 w-5')}<span class="truncate">${safe(r.motorista)}</span></span><span class="mt-1 flex items-center gap-1 text-[11px] text-gray-400">${ico('clock','h-3 w-3')} ${safe(r.inicio)}</span></span></span></button>`);
         });
-        $('lista-rotas').querySelectorAll('[data-rota]').forEach(b => b.onclick = () => selectRoute(b.dataset.rota));
-        const chosen=firstRender&&selected?$('rota-card-'+selected):null;
-        routeList.scrollTop=chosen?chosen.getBoundingClientRect().top-routeList.getBoundingClientRect().top-routeList.clientHeight/3:scrolled;
+        $('lista-rotas').querySelectorAll('[data-rota]').forEach(b => b.onclick = () => {selectRoute(b.dataset.rota);showWholeMap();});
+        routeList.scrollTop=firstRender?0:scrolled;
         if (tab === 'historico') {
             const shown = routeCards.length;
             $('contagem-rotas').textContent = `Exibindo ${shown} viagens de ${window.totalRotasHistorico || 0}`;
@@ -654,7 +705,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 $('detalhes-rota').classList.add('hidden');
                 $('legenda-mapa').innerHTML='';
-                $('mensagem-mapa').textContent = tab === 'ativas' ? 'Selecione uma viagem para exibir sua posição e trajeto no mapa.' : 'Selecione uma viagem histórica para carregar o trajeto completo.';
+                $('mensagem-mapa').textContent = tab === 'ativas' ? 'Todos os ônibus em viagem aparecem no mapa. Selecione uma viagem para ver o trajeto.' : 'Selecione uma viagem histórica para carregar o trajeto completo.';
                 if (tab === 'ativas' && data.posicoes_ativas.length && !mapFocusTimer) fitVehicles(data.posicoes_ativas);
                 else if (tab === 'historico') { clearRouteLayers(); }
             }
@@ -683,7 +734,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const routeId=String(pos.rota_id), existing=existingMarkers.get(routeId);
             if(existing) {
                 existing.setLatLng([pos.latitude,pos.longitude]);
-                if(!existing.isTooltipOpen())existing.setTooltipContent(vehicleTooltip(pos));
+                existing.options.pos=pos;
                 return;
             }
             const color = routeColor(pos.rota_id);
@@ -692,12 +743,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 iconSize:[42,50],iconAnchor:[21,45],tooltipAnchor:[0,-42]
             })});
             marker.options.routeId=routeId;
-            marker.bindTooltip(vehicleTooltip(pos),{sticky:true,className:'fleet-tooltip'});
+            marker.options.pos=pos;
+            // Montado ao abrir, para o tempo de rota e a localização virem atualizados.
+            marker.bindTooltip(()=>vehicleTooltip(marker.options.pos),{sticky:true,className:'fleet-tooltip'});
             marker.on('click',()=>selectRoute(pos.rota_id)).addTo(layerBuses);
         });
     }
     function vehicleTooltip(pos) {
-        return `<div class="flex items-center gap-2 p-3">${avatar(pos.veiculo_foto,pos.placa,'h-10 w-10 rounded-lg','bg-white object-contain p-0.5')}<div><strong>Viagem #${pos.rota_id} · ${safe(pos.placa)}</strong><div class="mt-1 text-xs text-slate-600">${safe(pos.motorista)} · ${safe(pos.atualizado_em)}</div></div></div>`;
+        const line=(symbol,label,value)=>`<div class="flex items-center gap-2.5">${symbol}<div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${label}</p><p class="text-xs font-semibold text-slate-900">${value}</p></div></div>`;
+        const badge=icon=>`<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico(icon,'h-4 w-4')}</span>`;
+        const start=pos.inicio_iso?new Date(pos.inicio_iso):null;
+        const running=start?`${duration(Math.max(0,Math.floor((Date.now()-start)/1000)))}, desde ${start.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`:'Não informado';
+        return `<div class="p-3"><div class="flex items-center gap-2.5 border-b border-slate-100 pb-2.5">${avatar(pos.veiculo_foto,pos.placa,'h-10 w-10 rounded-lg','bg-white object-contain p-0.5')}<strong>Viagem #${pos.rota_id} · ${safe(pos.placa)}</strong></div><div class="mt-2.5 space-y-2">${line(avatar(pos.motorista_foto,pos.motorista,'h-9 w-9'),'Motorista',safe(pos.motorista))}${line(badge('hourglass'),'Em rota há',running)}${line(badge('signal'),'Última localização recebida',`às ${safe(pos.atualizado_em)}`)}</div></div>`;
     }
     function fitVehicles(positions) {
         if (positions.length === 1) mapa.setView([positions[0].latitude,positions[0].longitude],14);
@@ -707,7 +764,7 @@ document.addEventListener('DOMContentLoaded', () => {
             else mapa.fitBounds(bounds,{padding:[60,60],maxZoom:14});
         }
     }
-    const MAP_REFOCUS_DELAY=15000;
+    const MAP_REFOCUS_DELAY=8000;
     function scheduleMapRefocus() {
         if(mapFocusTimer)clearTimeout(mapFocusTimer);
         mapFocusTimer=setTimeout(()=>{
@@ -984,13 +1041,58 @@ document.addEventListener('DOMContentLoaded', () => {
         const tone=event.tipo==='Embarque'?'text-emerald-700':'text-rose-700';
         return `<div class="flex items-center gap-2">${avatar(event.foto,event.aluno,'h-9 w-9')}<div class="min-w-0"><div class="truncate text-xs font-semibold text-slate-800">${safe(event.aluno)}</div><div class="text-[11px] text-slate-500"><strong class="${tone}">${action}</strong> · ${safe(event.hora)}</div></div></div>`;
     }
+    const pointTooltip=(title,lines)=>`<div class="p-3" style="min-width:min(14rem,72vw)"><strong>${safe(title)}</strong>${lines.filter(Boolean).map(line=>`<p class="mt-1 text-xs text-slate-600">${safe(line)}</p>`).join('')}</div>`;
+    // Acrescenta aos balões dos pontos ainda não alcançados a estimativa de chegada.
+    function showArrivals() {
+        const forecast=lastSelectedRouteData?.previsao_pontos;
+        pointLayer?.eachLayer(marker=>{
+            const {forecastKey,title,lines}=marker.options;
+            if(!forecastKey)return;
+            const pending=forecast && forecastKey in forecast.pontos, arrival=pending && forecast.pontos[forecastKey];
+            const extra=!pending?[]:arrival
+                ?[`Tempo estimado: cerca de ${duration(arrival.minutos*60)}`,`Chegada prevista às ${arrival.horario}`]
+                :[`Sem previsão. ${forecast.motivo}`];
+            marker.setTooltipContent(pointTooltip(title,[...lines,...extra]));
+        });
+        openBalloons.forEach(fitBalloon);
+        renderSummary();
+    }
+    // Essencial da viagem junto do mapa, para ninguém pensar que a seleção não trouxe mais nada.
+    let summaryHtml='';
+    function renderSummary() {
+        const box=$('resumo-viagem'), data=lastSelectedRouteData, r=data?.rota;
+        if(!r)return;
+        const status=r.revisada?['Revisada','bg-blue-100 text-blue-800']:r.interrompida?[r.ativa?'Interrompida':'Encerrada automaticamente','bg-rose-100 text-rose-800']:r.ativa?['Em andamento','bg-emerald-100 text-emerald-800']:['Concluída','bg-slate-100 text-gray-700'];
+        const fact=(icon,label,value)=>`<div class="flex min-w-0 items-center gap-2.5 rounded-xl bg-slate-50 p-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico(icon)}</span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${label}</p><p class="break-words text-sm font-semibold text-slate-900">${safe(value)}</p></div></div>`;
+        const facts=[fact('user','Motorista',r.motorista)];
+        if(r.ativa){
+            facts.push(fact('users','A bordo',`${r.passageiros_presentes??0} de ${Number(r.capacidade)||0}`));
+            const forecast=data.previsao_pontos?.pontos||{};
+            const next=(data.pontos_trecho||[]).find(point=>forecast[point.id]);
+            if(next)facts.push(fact('pin','Próximo ponto',`${next.nome}, às ${forecast[next.id].horario}`));
+        } else facts.push(fact('user-plus','Embarques',r.embarques),fact('flag','Fim da viagem',r.fim||'Não informado'));
+        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><button type="button" data-ir-para="detalhes-rota" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} Ver detalhes da viagem</button></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
+        box.classList.remove('hidden');
+        // Só redesenha quando algo muda, para o botão não perder o foco a cada atualização.
+        if(html!==summaryHtml){summaryHtml=html;box.innerHTML=html;}
+    }
+    document.addEventListener('click',event=>{
+        const button=event.target.closest('[data-ir-para]');
+        const target=button && $(button.dataset.irPara);
+        if(!target)return;
+        target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+        const highlight=['ring-4','ring-amber-400'];
+        target.classList.add(...highlight);
+        setTimeout(()=>target.classList.remove(...highlight),2000);
+    });
     // Desenha pontos da rota, início, fim e paradas; devolve só o que de fato foi para o mapa.
     function addRoutePoints(data) {
         const r=data.rota, kinds=new Set(), list=[];
-        const tooltip=(title,lines)=>`<div class="p-3" style="min-width:min(14rem,72vw)"><strong>${safe(title)}</strong>${lines.filter(Boolean).map(line=>`<p class="mt-1 text-xs text-slate-600">${safe(line)}</p>`).join('')}</div>`;
-        const add=(kind,position,title,lines=[],options={})=>{
+        const add=(kind,position,title,lines=[],options={},forecastKey=null)=>{
             kinds.add(kind);
-            return pinMarker(kind,position,options,pointLayer).bindTooltip(tooltip(title,lines),{direction:'top',className:'fleet-tooltip'});
+            const marker=pinMarker(kind,position,options,pointLayer).bindTooltip(pointTooltip(title,lines),{direction:'top',className:'fleet-tooltip'});
+            Object.assign(marker.options,{forecastKey,title,lines});
+            return marker;
         };
         const stopLine=stop=>`Parado por ${stopTime(stop.duracao_segundos)} (${stop.inicio} a ${stop.fim})`;
         const points=data.pontos_trecho||[], loose=[...data.paradas];
@@ -1001,7 +1103,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const seconds=here.reduce((total,stop)=>total+stop.duracao_segundos,0);
             const options={text:point.ordem,time:here.length?stopTime(seconds):''};
             const moment=kind==='start'&&r.inicio?`Saída: ${r.inicio}`:kind==='finish'&&r.fim?`Chegada: ${r.fim}`:'';
-            add(kind,[point.latitude,point.longitude],point.nome,[MAP_PINS[kind].label,moment,...here.map(stopLine)],options);
+            add(kind,[point.latitude,point.longitude],point.nome,[MAP_PINS[kind].label,moment,...here.map(stopLine)],options,String(point.id));
             list.push({kind,options:{text:point.ordem},name:point.nome,detail:here.length?`Parado por ${stopTime(seconds)}`:''});
         });
         loose.forEach(stop=>{
@@ -1014,7 +1116,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(planned.length>1){
             const [latitude,longitude]=planned[planned.length-1];
             if(!arrival||distanceMeters(arrival,{latitude,longitude})>40){
-                add('finish',[latitude,longitude],'Chegada prevista',['Fim do trajeto previsto']);
+                add('finish',[latitude,longitude],'Chegada prevista',['Fim do trajeto previsto'],{},'fim');
                 arrival={latitude,longitude};
             }
         }
@@ -1031,6 +1133,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 else if(far(last,arrival))end=add(arrival?'gpsEnd':'finish',[last.latitude,last.longitude],arrival?MAP_PINS.gpsEnd.label:'Fim da viagem',[r.fim||'Horário não informado']);
             }
         }
+        showArrivals();
         return {kinds,list,end};
     }
     function updateLegend(data,color,kinds,list) {
@@ -1049,7 +1152,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const groups=[group('Percurso',route),group('Locais',pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])),group('Alunos',pins(['board','leave','both']))].join('');
         const stops=list.length?`<div class="mt-4 border-t border-slate-100 pt-3"><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Pontos e paradas</h4><ol class="rolagem-suave grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop=>`<li class="flex items-start gap-2.5">${pinHtml(stop.kind,stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail?`<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>`:''}</span></li>`).join('')}</ol></div>`:'';
         const stopsScroll=$('legenda-mapa').querySelector('ol')?.scrollTop||0;
-        $('legenda-mapa').innerHTML=groups?`<div class="grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}`:'';
+        const legendOpen=$('legenda-mapa').querySelector('details')?.open;
+        $('legenda-mapa').innerHTML=groups?`<details class="group"${legendOpen?' open':''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('map')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Legenda e pontos do trajeto</span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}</details>`:'';
         const stopList=$('legenda-mapa').querySelector('ol');
         if(stopList){stopList.scrollTop=stopsScroll;fadeOnScroll(stopList);requestAnimationFrame(()=>updateFade(stopList));}
     }
@@ -1088,7 +1192,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const groupedEvents=[...eventGroups.values()];
         const maximumCapacity=Number(r.capacidade)||0;
         $('detalhes-rota').classList.remove('hidden');
-        $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl','bg-white object-contain p-0.5')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.sentido?` · ${safe(r.sentido)}`:''}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.revisada?'Revisada':r.interrompida?'Interrompida':r.ativa?'Em andamento':'Concluída'}</span></div>
+        $('detalhes-rota').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-16 w-16 rounded-2xl','bg-white object-contain p-0.5')}<div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.sentido?` · ${safe(r.sentido)}`:''}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${r.revisada?'bg-blue-100 text-blue-800':r.interrompida?'bg-rose-100 text-rose-800':r.ativa?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-gray-700'}">${r.revisada?'Revisada':r.interrompida?(r.ativa?'Interrompida':'Encerrada automaticamente'):r.ativa?'Em andamento':'Concluída'}</span></div>
+         ${reviewSection(r.revisao)}
          <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span class="inline-flex items-center gap-1">${ico('clock','h-3.5 w-3.5')} ${safe(r.inicio||'Início n/d')}</span><span class="inline-flex items-center gap-1">${ico('hourglass','h-3.5 w-3.5')} ${duration(r.duracao_segundos)}</span><span data-selected-gps-status class="inline-flex items-center gap-1">${ico('signal','h-3.5 w-3.5')} ${gpsLabel(r)}</span><span class="inline-flex items-center gap-1">${ico('flag','h-3.5 w-3.5')} ${safe(r.fim||'Em andamento')}</span></div></div>
           <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">${[['user-plus','Embarques',r.embarques,'#1e3a8a','registros'],['user-minus','Desembarques',r.desembarques,'#1d4ed8','registros'],['users','A bordo',`${r.passageiros_presentes ?? board.length}/${maximumCapacity}`,'#0ea5e9','presentes / capacidade máxima'],['ticket','Vagas reservadas',`${r.vagas_reservadas ?? 0}/${maximumCapacity}`,'#3b82f6','vínculos / capacidade máxima'],['child','Alunos na execução',r.total_alunos,'#0369a1','alunos únicos com eventos']].map(([icon,label,value,accent,description])=>`<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${label}</span><span class="text-gray-500">${ico(icon,'h-4 w-4')}</span></div><p class="mt-1 text-xl font-bold">${value}</p><p class="mt-0.5 text-[10px] text-gray-500">${description}</p></article>`).join('')}</div>
          ${segmentSection(r.ocupacao_trechos,maximumCapacity)}
@@ -1112,6 +1217,23 @@ document.addEventListener('DOMContentLoaded', () => {
         const alert = $('alertas-rota');
         if(alert){alert.classList.toggle('hidden',!data.alertas.length);alert.innerHTML=data.alertas.length?`<strong>Alertas de face desconhecida</strong><ul class="mt-2 list-disc pl-5">${data.alertas.map(a=>`<li>Captura às ${safe(a.hora)}</li>`).join('')}</ul>`:'';}
     }
+    let reviewImages=[];
+    function reviewSection(review) {
+        reviewImages=review?.imagens||[];
+        if(!review)return '';
+        const signature=(verb,fallback)=>review.em?`${verb}${review.por?` por ${safe(review.por)}`:''} em ${safe(review.em)}`:fallback;
+        const box=(title,body)=>`<section class="mt-4 rounded-xl border border-blue-100 border-l-4 border-l-blue-700 bg-blue-50/60 p-4"><h3 class="flex items-center gap-2 font-bold text-gray-900">${ico('shield','h-5 w-5 text-blue-700')} ${title}</h3>${body}</section>`;
+        if(review.tipo==='revisao')return box('Revisão da instituição',`<p class="mt-1 text-xs font-semibold text-slate-600">${signature('Revisada','Autor e data não registrados')}</p><p class="mt-2 whitespace-pre-line break-words rounded-lg bg-white p-3 text-sm text-slate-800">${safe(review.observacao||'Sem descrição.')}</p>${reviewImages.length?`<button type="button" data-ver-imagens class="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} Ver ${reviewImages.length===1?'imagem anexada':`${reviewImages.length} imagens anexadas`}</button>`:''}`);
+        const acknowledged=review.ciente?signature('Ciência registrada','Ciência registrada; autor e data não foram guardados na época.'):'A instituição ainda não registrou ciência.';
+        return box('Encerramento automático',`<p class="mt-2 text-sm text-slate-800">Encerrada por falta de GPS; nenhum aluno estava a bordo.</p><p class="mt-1 text-xs font-semibold text-slate-600">${acknowledged}</p>`);
+    }
+    document.addEventListener('click',event=>{
+        const dialog=$('imagens-revisao');
+        if(event.target.closest('[data-ver-imagens]')){
+            dialog.querySelector('[data-imagens]').innerHTML=reviewImages.map((url,index)=>`<img src="${safe(url)}" alt="Imagem ${index+1} anexada à revisão" class="w-full rounded-xl border border-gray-200">`).join('');
+            dialog.showModal();
+        } else if(event.target===dialog || event.target.closest('[data-fechar-imagens]'))dialog.close();
+    });
     const detailPages = new Map();
     // Os pontos usam os mesmos ícones do mapa; entre eles, a lotação reservada do trecho.
     function segmentSection(segments,capacity) {
@@ -1163,7 +1285,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const interruptedNotice='Viagem interrompida: não há previsão. {% if user.responsavel %}Aguarde o contato da instituição.{% else %}Verifique os alunos e registre a revisão da viagem.{% endif %}';
     const forecastPreference='faceguard-estimativas-{{ user.pk }}';
     const locationDenied='Sem acesso à localização. Permita o acesso nas configurações do navegador para usar as estimativas.';
-    const minutesText=item=>`cerca de ${duration(item.minutos*60)} (às ${safe(item.horario)})`;
+    // Peças do card de estimativa, no mesmo padrão dos indicadores da tela.
+    const estimateTile=(icon,label,item,color)=>`<article class="rounded-xl border border-gray-200 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${color}"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${label}</p><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-700">${ico(icon)}</span></div><div class="mt-1 flex flex-wrap items-end justify-between gap-2"><p class="text-2xl font-bold text-gray-900"><span class="text-xs font-semibold text-gray-500">cerca de</span> ${duration(item.minutos*60)}</p><span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">${ico('clock','h-3.5 w-3.5')} às ${safe(item.horario)}</span></div></article>`;
+    const forecastNote=(icon,html,tone='bg-amber-50 text-amber-900')=>`<div class="flex items-start gap-2 rounded-xl px-3 py-2.5 ${tone}">${ico(icon,'h-4 w-4 shrink-0 mt-0.5')}<p class="min-w-0">${html}</p></div>`;
+    const placeRow=(label,name,meters)=>`<div class="flex items-center gap-3 rounded-xl bg-slate-50 p-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico('pin')}</span><div class="min-w-0 flex-1"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${label}</p><p class="break-words font-semibold text-slate-900">${safe(name)}</p></div><span class="shrink-0 text-xs font-semibold text-slate-600">a ${metersText(meters)}</span></div>`;
     const metersText=meters=>meters<1000?`${meters} m`:`${(meters/1000).toFixed(1).replace('.',',')} km`;
     const userPinIcon=L.divIcon({className:'usuario-pin',iconSize:[30,40],iconAnchor:[15,39],
         html:'<svg width="30" height="40" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7.3 1 1 7.2 1 14.9C1 25 15 39 15 39s14-14 14-24.1C29 7.2 22.7 1 15 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5" fill="#fff"/></svg>'});
@@ -1198,20 +1323,22 @@ document.addEventListener('DOMContentLoaded', () => {
         layerUser.clearLayers();
         drawUser();
         if(!wait){box.innerHTML='';return;}
-        if(wait.situacao==='encerrado'){box.innerHTML='<p class="font-semibold text-amber-900">O ônibus já percorreu todo o trajeto.</p>';return;}
+        if(wait.situacao==='encerrado'){box.innerHTML=forecastNote('flag','O ônibus já percorreu todo o trajeto.');return;}
         const target=wait.destino, name=safe(target.nome);
         const stop=wait.parada_proxima;
-        let html;
+        let parts;
         if(wait.situacao==='no_trajeto'){
-            html=`<p>Você está no trajeto. Espera estimada: <strong>${minutesText(target)}</strong>.</p>`
-                +(stop?`<p class="mt-1 text-xs text-slate-600">Ponto de parada mais próximo: ${safe(stop.nome)}, a ${metersText(stop.distancia_metros)}.</p>`:'');
+            parts=[estimateTile('bus','O ônibus chega até você em',target,'#1d4ed8'),
+                stop?placeRow('Ponto de parada mais próximo',stop.nome,stop.distancia_metros):''];
         } else {
             const warning=wait.situacao==='ja_passou'
                 ?'O ônibus já passou por onde você está.'
                 :'Você está fora do trajeto: o ônibus não passará aí.';
-            html=`<p class="font-semibold text-amber-900">${warning}</p><p class="mt-1">Vá até <strong>${name}</strong>, a ${metersText(target.distancia_metros)} em linha reta. O ônibus deve chegar lá em <strong>${minutesText(target)}</strong>.</p>`;
+            parts=[forecastNote('alert',`<strong>${warning}</strong>`),
+                placeRow('Vá até este local (distância em linha reta)',target.nome,target.distancia_metros),
+                estimateTile('bus','O ônibus chega a esse local em',target,'#1d4ed8')];
         }
-        box.innerHTML=html;
+        box.innerHTML=`<div class="space-y-3">${parts.join('')}</div>`;
         L.circleMarker([target.latitude,target.longitude],{radius:11,color:'#111827',weight:3,fillColor:'#fde047',fillOpacity:1}).bindTooltip(name).addTo(layerUser);
         // Enquadra o mapa apenas quando o local indicado muda, sem desfazer o zoom a cada atualização.
         const key=`${wait.situacao}:${target.nome}`;
@@ -1227,23 +1354,25 @@ document.addEventListener('DOMContentLoaded', () => {
             .then(response=>{if(!response.ok)throw new Error();return response.json();})
             .then(data=>{
                 if(request!==forecastRequest || route!==forecastRoute)return;
-                $('previsao-fim').textContent=data.disponivel
-                    ?`Chegada estimada ao fim da viagem: em cerca de ${duration(data.fim.minutos*60)} (às ${data.fim.horario}).${data.onibus_fora_do_trajeto?' O ônibus está fora do trajeto, a previsão pode mudar.':''}`
-                    :`Previsão indisponível. ${data.motivo}`;
+                $('previsao-fim').innerHTML=data.disponivel
+                    ?estimateTile('flag','Chegada ao fim da viagem',data.fim,'#172554')+(data.onibus_fora_do_trajeto?`<div class="mt-2">${forecastNote('alert','O ônibus está fora do trajeto, a previsão pode mudar.')}</div>`:'')
+                    :forecastNote('alert',`<strong>Previsão indisponível.</strong> ${safe(data.motivo)}`);
                 renderWait(data.espera);
             })
             .catch(()=>{
                 if(request!==forecastRequest || route!==forecastRoute)return;
-                $('previsao-fim').textContent='Não foi possível calcular a previsão agora.';
+                $('previsao-fim').innerHTML=forecastNote('alert','Não foi possível calcular a previsão agora.');
                 renderWait(null);
             });
     }
     function showForecastState(message) {
         $('previsao-conteudo').classList.toggle('hidden',!forecastEnabled || !forecastRoute);
-        $('previsao-estado').textContent=message || (!forecastEnabled
+        const text=message || (!forecastEnabled
             ?'Desligado. Ao ligar, o navegador pedirá acesso à sua localização.'
             :forecastRoute?'Ligado. Sua localização é usada apenas no cálculo e não é gravada.'
             :forecastNotice || 'Ligado. Selecione uma viagem em andamento para ver as estimativas.');
+        const icon=message?'info':!forecastEnabled?'lock':forecastRoute?'shield':'bus';
+        $('previsao-estado').innerHTML=`${ico(icon,'h-4 w-4 shrink-0')}<span>${safe(text)}</span>`;
     }
     function pauseForecast() {
         clearInterval(forecastTimer);
@@ -1253,13 +1382,13 @@ document.addEventListener('DOMContentLoaded', () => {
         framedTarget=null;
         layerUser.clearLayers();
         layerUserPosition.clearLayers();
-        $('previsao-fim').textContent='';
+        $('previsao-fim').innerHTML='';
         $('previsao-espera').innerHTML='';
     }
     function resumeForecast() {
         showForecastState();
         if(!forecastEnabled || !forecastRoute)return;
-        $('previsao-fim').textContent='Calculando previsão de chegada…';
+        $('previsao-fim').innerHTML=forecastNote('hourglass','Calculando previsão de chegada…','bg-slate-50 text-slate-600');
         userWatch=navigator.geolocation.watchPosition(
             position=>{userPosition=[position.coords.latitude,position.coords.longitude];drawUser();},
             error=>{if(error.code===error.PERMISSION_DENIED)disableForecast(locationDenied);},
@@ -1316,14 +1445,26 @@ document.addEventListener('DOMContentLoaded', () => {
     showForecastState();
     try{if(localStorage.getItem(forecastPreference)==='1')enableForecast();}catch(_){}
     // Qualquer ação que oculte os detalhes da rota também encerra a previsão.
-    new MutationObserver(()=>{if($('detalhes-rota').classList.contains('hidden'))stopForecast();})
+    new MutationObserver(()=>{if($('detalhes-rota').classList.contains('hidden')){stopForecast();$('resumo-viagem').classList.add('hidden');}})
         .observe($('detalhes-rota'),{attributes:true,attributeFilter:['class']});
+    // Quem escolhe uma viagem lá embaixo na lista passa a ver o mapa inteiro sem rolar a tela.
+    function showWholeMap() {
+        const map=$('mapa-frota-container'), box=map.getBoundingClientRect();
+        const headerBottom=document.querySelector('header.sticky')?.getBoundingClientRect().bottom||0;
+        if(box.top>=headerBottom && box.bottom<=innerHeight)return;
+        map.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+    }
     function selectRoute(id) {
         stopSelectedPositionPolling();
         stopForecast();
         selected = String(id);
         selectedByTab[tab]=selected;
         syncRouteUrl();
+        const card=$('rota-card-'+selected);
+        if(card){
+            $('lista-rotas').prepend(card);
+            $('lista-rotas').scrollTop=0;
+        }
         const version=++mapRequestCounter;
         pendingRouteLoad={id:selected,version};
         if(mapFocusTimer){clearTimeout(mapFocusTimer);mapFocusTimer=null;}
@@ -1356,6 +1497,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 const gpsStatus=$('detalhes-rota').querySelector('[data-selected-gps-status]');
                 if(gpsStatus)gpsStatus.textContent=`${data.gps_status==='atualizado'?'GPS atualizado':'Sem sinal'}${data.posicao?` às ${data.posicao.atualizado_em}`:''}`;
+                if(lastSelectedRouteData && String(lastSelectedRouteData.rota?.id)===routeId){
+                    lastSelectedRouteData.previsao_pontos=data.previsao_pontos;
+                    showArrivals();
+                }
                 if(data.posicao){
                     const route=routeCards.find(item=>String(item.id)===routeId);
                     extendTrail(data.posicao);
@@ -1364,6 +1509,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         latitude:data.posicao.latitude,
                         longitude:data.posicao.longitude,
                         atualizado_em:data.posicao.atualizado_em,
+                        inicio_iso:data.inicio_iso,
                         placa:route?.placa||'',
                         motorista:route?.motorista||'',
                         veiculo_foto:route?.veiculo_foto||'',
@@ -1374,6 +1520,25 @@ document.addEventListener('DOMContentLoaded', () => {
             .catch(()=>{})
             .finally(()=>{if(request===selectedPositionRequestCounter)selectedPositionInFlight=false;});
     }
+    // Sem viagem selecionada, o mapa acompanha todos os ônibus da lista filtrada.
+    let overviewInFlight=false;
+    setInterval(()=>{
+        if(tab!=='ativas' || selected || overviewInFlight || document.hidden)return;
+        const p=params(), requested=p.toString();
+        p.set('somente_posicoes','1');
+        const url=new URL(api);url.search=p.toString();
+        overviewInFlight=true;
+        fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'}})
+            .then(response=>{if(!response.ok)throw new Error();return response.json();})
+            .then(data=>{
+                // Descarta a resposta se a seleção, a aba ou os filtros mudaram no caminho.
+                if(tab!=='ativas' || selected || params().toString()!==requested)return;
+                lastActivePositions=data.posicoes_ativas;
+                drawVehicles(data.posicoes_ativas);
+            })
+            .catch(()=>{})
+            .finally(()=>{overviewInFlight=false;});
+    },5000);
     function startSelectedPositionPolling() {
         stopSelectedPositionPolling();
         if(tab!=='ativas' || !selected || !lastSelectedRouteData?.rota?.ativa || lastSelectedRouteData.rota.interrompida)return;
@@ -1406,14 +1571,17 @@ document.addEventListener('DOMContentLoaded', () => {
     window.selecionarRota = selectRoute;
     function changeTab(which, initial=false) {
         if(!initial){
-            searchByTab[tab]=$('pesquisa-rota').value;
-            statusByTab[tab]=$('filtro-situacao').value;
-        datesByTab[tab]={inicio:window.faceguardDateToIso?.($('data-inicio').value)||'',fim:window.faceguardDateToIso?.($('data-fim').value)||''};
+            searchByTab[tab]=applied.q;
+            statusByTab[tab]=applied.situacao;
+            datesByTab[tab]={inicio:applied.data_inicio,fim:applied.data_fim};
+            restoreNames();
         }
         tab=which;selected=selectedByTab[tab];page=initial?initialPage:1;routeCards=[];
         if(!initial){if(selected)localizarRota=true;showRouteListLoading();}
         stopForecast();
         $('previsao-rota').classList.toggle('hidden',tab!=='ativas');
+        $('resumo-monitoramento')?.classList.toggle('hidden',tab!=='ativas');
+        updatePendingNotice();
         stopSelectedPositionPolling();
         $('pesquisa-rota').value=searchByTab[tab];
         $('aba-ativas').setAttribute('aria-selected',String(tab==='ativas'));
@@ -1426,7 +1594,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('filtros-historico').classList.toggle('hidden',tab!=='historico');
         $('filtro-situacao').innerHTML=tab==='ativas'
             ? '<option value="">Todas as situações</option><option value="andamento">Em andamento</option><option value="sem_sinal">Sem sinal</option><option value="interrompida">Interrompida</option>'
-            : '<option value="">Todas as situações</option><option value="concluida">Concluída</option><option value="interrompida">Interrompida</option>';
+            : '<option value="">Todas as situações</option><option value="concluida">Concluída</option><option value="revisada">Revisada</option><option value="encerrada">Encerrada automaticamente</option>';
         $('filtro-situacao').value=statusByTab[tab];
         renderSituationOptions();
         setSituationMenuOpen(false);
@@ -1442,6 +1610,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingRouteLoad=selected?{id:String(selected),version:mapRequestCounter}:null;
         setMapLoading(Boolean(pendingRouteLoad));
         setTabLoading(true,tab==='ativas'?'Carregando viagens em andamento e posições dos ônibus.':'Carregando as viagens mais recentes.');
+        applied=readFields();
         syncRouteUrl();
         const pending=fetchData(), version=requestCounter;
         pending.catch(()=>{}).finally(()=>{
@@ -1456,18 +1625,55 @@ document.addEventListener('DOMContentLoaded', () => {
         if(event.target.closest('button,input,select,textarea,label,a,[data-rota]'))return;
         clearRouteSelection();
     });
-    const reloadFiltered = () => {showRouteListLoading();stopSelectedPositionPolling();searchByTab[tab]=$('pesquisa-rota').value;statusByTab[tab]=$('filtro-situacao').value;datesByTab[tab]={inicio:$('data-inicio').value,fim:$('data-fim').value};page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();clearRouteLayers();layerBuses.clearLayers();$('detalhes-rota').classList.add('hidden');fetchData();};
-    let searchTimer; $('pesquisa-rota').oninput=()=>{clearTimeout(searchTimer);showRouteListLoading();searchTimer=setTimeout(reloadFiltered,250);};
-    $('filtro-situacao').onchange=reloadFiltered;
+    const reloadFiltered = () => {showRouteListLoading();stopSelectedPositionPolling();page=1;selected=null;selectedByTab[tab]=null;syncRouteUrl();clearRouteLayers();layerBuses.clearLayers();$('detalhes-rota').classList.add('hidden');fetchData();};
+    function restoreNames() {
+        ['aluno','motorista','veiculo'].forEach(key=>{
+            const hidden=$(`filtro-${key}`);
+            if(!hidden)return;
+            hidden.value=applied[key]||'';
+            $(`busca-${key}-filtro`).value=filterNames[`${key}:${hidden.value}`]||'';
+        });
+    }
+    // Fechar o painel sem buscar devolve os campos ao que está valendo.
+    function discardDraft() {
+        restoreNames();
+        $('pesquisa-rota').value=applied.q;
+        $('filtro-situacao').value=applied.situacao;
+        renderSituationOptions();
+        setSituationMenuOpen(false);
+        [['data-inicio',applied.data_inicio],['data-fim',applied.data_fim]].forEach(([id,value])=>{
+            if($(id)._flatpickr)$(id)._flatpickr.setDate(value||'',false,'Y-m-d');
+            else $(id).value=value;
+        });
+    }
+    function searchFilters() {
+        applied=readFields();
+        const toggle=$('filters-toggle');
+        toggle.click();
+        toggle.focus({preventScroll:true});
+        $('painel-lista-corpo').scrollTop=0;
+        toggle.scrollIntoView({block:'nearest'});
+        reloadFiltered();
+    }
+    $('filters-search').onclick=searchFilters;
+    $('pesquisa-rota').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();searchFilters();}});
     $('data-inicio').onchange=$('data-fim').onchange=()=>{
         const start=window.faceguardDateToIso?.($('data-inicio').value)||'';
         const end=window.faceguardDateToIso?.($('data-fim').value)||'';
-        if(start&&end&&end<=start){$('data-fim')._flatpickr?.clear();return;}
-        datesByTab[tab]={inicio:start,fim:end};
-        reloadFiltered();
+        if(start&&end&&end<=start)$('data-fim')._flatpickr?.clear();
     };
     $('pagina-anterior').onclick=()=>{if(page>1){showRouteListLoading();stopSelectedPositionPolling();page--;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
     $('pagina-proxima').onclick=()=>{if(page<pages){showRouteListLoading();stopSelectedPositionPolling();page++;selected=null;selectedByTab[tab]=null;layerBuses.clearLayers();syncRouteUrl();fetchData();}};
+    function updatePendingNotice() {
+        const notice=$('aviso-pendentes');
+        if(!notice)return;
+        const total=tab==='ativas'?document.querySelectorAll('#resumo-monitoramento .interrupcao-slide [data-async-review]').length:0;
+        notice.classList.toggle('hidden',!total);
+        notice.classList.toggle('flex',Boolean(total));
+        notice.querySelector('[data-aviso-titulo]').textContent=total===1?'1 revisão pendente':`${total} revisões pendentes`;
+    }
+    updatePendingNotice();
+    document.addEventListener('interruption-reviewed',updatePendingNotice);
     let currentSlide=0;
     const showSlide=index=>{
         const slides=[...document.querySelectorAll('.interrupcao-slide')];

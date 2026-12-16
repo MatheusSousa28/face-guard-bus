@@ -1,3 +1,6 @@
+from pathlib import Path
+from uuid import uuid4
+
 from django.db import models
 from django.db.models import Q
 from usuarios.models import Motorista
@@ -254,10 +257,31 @@ class Rota(models.Model):
     resolvida_em = models.DateTimeField(null=True, blank=True)
     observacao_resolucao = models.TextField(blank=True)
     instituicao_ciente_encerramento = models.BooleanField(default=False)
+    ciente_por = models.ForeignKey(
+        'usuarios.Usuario', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='encerramentos_de_rotas_cientes',
+    )
+    ciente_em = models.DateTimeField(null=True, blank=True)
     responsaveis_notificados_revisao = models.BooleanField(default=False)
 
     def __str__(self):
         return f"Viagem {self.id} - {self.veiculo.placa}"
+
+def caminho_imagem_revisao(instancia, nome):
+    # Nome aleatório: o original pode identificar pessoas.
+    return f'revisoes_viagens/{uuid4().hex}{Path(nome).suffix.lower()}'
+
+
+class ImagemRevisao(models.Model):
+    """Imagem anexada pela instituição ao revisar uma viagem interrompida."""
+
+    rota = models.ForeignKey(Rota, on_delete=models.CASCADE, related_name='imagens_revisao')
+    imagem = models.ImageField(upload_to=caminho_imagem_revisao)
+    criada_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['pk']
+
 
 class Localizacao(models.Model):
     rota = models.ForeignKey(Rota, on_delete=models.CASCADE, related_name='coordenadas')

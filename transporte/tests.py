@@ -221,7 +221,7 @@ class TransporteFluxosTests(TestCase):
         self.assertContains(response, 'id="proxima-interrupcao"')
         self.assertEqual(response.content.decode().count('class="interrupcao-slide'), 2)
 
-    def test_mapa_sem_rota_selecionada_nao_busca_posicoes_dos_onibus(self):
+    def test_mapa_sem_rota_selecionada_mostra_todos_os_onibus(self):
         rota_1 = self.criar_rota()
         Localizacao.objects.create(rota=rota_1, latitude=-15.78, longitude=-47.92)
         veiculo_2 = Veiculo.objects.create(
@@ -239,8 +239,15 @@ class TransporteFluxosTests(TestCase):
         payload = response.json()
         self.assertIsNone(payload['rota'])
         self.assertEqual(payload['trajeto'], [])
-        self.assertEqual(payload['posicoes_ativas'], [])
+        self.assertEqual(
+            {p['rota_id'] for p in payload['posicoes_ativas']}, {rota_1.pk, rota_2.pk},
+        )
         self.assertEqual(len(payload['rotas']), 2)
+
+        somente = self.client.get(
+            reverse('api_mapa_unificado'), {'somente_posicoes': '1', 'veiculo': veiculo_2.pk},
+        ).json()
+        self.assertEqual([p['rota_id'] for p in somente['posicoes_ativas']], [rota_2.pk])
 
     def test_mapa_busca_a_posicao_apenas_da_rota_selecionada(self):
         rota_1 = self.criar_rota()

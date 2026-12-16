@@ -100,7 +100,7 @@ def posicionar_paradas(trajeto, paradas):
         if adiante:
             anterior = _mais_proxima(adiante)['posicao']
         resultado.append({
-            'nome': parada.nome, 'latitude': latitude, 'longitude': longitude,
+            'id': parada.pk, 'nome': parada.nome, 'latitude': latitude, 'longitude': longitude,
             'posicao': anterior,
         })
     return resultado
@@ -167,40 +167,80 @@ def _calcular_espera(trajeto, paradas, progresso, velocidade, agora, latitude, l
     }
 
 
-def calcular_previsao(rota, localizacao_usuario=None, agora=None):
-    """Previsão do fim da viagem e, com a localização do usuário, do tempo de espera."""
-    agora = agora or timezone.now()
+def _acompanhar(rota, agora):
+    """Onde o ônibus está no trajeto e, se não der para prever, o motivo."""
     if not rota.ativa or rota.interrompida:
-        return _indisponivel('A viagem não está em andamento.')
+        return 'A viagem não está em andamento.', None
     if not rota.viagem_id:
-        return _indisponivel('Esta viagem não tem trajeto predefinido.')
+        return 'Esta viagem não tem trajeto predefinido.', None
     programacao = rota.viagem.programacao
     try:
         trajeto = Trajeto(programacao.rota.trajeto)
     except (TypeError, ValueError):
-        return _indisponivel('O trajeto predefinido é inválido.')
+        return 'O trajeto predefinido é inválido.', None
     if trajeto.comprimento <= 0 or not programacao.duracao_minutos:
-        return _indisponivel('Esta viagem não tem trajeto predefinido.')
+        return 'Esta viagem não tem trajeto predefinido.', None
 
     leituras = list(
         rota.coordenadas.order_by('timestamp', 'pk')
         .values_list('latitude', 'longitude', 'timestamp')
     )
-    if not leituras or agora - leituras[-1][2] > GPS_SEM_SINAL_APOS:
-        return _indisponivel('Sem sinal de GPS recente do ônibus.')
-
     coordenadas = [(float(lat), float(lon)) for lat, lon, _ in leituras]
     progresso = calcular_progresso(trajeto, coordenadas)
     segundos = (agora - rota.inicio).total_seconds() if rota.inicio else 0
-    velocidade = calcular_velocidade(trajeto, programacao.duracao_minutos, progresso, segundos)
+    sem_sinal = not leituras or agora - leituras[-1][2] > GPS_SEM_SINAL_APOS
+    return 'Sem sinal de GPS recente do ônibus.' if sem_sinal else '', {
+        'programacao': programacao, 'trajeto': trajeto, 'coordenadas': coordenadas,
+        'progresso': progresso,
+        'velocidade': calcular_velocidade(
+            trajeto, programacao.duracao_minutos, progresso, segundos,
+        ),
+    }
+
+
+def prever_pontos(rota, agora=None):
+    """Chegada estimada a cada ponto que o ônibus ainda não alcançou.
+
+    Sem sinal de GPS, os pontos pendentes vêm sem estimativa, apenas com o motivo.
+    """
+    agora = agora or timezone.now()
+    motivo, viagem = _acompanhar(rota, agora)
+    if viagem is None:
+        return {'motivo': motivo, 'pontos': {}}
+    trajeto, progresso = viagem['trajeto'], viagem['progresso']
+    destinos = [
+        (str(item['id']), item['posicao'])
+        for item in posicionar_paradas(trajeto, viagem['programacao'].rota.paradas.all())
+    ]
+    # "fim" atende o marcador de chegada quando não há ponto cadastrado no fim do trajeto.
+    destinos.append(('fim', trajeto.comprimento))
+    return {
+        'motivo': motivo,
+        'pontos': {
+            chave: None if motivo else _chegada(posicao - progresso, viagem['velocidade'], agora)
+            for chave, posicao in destinos
+            if posicao - progresso > FOLGA_PROGRESSO_METROS
+        },
+    }
+
+
+def calcular_previsao(rota, localizacao_usuario=None, agora=None):
+    """Previsão do fim da viagem e, com a localização do usuário, do tempo de espera."""
+    agora = agora or timezone.now()
+    motivo, viagem = _acompanhar(rota, agora)
+    if motivo:
+        return _indisponivel(motivo)
+    trajeto, progresso = viagem['trajeto'], viagem['progresso']
+    velocidade = viagem['velocidade']
     afastamento_onibus = min(
-        item['afastamento'] for item in trajeto.projecoes(*coordenadas[-1])
+        item['afastamento'] for item in trajeto.projecoes(*viagem['coordenadas'][-1])
     )
 
     espera = None
     if localizacao_usuario:
+        paradas = viagem['programacao'].rota.paradas.all()
         espera = _calcular_espera(
-            trajeto, posicionar_paradas(trajeto, programacao.rota.paradas.all()),
+            trajeto, posicionar_paradas(trajeto, paradas),
             progresso, velocidade, agora, *localizacao_usuario,
         )
     return {

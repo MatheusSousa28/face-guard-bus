@@ -1,9 +1,16 @@
+from datetime import timedelta
+
 from alunos.models import Aluno
 from django.db.models import F, OuterRef, Q, Subquery
 from django.urls import reverse
+from django.utils import timezone
 from monitoramento.models import Evento
 from monitoramento.models import OcorrenciaTransporte
 from transporte.models import Rota
+
+
+# Depois disso o aviso de revisão sai do sino; o registro continua no histórico da viagem.
+PRAZO_AVISO_REVISAO = timedelta(days=7)
 
 
 def _prioridade_aviso(aviso):
@@ -144,13 +151,18 @@ def notificacoes_instituicao(request):
         ).annotate(ultimo_evento=Subquery(ultimo_evento)).filter(
             pk=F('ultimo_evento'),
         ).values_list('rota_id', flat=True)
+        # Quem estava a bordo naquela viagem, mesmo que o aluno já tenha viajado de novo.
+        ultimo_evento_na_rota = Evento.objects.filter(
+            rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'), autorizado=True,
+        ).exclude(tipo='desconhecido').order_by('-data_hora', '-pk').values('pk')[:1]
         eventos_revisados = Evento.objects.filter(
             aluno__responsavel=responsavel,
             tipo='embarque', autorizado=True,
             rota__ativa=False, rota__interrompida=True,
             rota__resolvida_por__isnull=False,
+            rota__resolvida_em__gte=timezone.now() - PRAZO_AVISO_REVISAO,
             rota__responsaveis_notificados_revisao=False,
-        ).annotate(ultimo_evento=Subquery(ultimo_evento)).filter(
+        ).annotate(ultimo_evento=Subquery(ultimo_evento_na_rota)).filter(
             pk=F('ultimo_evento'),
         ).values_list('rota_id', flat=True)
         rotas = list(
