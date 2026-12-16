@@ -181,6 +181,7 @@
                     <button id="filters-search" type="button" class="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-search"/></svg> Buscar</button>
                   </div>
                 </div>
+                <button id="filters-clear" type="button" class="mb-3 hidden w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg> Limpar filtros</button>
                 <p id="estado-lista" class="mb-2 text-sm text-gray-500" aria-live="polite"></p>
                 <div id="lista-rotas" class="rolagem-suave space-y-2 pr-1"></div>
                 <div id="paginacao-historico" class="mt-4 hidden border-t pt-3">
@@ -528,6 +529,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const total=values.filter(Boolean).length, badge=$('filters-count');
         badge.classList.toggle('hidden',!total);
         badge.classList.toggle('inline-flex',Boolean(total));
+        $('filters-clear').classList.toggle('hidden',!total);
+        $('filters-clear').classList.toggle('flex',Boolean(total));
         badge.innerHTML=total?`${ico('search','h-3.5 w-3.5')} ${total} ${total===1?'filtro':'filtros'}`:'';
     }
     function syncRouteUrl() {
@@ -1125,7 +1128,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const seconds=here.reduce((total,stop)=>total+stop.duracao_segundos,0);
             const options={text:point.ordem,time:here.length?stopTime(seconds):''};
             const moment=kind==='start'&&r.inicio?`Saída: ${r.inicio}`:kind==='finish'&&r.fim?`Chegada: ${r.fim}`:'';
-            add(kind,[point.latitude,point.longitude],point.nome,[MAP_PINS[kind].label,moment,...here.map(stopLine)],options,String(point.id));
+            add(kind,[point.latitude,point.longitude],point.nome,[kind==='stop'?`Ponto ${point.ordem} do trajeto`:MAP_PINS[kind].label,moment,...here.map(stopLine)],options,String(point.id));
             list.push({kind,options:{text:point.ordem},name:point.nome,detail:here.length?`Parado por ${stopTime(seconds)}`:''});
         });
         loose.forEach(stop=>{
@@ -1185,6 +1188,7 @@ document.addEventListener('DOMContentLoaded', () => {
         lastSelectedRouteData=data;
         if(detailsRouteId!==data.rota.id){detailsRouteId=data.rota.id;detailsOpen=false;}
         showDetails();
+        const segmentsScroll=$('detalhes-rota').querySelector('[data-trechos]')?.scrollTop||0;
         const eventsOpen=$('detalhes-rota').querySelector(`[data-eventos="${data.rota.id}"]`)?.open;
         const r = data.rota, color = routeColor(r.id), listKey=key=>`rota-${r.id}-${key}`;
         const oldImages=new Map();
@@ -1224,6 +1228,8 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="mt-5 grid gap-5 ${r.ocupacao_trechos?.length?'lg:grid-cols-2':'lg:grid-cols-3'}">${segmentSection(r.ocupacao_trechos,maximumCapacity)}<section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${r.ativa?`${ico('users','h-5 w-5 text-emerald-600')} A bordo agora`:`${ico('user-minus','h-5 w-5 text-emerald-600')} Desembarcaram`} <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">${(r.ativa?board:left).length}</span></h3>${paginatedList(r.ativa?board:left,listKey('board'),studentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('ticket','h-5 w-5 text-amber-600')} Alunos previstos <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">${planned.length}</span></h3>${paginatedList(planned,listKey('planned'),plannedStudentList)}</section><section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold">${ico('child','h-5 w-5 text-violet-600')} Passaram pela viagem <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">${history.length}</span></h3>${paginatedList(history,listKey('history'),studentList)}</section></div>
          <details data-eventos="${r.id}" class="group mt-5 rounded-xl border p-4"${eventsOpen?' open':''}><summary class="flex cursor-pointer list-none items-center gap-2 font-bold [&::-webkit-details-marker]:hidden">${ico('clock','h-5 w-5 text-slate-600')} Eventos da viagem <span class="text-xs font-normal text-gray-500">${data.eventos.length}</span><span class="ml-auto flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-blue-700 shadow-sm transition group-open:rotate-180" aria-hidden="true"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></summary><div class="mt-3">${paginatedList(groupedEvents,listKey('events'),eventList)}</div></details>
         ${r.ocorrencias?`<p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">${r.ocorrencias} ocorrência(s) de face desconhecida registradas.</p>`:''}`;
+        const segments=$('detalhes-rota').querySelector('[data-trechos]');
+        if(segments){segments.scrollTop=segmentsScroll;fadeOnScroll(segments);}
         $('detalhes-rota').querySelectorAll('img[data-image-url]').forEach(image=>{
             const matches=oldImages.get(image.dataset.imageUrl);
             if(!matches?.length)return;
@@ -1270,7 +1276,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const share=capacity?Math.min(100,Math.round(segment.alunos/capacity*100)):0, full=segment.alunos>capacity;
             return `<li class="ml-[13px] border-l-2 border-slate-300 py-2 pl-7"><div class="flex items-baseline justify-between gap-3 text-xs"><span class="font-bold ${full?'text-red-700':'text-gray-900'}">${segment.alunos} aluno${segment.alunos===1?'':'s'}</span><span class="text-gray-500">${capacity} vagas</span></div><div class="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label="${segment.alunos} de ${capacity} vagas reservadas"><span class="block h-full rounded-full ${full?'bg-red-600':'bg-blue-600'}" style="width:${share}%"></span></div></li>`;
         };
-        return `<section class="rounded-xl border p-4"><h3 class="font-bold">Lotação prevista por trecho</h3><p class="mb-4 text-xs text-gray-500">Quantos alunos têm vaga reservada entre um ponto e o próximo.</p><ol class="max-w-xl">${segments.map((segment,index)=>stop(index,segment.de)+bar(segment)).join('')}${stop(segments.length,segments[segments.length-1].ate)}</ol></section>`;
+        return `<section class="rounded-xl border p-4"><h3 class="font-bold">Lotação prevista por trecho</h3><p class="mb-4 text-xs text-gray-500">Quantos alunos têm vaga reservada entre um ponto e o próximo.</p><ol data-trechos tabindex="0" aria-label="Lotação por trecho" class="rolagem-suave max-w-xl px-1 py-1 lg:max-h-[22rem]">${segments.map((segment,index)=>stop(index,segment.de)+bar(segment)).join('')}${stop(segments.length,segments[segments.length-1].ate)}</ol></section>`;
     }
     function paginatedList(items, key, renderer) {
         if (!items.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum registro.</p>';
@@ -1680,6 +1686,16 @@ document.addEventListener('DOMContentLoaded', () => {
         reloadFiltered();
     }
     $('filters-search').onclick=searchFilters;
+    // Tirar filtros não esconde a viagem escolhida, então ela continua no mapa e no topo.
+    $('filters-clear').onclick=()=>{
+        applied={q:'',situacao:'',aluno:'',motorista:'',veiculo:'',data_inicio:'',data_fim:''};
+        ['ativas','historico'].forEach(key=>{searchByTab[key]='';statusByTab[key]='';datesByTab[key]={inicio:'',fim:''};});
+        discardDraft();
+        page=1;localizarRota=Boolean(selected);
+        showRouteListLoading();
+        syncRouteUrl();
+        fetchData();
+    };
     $('pesquisa-rota').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();searchFilters();}});
     $('data-inicio').onchange=$('data-fim').onchange=()=>{
         const start=window.faceguardDateToIso?.($('data-inicio').value)||'';

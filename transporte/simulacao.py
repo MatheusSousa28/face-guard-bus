@@ -145,7 +145,7 @@ def preparar_cenario(geocodificar=endereco, responsavel_email='', dias=DIAS_HIST
         if veiculo.placa.startswith('ABC') and not Veiculo.objects.filter(placa=PLACAS[indice % 10]).exists():
             veiculo.placa = PLACAS[indice % 10]
             veiculo.save(update_fields=['placa'])
-        nomes, bairro, pontos = {}, '', []
+        bairro, pontos = '', []
         do_veiculo = [p for p in programacoes if p.veiculo_id == veiculo_id]
         ida = next((p for p in do_veiculo if p.rota.sentido == RotaPlanejada.SENTIDO_IDA), do_veiculo[0])
         if len(ida.rota.trajeto) < 2:
@@ -154,9 +154,8 @@ def preparar_cenario(geocodificar=endereco, responsavel_email='', dias=DIAS_HIST
             ponto = _ponto(ida.rota.trajeto, (ordem - 1) / (TOTAL_PARADAS - 1))
             rua, regiao = geocodificar(*ponto)
             bairro = bairro or regiao
-            nome = rua or f'Parada {ordem}'
-            nomes[nome] = nomes.get(nome, 0) + 1
-            pontos.append((ponto, f'{nome}, ponto {nomes[nome]}' if nomes[nome] > 1 else nome))
+            # Ruas podem se repetir: quem distingue os pontos é o número na viagem.
+            pontos.append((ponto, rua or f'Parada {ordem}'))
         pontos.append((tuple(ida.rota.trajeto[-1]), 'Escola'))
         linha = f'Linha {indice + 1:02d} {bairro}'.strip()
 

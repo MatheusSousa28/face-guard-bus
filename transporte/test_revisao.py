@@ -1,7 +1,11 @@
-from datetime import timedelta
+from datetime import time, timedelta
+from importlib import import_module
 from io import BytesIO
+from types import SimpleNamespace
 
+from django.apps import apps
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -9,8 +13,8 @@ from PIL import Image
 
 from alunos.models import Aluno
 from monitoramento.models import Evento
-from usuarios.models import Instituicao, Responsavel, Usuario
-from .models import Rota, Veiculo
+from usuarios.models import Instituicao, Motorista, Responsavel, Usuario
+from .models import ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo
 
 
 def imagem(nome='foto.png'):
@@ -129,3 +133,26 @@ class RegistroDaRevisaoTests(TestCase):
         self.assertEqual(
             self.client.get(url, {'tipo': 'veiculo', 'id': self.veiculo.pk}).status_code, 403,
         )
+
+
+class NomesDosPontosTests(TestCase):
+    def test_migracao_tira_a_numeracao_so_dos_dados_de_demonstracao(self):
+        def parada(sufixo, email):
+            usuario = Usuario.objects.create_user(username=sufixo, email=email, password='senha-teste-123')
+            motorista = Motorista.objects.create(usuario=usuario, cpf=sufixo.zfill(11))
+            veiculo = Veiculo.objects.create(modelo='Ônibus', capacidade=20, placa=f'AAA{sufixo}', cor='Azul')
+            rota = RotaPlanejada.objects.create(nome=sufixo, sentido='ida', trajeto=[])
+            ProgramacaoTransporte.objects.create(
+                veiculo=veiculo, rota=rota, motorista=motorista, turno='manha',
+                horario_saida=time(7), duracao_minutos=20, dias_semana=[0],
+            )
+            return ParadaRota.objects.create(
+                rota=rota, ordem=1, nome='Rua A, ponto 2', latitude=-16, longitude=-48,
+            )
+
+        demonstracao, real = parada('1', 'm@example.test'), parada('2', 'm@escola.local')
+        migracao = import_module('transporte.migrations.0014_nomes_dos_pontos_sem_numeracao')
+        migracao.tirar_numeracao(apps, SimpleNamespace(connection=connection))
+        demonstracao.refresh_from_db()
+        real.refresh_from_db()
+        self.assertEqual((demonstracao.nome, real.nome), ('Rua A', 'Rua A, ponto 2'))
