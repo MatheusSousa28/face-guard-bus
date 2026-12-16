@@ -739,6 +739,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if(existing) {
                 existing.setLatLng([pos.latitude,pos.longitude]);
                 existing.options.pos=pos;
+                if(followedBus===routeId&&Date.now()-lastMapInteraction>=MAP_REFOCUS_DELAY)mapa.panTo(existing.getLatLng());
                 return;
             }
             const color = routeColor(pos.rota_id);
@@ -750,8 +751,17 @@ document.addEventListener('DOMContentLoaded', () => {
             marker.options.pos=pos;
             // Montado ao abrir, para o tempo de rota e a localização virem atualizados.
             marker.bindTooltip(()=>vehicleTooltip(marker.options.pos),{sticky:true,className:'fleet-tooltip'});
-            marker.on('click',()=>selectRoute(pos.rota_id)).addTo(layerBuses);
+            marker.on('click',()=>String(selected)===routeId?focusBus(routeId):selectRoute(pos.rota_id)).addTo(layerBuses);
         });
+    }
+    // Ônibus que o mapa acompanha de perto, até outra viagem ser escolhida.
+    let followedBus=null;
+    function focusBus(routeId,animate=true) {
+        const marker=layerBuses.getLayers().find(item=>item.options.routeId===routeId);
+        if(!marker)return false;
+        followedBus=routeId;
+        mapa.setView(marker.getLatLng(),17,{animate});
+        return true;
     }
     function vehicleTooltip(pos) {
         const line=(symbol,label,value)=>`<div class="flex items-center gap-2.5">${symbol}<div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${label}</p><p class="text-xs font-semibold text-slate-900">${value}</p></div></div>`;
@@ -802,6 +812,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }));
     }
     function focusRoute(data,animate=false) {
+        if(followedBus&&followedBus===String(selected)&&focusBus(followedBus,animate))return;
         const coords=data?.trajeto?.map(point=>[point.latitude,point.longitude])||[];
         coords.push(...(data?.trajeto_previsto||[]));
         // Mantém visíveis a posição do usuário e o local de espera indicado.
@@ -1316,7 +1327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (selected && lastSelectedRouteData) renderDetails(lastSelectedRouteData);
     });
     const forecastApiTemplate='{% url "api_previsao_rota" 0 %}';
-    let forecastRoute=null, forecastTimer=null, userPosition=null, userWatch=null, forecastRequest=0, framedTarget=null, forecastEnabled=false, permissionAttempt=0, forecastNotice='';
+    let forecastRoute=null, forecastTimer=null, userPosition=null, userWatch=null, forecastRequest=0, framedTarget=null, forecastEnabled=false, permissionAttempt=0, forecastNotice='', lastWait=null;
     const interruptedNotice='Viagem interrompida: não há previsão. {% if user.responsavel %}Aguarde o contato da instituição.{% else %}Verifique os alunos e registre a revisão da viagem.{% endif %}';
     const forecastPreference='faceguard-estimativas-{{ user.pk }}';
     const locationDenied='Sem acesso à localização. Permita o acesso nas configurações do navegador para usar as estimativas.';
@@ -1327,7 +1338,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const metersText=meters=>meters<1000?`${meters} m`:`${(meters/1000).toFixed(1).replace('.',',')} km`;
     const userPinIcon=L.divIcon({className:'usuario-pin',iconSize:[30,40],iconAnchor:[15,39],
         html:'<svg width="30" height="40" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 1C7.3 1 1 7.2 1 14.9C1 25 15 39 15 39s14-14 14-24.1C29 7.2 22.7 1 15 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="15" cy="15" r="5" fill="#fff"/></svg>'});
-    // Ponto do trajeto predefinido mais próximo de uma coordenada.
+    // Ponto de parada indicado pela previsão ou, sem ela, o mais próximo em linha reta.
+    function nearestStop(position) {
+        if(lastWait?.destino)return lastWait.destino;
+        const stops=lastSelectedRouteData?.pontos_trecho||[];
+        const meters=stop=>mapa.distance(position,[stop.latitude,stop.longitude]);
+        return stops.reduce((best,stop)=>!best||meters(stop)<meters(best)?stop:best,null);
+    }
     function closestOnRoute(position,path) {
         const zoom=18, target=mapa.project(position,zoom);
         let best=null;
@@ -1338,16 +1355,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return best && mapa.unproject(best.point,zoom);
     }
-    // Pin do usuário e, quando há trajeto predefinido, a distância até ele.
+    // Pin do usuário e a distância até o ponto de parada mais próximo.
     function drawUser() {
         layerUserPosition.clearLayers();
         if(!userPosition || !forecastRoute)return;
-        const data=lastSelectedRouteData, path=data?.trajeto_previsto||[];
         let label='Você está aqui';
-        const nearest=path.length>1 && closestOnRoute(userPosition,path);
-        if(nearest){
-            const meters=Math.round(mapa.distance(userPosition,nearest));
-            label=meters<=data.tolerancia_trajeto_metros?`Você, no trajeto (a ${metersText(meters)})`:`Você, a ${metersText(meters)} do trajeto`;
+        const stop=nearestStop(userPosition);
+        if(stop){
+            const nearest=[Number(stop.latitude),Number(stop.longitude)];
+            label=`Você, a ${metersText(Math.round(mapa.distance(userPosition,nearest)))} de ${safe(stop.nome)}`;
             L.polyline([userPosition,nearest],{color:'#dc2626',weight:3,dashArray:'2 7',interactive:false}).addTo(layerUserPosition);
         }
         L.marker(userPosition,{icon:userPinIcon,keyboard:false,zIndexOffset:1000})
@@ -1356,6 +1372,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderWait(wait) {
         const box=$('previsao-espera');
         layerUser.clearLayers();
+        lastWait=wait;
         drawUser();
         if(!wait){box.innerHTML='';return;}
         if(wait.situacao==='encerrado'){box.innerHTML=forecastNote('flag','O ônibus já percorreu todo o trajeto.');return;}
@@ -1363,8 +1380,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const stop=wait.parada_proxima;
         let parts;
         if(wait.situacao==='no_trajeto'){
-            parts=[estimateTile('bus','O ônibus chega até você em',target,'#1d4ed8'),
-                stop?placeRow('Ponto de parada mais próximo',stop.nome,stop.distancia_metros):''];
+            parts=stop
+                ?[placeRow('Ponto de parada mais próximo',target.nome,target.distancia_metros),estimateTile('bus','O ônibus chega nesse ponto em',target,'#1d4ed8')]
+                :[estimateTile('bus','O ônibus chega até você em',target,'#1d4ed8')];
         } else {
             const warning=wait.situacao==='ja_passou'
                 ?'O ônibus já passou por onde você está.'
@@ -1415,6 +1433,7 @@ document.addEventListener('DOMContentLoaded', () => {
         userWatch=null;
         forecastRequest++;
         framedTarget=null;
+        lastWait=null;
         layerUser.clearLayers();
         layerUserPosition.clearLayers();
         $('previsao-fim').innerHTML='';
@@ -1492,6 +1511,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function selectRoute(id) {
         stopSelectedPositionPolling();
         stopForecast();
+        followedBus=null;
         selected = String(id);
         selectedByTab[tab]=selected;
         syncRouteUrl();

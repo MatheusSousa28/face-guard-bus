@@ -133,8 +133,11 @@ def _calcular_espera(trajeto, paradas, progresso, velocidade, agora, latitude, l
 
     parada = min(paradas_adiante, key=distancia_ate) if paradas_adiante else None
 
-    if adiante:
-        situacao = 'no_trajeto'
+    situacao = 'no_trajeto' if adiante else 'ja_passou' if no_trajeto else 'fora_do_trajeto'
+    # A espera é sempre num ponto de parada; o trajeto só serve quando não há nenhum adiante.
+    if parada:
+        destino, nome = parada, parada['nome']
+    elif adiante:
         primeira_passagem = min(item['posicao'] for item in adiante)
         destino = _mais_proxima([
             item for item in adiante
@@ -142,15 +145,11 @@ def _calcular_espera(trajeto, paradas, progresso, velocidade, agora, latitude, l
         ])
         nome = 'Trecho do trajeto mais próximo de você'
     else:
-        situacao = 'ja_passou' if no_trajeto else 'fora_do_trajeto'
-        if parada:
-            destino, nome = parada, parada['nome']
-        else:
-            restantes = [item for item in projecoes if item['posicao'] >= progresso]
-            if not restantes:
-                return {'situacao': 'encerrado', 'destino': None, 'parada_proxima': None}
-            destino = min(restantes, key=lambda item: item['afastamento'])
-            nome = 'Ponto do trajeto que o ônibus ainda vai percorrer'
+        restantes = [item for item in projecoes if item['posicao'] >= progresso]
+        if not restantes:
+            return {'situacao': 'encerrado', 'destino': None, 'parada_proxima': None}
+        destino = min(restantes, key=lambda item: item['afastamento'])
+        nome = 'Ponto do trajeto que o ônibus ainda vai percorrer'
 
     return {
         'situacao': situacao,

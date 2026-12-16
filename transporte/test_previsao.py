@@ -65,12 +65,13 @@ class PrevisaoRotaTests(TestCase):
         self.assertEqual(previsao['fim']['minutos'], 10)
         self.assertIsNone(previsao['espera'])
 
-    def test_usuario_no_trajeto_recebe_espera_no_local_mais_proximo(self):
+    def test_usuario_no_trajeto_recebe_espera_no_ponto_de_parada_mais_proximo(self):
         self.posicionar_onibus(-48.00)
-        espera = calcular_previsao(self.rota, (-16.0002, -47.99))['espera']
+        espera = calcular_previsao(self.rota, (-16.0002, -47.984))['espera']
         self.assertEqual(espera['situacao'], 'no_trajeto')
-        self.assertEqual(espera['destino']['minutos'], 5)
-        self.assertLess(espera['destino']['distancia_metros'], 30)
+        self.assertEqual(espera['destino']['nome'], 'Praça')
+        self.assertEqual(espera['destino']['minutos'], 10)
+        self.assertGreater(espera['destino']['distancia_metros'], 400)
 
     def test_usuario_fora_do_trajeto_e_orientado_a_uma_parada(self):
         self.posicionar_onibus(-48.00)
