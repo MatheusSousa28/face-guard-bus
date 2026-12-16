@@ -168,19 +168,19 @@ def _calcular_espera(trajeto, paradas, progresso, velocidade, agora, latitude, l
 
 
 def calcular_previsao(rota, localizacao_usuario=None, agora=None):
-    """Previsão do fim da rota e, com a localização do usuário, do tempo de espera."""
+    """Previsão do fim da viagem e, com a localização do usuário, do tempo de espera."""
     agora = agora or timezone.now()
     if not rota.ativa or rota.interrompida:
-        return _indisponivel('A rota não está em andamento.')
+        return _indisponivel('A viagem não está em andamento.')
     if not rota.viagem_id:
-        return _indisponivel('Esta rota não tem trajeto predefinido.')
+        return _indisponivel('Esta viagem não tem trajeto predefinido.')
     programacao = rota.viagem.programacao
     try:
         trajeto = Trajeto(programacao.rota.trajeto)
     except (TypeError, ValueError):
         return _indisponivel('O trajeto predefinido é inválido.')
     if trajeto.comprimento <= 0 or not programacao.duracao_minutos:
-        return _indisponivel('Esta rota não tem trajeto predefinido.')
+        return _indisponivel('Esta viagem não tem trajeto predefinido.')
 
     leituras = list(
         rota.coordenadas.order_by('timestamp', 'pk')

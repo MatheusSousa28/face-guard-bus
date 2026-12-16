@@ -598,7 +598,7 @@ def aprovar_cadastro(request, tipo, obj_id):
                     embarque = programacao.rota.paradas.filter(pk=embarque_id).first()
                     desembarque = programacao.rota.paradas.filter(pk=desembarque_id).first()
                     if not embarque or not desembarque:
-                        raise ValidationError('Escolha pontos de embarque e desembarque da rota selecionada.')
+                        raise ValidationError('Escolha pontos de embarque e desembarque do trajeto selecionado.')
                     criar_vinculo_transporte(
                         aluno=obj,
                         programacao=programacao,
@@ -816,11 +816,11 @@ def api_usuarios(request, tipo, obj_id=None):
         if tipo == 'motorista':
             from transporte.models import Rota
             if Rota.objects.filter(motorista=item, ativa=True).exists():
-                return JsonResponse({'erro': 'Não é possível excluir um motorista com rota ativa.'}, status=409)
+                return JsonResponse({'erro': 'Não é possível excluir um motorista com viagem ativa.'}, status=409)
         if tipo == 'aluno':
             from transporte.models import Rota
             if Rota.objects.filter(ativa=True, veiculo__alunos_autorizados=item).exists():
-                return JsonResponse({'erro': 'Não é possível excluir um aluno vinculado a uma rota ativa.'}, status=409)
+                return JsonResponse({'erro': 'Não é possível excluir um aluno vinculado a uma viagem ativa.'}, status=409)
             item.vinculos_transporte.filter(ativo=True).update(ativo=False)
             item.veiculos.clear()
         item.deleted_at = timezone.now()

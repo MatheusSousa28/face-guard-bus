@@ -165,10 +165,10 @@ class VinculoTransporte(models.Model):
             embarque = paradas.filter(pk=self.ponto_embarque_id).first()
             desembarque = paradas.filter(pk=self.ponto_desembarque_id).first()
             if not embarque or not desembarque:
-                raise ValidationError('Os pontos devem pertencer à rota da programação.')
+                raise ValidationError('Os pontos devem pertencer ao trajeto da programação.')
             if embarque.ordem >= desembarque.ordem:
                 raise ValidationError({
-                    'ponto_desembarque': 'O desembarque deve ocorrer depois do embarque no sentido da rota.',
+                    'ponto_desembarque': 'O desembarque deve ocorrer depois do embarque no sentido do trajeto.',
                 })
         if self.dia_semana not in self.programacao.dias_semana:
             raise ValidationError({'dia_semana': 'A programação não opera neste dia da semana.'})
@@ -257,7 +257,7 @@ class Rota(models.Model):
     responsaveis_notificados_revisao = models.BooleanField(default=False)
 
     def __str__(self):
-        return f"Rota {self.id} - {self.veiculo.placa}"
+        return f"Viagem {self.id} - {self.veiculo.placa}"
 
 class Localizacao(models.Model):
     rota = models.ForeignKey(Rota, on_delete=models.CASCADE, related_name='coordenadas')

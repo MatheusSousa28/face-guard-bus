@@ -14,7 +14,7 @@ from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
 
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 
 from alunos.models import Aluno
@@ -271,13 +271,16 @@ def _eventos(rota, viagem, vinculos, duracao, ate, ja=frozenset()):
 
 def _pontos(rota, trajeto, duracao, de, ate, passo=30):
     sorteio = random.Random(f'gps-{rota.pk}-{de}')
+    instantes = list(range(int(de), int(ate) + 1, passo))
+    if instantes and instantes[-1] != int(ate):
+        instantes.append(int(ate))
     return [
         Localizacao(
             rota=rota, timestamp=rota.inicio + timedelta(seconds=segundos),
             latitude=_decimal(lat + sorteio.uniform(-3e-5, 3e-5)),
             longitude=_decimal(lon + sorteio.uniform(-3e-5, 3e-5)),
         )
-        for segundos in range(int(de), int(ate) + 1, passo)
+        for segundos in instantes
         for lat, lon in [posicao(trajeto, segundos, duracao)]
     ]
 
@@ -386,6 +389,64 @@ def _encerrar(rota, fim):
     Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
 
 
+def _completar(rota, programacao, duracao, percorrido):
+    """Grava o resto do caminho, os embarques que faltavam e encerra no destino."""
+    with datas_livres():
+        Localizacao.objects.bulk_create(_pontos(
+            rota, programacao.rota.trajeto, duracao, min(percorrido + 30, duracao), duracao,
+        ))
+        Evento.objects.bulk_create(_eventos(
+            rota, rota.viagem, _vinculos(programacao, rota.viagem.data), duracao, duracao + 60,
+            set(rota.eventos.values_list('aluno_id', 'tipo')),
+        ))
+    _encerrar(rota, rota.inicio + timedelta(seconds=duracao))
+
+
+def _recolher_continua(rota, agora):
+    """Uma viagem contínua só entra no histórico se chegou ao destino; senão é descartada."""
+    programacao = rota.viagem.programacao
+    duracao = programacao.duracao_minutos * 60
+    ultimo = rota.coordenadas.order_by('-timestamp').values_list('timestamp', flat=True).first()
+    if rota.inicio + timedelta(seconds=duracao) <= agora:
+        _completar(rota, programacao, duracao, ((ultimo or rota.inicio) - rota.inicio).total_seconds())
+        return
+    viagem_id = rota.viagem_id
+    OcorrenciaTransporte.objects.filter(viagem_id=viagem_id).delete()
+    rota.delete()
+    Viagem.objects.filter(pk=viagem_id).delete()
+
+
+@transaction.atomic
+def completar_percursos(agora=None):
+    """Conserta viagens fictícias concluídas cujo GPS parou antes do destino."""
+    agora = agora or timezone.now()
+    ultima = Localizacao.objects.filter(rota_id=OuterRef('pk')).order_by('-timestamp')
+    rotas = Rota.objects.filter(
+        ativa=False, interrompida=False, viagem__status=Viagem.STATUS_CONCLUIDA,
+        motorista__usuario__email__endswith='@example.test', inicio__isnull=False, fim__isnull=False,
+    ).annotate(
+        latitude_final=Subquery(ultima.values('latitude')[:1]),
+        longitude_final=Subquery(ultima.values('longitude')[:1]),
+        momento_final=Subquery(ultima.values('timestamp')[:1]),
+    ).select_related('viagem__programacao__rota')
+    completadas = 0
+    for rota in rotas:
+        programacao = rota.viagem.programacao
+        trajeto = programacao.rota.trajeto
+        if len(trajeto) < 2 or rota.momento_final is None:
+            continue
+        if _metros((float(rota.latitude_final), float(rota.longitude_final)), trajeto[-1]) <= 30:
+            continue
+        # A contínua interrompida teve o fim adiantado; vale a duração da programação.
+        duracao = (programacao.duracao_minutos * 60 if rota.viagem.motivo_extra == MARCA
+                   else int((rota.fim - rota.inicio).total_seconds()))
+        if rota.inicio + timedelta(seconds=duracao) > agora:
+            continue
+        _completar(rota, programacao, duracao, (rota.momento_final - rota.inicio).total_seconds())
+        completadas += 1
+    return completadas
+
+
 @transaction.atomic
 def recolher(agora=None):
     """Tira os ônibus da rua quando ninguém está usando ou após uma parada do servidor.
@@ -396,8 +457,7 @@ def recolher(agora=None):
     agora = agora or timezone.now()
     for rota in _rotas_vivas().filter(interrompida=False):
         if rota.viagem.extra:
-            ultimo = rota.coordenadas.order_by('-timestamp').values_list('timestamp', flat=True).first()
-            _encerrar(rota, ultimo or agora)
+            _recolher_continua(rota, agora)
         else:
             Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_PROGRAMADA)
             rota.delete()
@@ -448,7 +508,7 @@ def _iniciar_programadas(programacoes, agora):
         if any(not r.viagem or r.viagem.motivo_extra != MARCA for r in ocupadas):
             continue
         for rota in ocupadas:
-            _encerrar(rota, agora)
+            _recolher_continua(rota, agora)
         if not viagem:
             viagem = Viagem.objects.create(
                 programacao=programacao, data=hoje, horario_saida=programacao.horario_saida,
@@ -640,4 +700,5 @@ def manutencao(agora=None):
     """Mantém o histórico na janela atual: apaga o antigo e completa o que falta."""
     agora = agora or timezone.now()
     podar(agora)
+    completar_percursos(agora)
     gerar_historico(DIAS_HISTORICO, agora)

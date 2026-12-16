@@ -64,7 +64,7 @@ def _itens(usuario):
         return itens + [('editar_perfil', 'Meu perfil', 'user')]
     if hasattr(usuario, 'responsavel'):
         return [
-            ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar rota', 'map'),
+            ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar viagem', 'map'),
             ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'), ('editar_perfil', 'Meu perfil', 'user'),
         ]
     return [('home', 'Início', 'home'), ('editar_perfil', 'Meu perfil', 'user')]

@@ -30,7 +30,7 @@ def alertas_recentes_dashboard(limite=5):
     ] + [
         {
             'tipo': 'desvio',
-            'titulo': 'Ônibus fora da rota',
+            'titulo': 'Ônibus fora do trajeto',
             'veiculo': ocorrencia.viagem.programacao.veiculo,
             'data_hora': ocorrencia.criada_em,
         }

@@ -14,7 +14,7 @@
 
     {% if interrupcoes_pendentes %}
     <a href="{% url 'mapa_unificado' %}" class="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-red-900 transition hover:bg-red-100 sm:flex-row sm:items-center sm:justify-between" aria-label="Ver {{ interrupcoes_pendentes }} interrupções que precisam de revisão">
-        <span><strong>{{ interrupcoes_pendentes }} rota{{ interrupcoes_pendentes|pluralize:"s" }} interrompida{{ interrupcoes_pendentes|pluralize:"s" }}</strong> aguardando revisão.</span>
+        <span><strong>{{ interrupcoes_pendentes }} viagem{{ interrupcoes_pendentes|pluralize:"s" }} interrompida{{ interrupcoes_pendentes|pluralize:"s" }}</strong> aguardando revisão.</span>
         <span class="font-bold">Revisar no monitoramento</span>
     </a>
     {% endif %}
@@ -29,12 +29,12 @@
                 <p class="mt-2 text-sm text-gray-500">{{ alunos_pendentes }} aluno{{ alunos_pendentes|pluralize:"s" }} · {{ responsaveis_pendentes }} {% if responsaveis_pendentes == 1 %}responsável{% else %}responsáveis{% endif %}</p><span class="mt-4 inline-block text-sm font-bold text-blue-900 group-hover:underline">Analisar cadastros</span>
             </a>
             <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-700 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-800">Rotas em andamento</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ rotas_ativas }}</p>
+                <p class="text-sm font-semibold text-blue-800">Viagens em andamento</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ rotas_ativas }}</p>
                 <p class="mt-2 text-sm text-gray-500">{{ rotas_com_gps }} com GPS recente · {{ rotas_sem_sinal }} sem sinal</p><span class="mt-4 inline-block text-sm font-bold text-blue-800 group-hover:underline">Acompanhar frota</span>
             </a>
             <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
                 <p class="text-sm font-semibold text-sky-800">Alunos a bordo</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ alunos_a_bordo }}</p>
-                <p class="mt-2 text-sm text-gray-500">Embarques registrados em rotas ativas.</p><span class="mt-4 inline-block text-sm font-bold text-sky-800 group-hover:underline">Ver rotas</span>
+                <p class="mt-2 text-sm text-gray-500">Embarques registrados em viagens ativas.</p><span class="mt-4 inline-block text-sm font-bold text-sky-800 group-hover:underline">Ver viagens</span>
             </a>
             <a href="{% url 'painel_veiculos' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-500 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
                 <p class="text-sm font-semibold text-blue-700">Veículos cadastrados</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_veiculos }}</p>
@@ -50,26 +50,26 @@
             </a>
             <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-950 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
                 <p class="text-sm font-semibold text-blue-950">Interrupções para revisão</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ interrupcoes_pendentes }}</p>
-                <p class="mt-2 text-sm text-gray-500">Rotas interrompidas que ainda precisam de verificação.</p><span class="mt-4 inline-block text-sm font-bold text-blue-950 group-hover:underline">Ver interrupções</span>
+                <p class="mt-2 text-sm text-gray-500">Viagens interrompidas que ainda precisam de verificação.</p><span class="mt-4 inline-block text-sm font-bold text-blue-950 group-hover:underline">Ver interrupções</span>
             </a>
         </div>
     </section>
 
     <section class="grid grid-cols-1 gap-6 xl:grid-cols-5">
         <div class="rounded-2xl border border-gray-200 border-b-4 border-b-blue-500 bg-white p-5 shadow-sm xl:col-span-3">
-            <div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 class="font-display text-xl font-bold text-gray-900">Rotas em andamento</h2><p class="mt-1 text-sm text-gray-500">Até cinco rotas ativas e o estado do último GPS.</p></div><a href="{% url 'mapa_unificado' %}" class="text-sm font-bold text-blue-700 hover:underline">Abrir mapa</a></div>
+            <div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 class="font-display text-xl font-bold text-gray-900">Viagens em andamento</h2><p class="mt-1 text-sm text-gray-500">Até cinco viagens ativas e o estado do último GPS.</p></div><a href="{% url 'mapa_unificado' %}" class="text-sm font-bold text-blue-700 hover:underline">Abrir mapa</a></div>
             <div class="divide-y divide-gray-100">
                 {% for rota in rotas_ativas_lista %}
                 <a href="{% url 'mapa_unificado' %}?rota={{ rota.id }}" class="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                    <span><strong class="block text-gray-900">{{ rota.veiculo.placa }} · {{ rota.veiculo.modelo }}</strong><span class="mt-1 block text-sm text-gray-500">Motorista: {{ rota.motorista.usuario.get_full_name|default:'Não informado' }}</span><span class="block text-xs text-gray-500">{% if rota.ultima_localizacao_dashboard %}Último GPS: {{ rota.ultima_localizacao_dashboard|date:'d/m/Y H:i' }}{% else %}A rota ainda não recebeu coordenadas GPS.{% endif %}</span></span>
+                    <span><strong class="block text-gray-900">{{ rota.veiculo.placa }} · {{ rota.veiculo.modelo }}</strong><span class="mt-1 block text-sm text-gray-500">Motorista: {{ rota.motorista.usuario.get_full_name|default:'Não informado' }}</span><span class="block text-xs text-gray-500">{% if rota.ultima_localizacao_dashboard %}Último GPS: {{ rota.ultima_localizacao_dashboard|date:'d/m/Y H:i' }}{% else %}A viagem ainda não recebeu coordenadas GPS.{% endif %}</span></span>
                     {% if rota.gps_atualizado_dashboard %}<span class="inline-flex w-fit rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">GPS recente</span>{% else %}<span class="inline-flex w-fit rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Sem sinal</span>{% endif %}
                 </a>
-                {% empty %}<div class="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nenhuma rota está em andamento. Consulte o histórico ou acesse o monitoramento para acompanhar novas viagens.<a href="{% url 'mapa_unificado' %}" class="ml-1 font-bold text-blue-700 hover:underline">Abrir monitoramento</a></div>{% endfor %}
+                {% empty %}<div class="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nenhuma viagem está em andamento. Consulte o histórico ou acesse o monitoramento para acompanhar novas viagens.<a href="{% url 'mapa_unificado' %}" class="ml-1 font-bold text-blue-700 hover:underline">Abrir monitoramento</a></div>{% endfor %}
             </div>
         </div>
 
         <div class="rounded-2xl border border-gray-200 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm xl:col-span-2">
-            <div class="mb-4"><h2 class="font-display text-xl font-bold text-gray-900">Alertas recentes</h2><p class="mt-1 text-sm text-gray-500">Últimas faces desconhecidas e saídas de rota.</p></div>
+            <div class="mb-4"><h2 class="font-display text-xl font-bold text-gray-900">Alertas recentes</h2><p class="mt-1 text-sm text-gray-500">Últimas faces desconhecidas e saídas de viagem.</p></div>
             <div class="space-y-3">
                 {% for alerta in alertas_recentes %}
                 <a href="{% if alerta.tipo == 'desvio' %}{% url 'painel_gestao_transporte' %}?aba=ocorrencias{% else %}{% url 'mapa_unificado' %}?rota={{ alerta.rota_id }}{% endif %}" class="block rounded-xl border border-blue-100 bg-blue-50 p-3 transition hover:bg-blue-100">

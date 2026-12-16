@@ -61,7 +61,7 @@ def iniciar_rota(request):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
     if not hasattr(request.user, 'motorista') or not request.user.is_aprovado:
-        messages.error(request, 'Apenas motoristas aprovados podem iniciar rotas.')
+        messages.error(request, 'Apenas motoristas aprovados podem iniciar viagens.')
         return redirect('home')
 
     viagem_id = request.POST.get('viagem_id')
@@ -102,18 +102,18 @@ def iniciar_rota(request):
                     motorista=motorista, ativa=True, interrompida=True,
                 ).exists()
                 if pendente:
-                    messages.error(request, 'Sua rota foi interrompida e aguarda revisão da instituição.')
+                    messages.error(request, 'Sua viagem foi interrompida e aguarda revisão da instituição.')
                 else:
-                    messages.error(request, 'Você já possui uma rota em andamento.')
+                    messages.error(request, 'Você já possui uma viagem em andamento.')
                 return redirect('home')
             if Rota.objects.filter(veiculo=veiculo, ativa=True).exists():
                 pendente = Rota.objects.filter(
                     veiculo=veiculo, ativa=True, interrompida=True,
                 ).exists()
                 if pendente:
-                    messages.error(request, 'Este veículo está reservado por uma rota interrompida que aguarda revisão.')
+                    messages.error(request, 'Este veículo está reservado por uma viagem interrompida que aguarda revisão.')
                 else:
-                    messages.error(request, 'Este veículo já possui uma rota em andamento.')
+                    messages.error(request, 'Este veículo já possui uma viagem em andamento.')
                 return redirect('home')
 
             Rota.objects.create(
@@ -130,7 +130,7 @@ def iniciar_rota(request):
         messages.error(request, 'Perfil de motorista não encontrado.')
         return redirect('home')
 
-    messages.success(request, f'Rota iniciada com sucesso no veículo {veiculo.placa}!')
+    messages.success(request, f'Viagem iniciada com sucesso no veículo {veiculo.placa}!')
     return redirect('home')
 
 @login_required(login_url='login')
@@ -138,7 +138,7 @@ def finalizar_rota(request):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
     if not hasattr(request.user, 'motorista') or not request.user.is_aprovado:
-        messages.error(request, 'Apenas motoristas aprovados podem finalizar rotas.')
+        messages.error(request, 'Apenas motoristas aprovados podem finalizar viagens.')
         return redirect('home')
 
     with transaction.atomic():
@@ -148,7 +148,7 @@ def finalizar_rota(request):
         ).first()
         if rota_ativa:
             if rota_ativa.interrompida:
-                messages.error(request, 'Esta rota foi interrompida e precisa ser revisada pela instituição.')
+                messages.error(request, 'Esta viagem foi interrompida e precisa ser revisada pela instituição.')
                 return redirect('home')
             alunos_abordo = contar_alunos_a_bordo(rota_ativa)
             if alunos_abordo:
@@ -161,9 +161,9 @@ def finalizar_rota(request):
             if rota_ativa.viagem_id:
                 rota_ativa.viagem.status = Viagem.STATUS_CONCLUIDA
                 rota_ativa.viagem.save(update_fields=['status'])
-            messages.success(request, 'Rota finalizada com sucesso. Bom descanso!')
+            messages.success(request, 'Viagem finalizada com sucesso. Bom descanso!')
         else:
-            messages.error(request, 'Não foi encontrada nenhuma rota ativa para encerrar.')
+            messages.error(request, 'Não foi encontrada nenhuma viagem ativa para encerrar.')
 
     return redirect('home')
 
@@ -184,20 +184,20 @@ def resolver_rota_interrompida(request, rota_id):
         return redirect('home')
 
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return erro_revisao('Apenas a instituição pode revisar uma rota interrompida.', 403)
+        return erro_revisao('Apenas a instituição pode revisar uma viagem interrompida.', 403)
 
     observacao = request.POST.get('observacao', '').strip()
     if not observacao or len(observacao) > 500:
-        return erro_revisao('Informe uma observação de até 500 caracteres para registrar a revisão da rota.')
+        return erro_revisao('Informe uma observação de até 500 caracteres para registrar a revisão da viagem.')
     if request.POST.get('confirmacao_seguranca') != 'on':
-        return erro_revisao('Confirme que a situação dos alunos foi verificada antes de encerrar a rota.')
+        return erro_revisao('Confirme que a situação dos alunos foi verificada antes de encerrar a viagem.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
             pk=rota_id, ativa=True, interrompida=True,
         ).first()
         if not rota:
-            return erro_revisao('Esta rota não está mais aguardando revisão.', 404)
+            return erro_revisao('Esta viagem não está mais aguardando revisão.', 404)
         agora = timezone.now()
         rota.ativa = False
         rota.fim = agora
@@ -215,10 +215,10 @@ def resolver_rota_interrompida(request, rota_id):
     if resposta_ajax:
         return JsonResponse({
             'ok': True,
-            'mensagem': 'Ação concluída. A rota foi revisada e encerrada.',
+            'mensagem': 'Ação concluída. A viagem foi revisada e encerrada.',
             'rota_id': rota.pk,
         })
-    messages.success(request, 'A rota interrompida foi encerrada após revisão.')
+    messages.success(request, 'A viagem interrompida foi encerrada após revisão.')
     return redirect('home')
 
 
@@ -238,7 +238,7 @@ def confirmar_ciencia_rota_encerrada(request, rota_id):
         return redirect('home')
 
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return erro_ciencia('Apenas a instituição pode confirmar ciência de uma rota encerrada.', 403)
+        return erro_ciencia('Apenas a instituição pode confirmar ciência de uma viagem encerrada.', 403)
     if request.POST.get('confirmacao_ciencia') != 'on':
         return erro_ciencia('Marque a confirmação de ciência para ocultar este aviso.')
 
@@ -251,17 +251,17 @@ def confirmar_ciencia_rota_encerrada(request, rota_id):
             instituicao_ciente_encerramento=False,
         ).first()
         if not rota:
-            return erro_ciencia('Esta rota não possui um aviso pendente de ciência.', 404)
+            return erro_ciencia('Esta viagem não possui um aviso pendente de ciência.', 404)
         rota.instituicao_ciente_encerramento = True
         rota.save(update_fields=['instituicao_ciente_encerramento'])
 
     if resposta_ajax:
         return JsonResponse({
             'ok': True,
-            'mensagem': 'Ciência registrada. O aviso da rota foi dispensado.',
+            'mensagem': 'Ciência registrada. O aviso da viagem foi dispensado.',
             'rota_id': rota.pk,
         })
-    messages.success(request, 'Ciência registrada; o aviso da rota foi dispensado.')
+    messages.success(request, 'Ciência registrada; o aviso da viagem foi dispensado.')
     return redirect('home')
 
 
@@ -296,9 +296,9 @@ def receber_localizacao(request):
             if rota_interrompida:
                 return JsonResponse({
                     'status': 'interrompida',
-                    'mensagem': 'A rota foi interrompida e aguarda revisão da instituição.',
+                    'mensagem': 'A viagem foi interrompida e aguarda revisão da instituição.',
                 }, status=409)
-            return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma rota ativa encontrada.'}, status=400)
+            return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma viagem ativa encontrada.'}, status=400)
         localizacao = Localizacao.objects.create(rota=rota_ativa, latitude=lat, longitude=lng)
         ocorrencia_desvio = registrar_desvio_gps(rota_ativa, localizacao)
     return JsonResponse({
@@ -350,9 +350,9 @@ def api_reconhecimento(request):
         ).exists():
             return JsonResponse({
                 'status': 'interrompida',
-                'mensagem': 'A rota foi interrompida e aguarda revisão da instituição.',
+                'mensagem': 'A viagem foi interrompida e aguarda revisão da instituição.',
             }, status=409)
-        return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma rota ativa.'}, status=400)
+        return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma viagem ativa.'}, status=400)
 
     formato, imgstr = img_base64.split(';base64,', 1)
     extensao = formato.removeprefix('data:image/')
@@ -410,7 +410,7 @@ def api_reconhecimento(request):
             ativa=True, interrompida=False,
         ).select_related('veiculo').first()
         if not rota_ativa:
-            return JsonResponse({'status': 'erro', 'mensagem': 'A rota foi encerrada durante a captura.'}, status=409)
+            return JsonResponse({'status': 'erro', 'mensagem': 'A viagem foi encerrada durante a captura.'}, status=409)
 
         if aluno_reconhecido and not rota_ativa.veiculo.alunos_autorizados.filter(
             pk=aluno_reconhecido.pk, is_aprovado=True, deleted_at__isnull=True,
@@ -524,17 +524,21 @@ def simulador_catraca(request):
     if not Rota.objects.filter(
         motorista=request.user.motorista, ativa=True, interrompida=False,
     ).exists():
-        messages.error(request, 'Inicie uma rota antes de ativar a câmera.')
+        messages.error(request, 'Inicie uma viagem antes de ativar a câmera.')
         return redirect('home')
     return render(request, 'transporte/catraca.html')
 
+# A listagem rola dentro do card do mapa; dez itens preenchem também os cards altos.
+ROTAS_POR_PAGINA = 10
+
+
 def _pagina_da_rota(request, rotas):
-    """Com ``localizar``, devolve a página (de 5 em 5) que contém a rota pedida."""
+    """Com ``localizar``, devolve a página (de ROTAS_POR_PAGINA em ROTAS_POR_PAGINA) que contém a viagem pedida."""
     rota_id = request.GET.get('rota', '')
     if request.GET.get('localizar') != '1' or not rota_id.isdigit():
         return None
     ids = list(rotas.order_by('-inicio', '-pk').values_list('pk', flat=True))
-    return ids.index(int(rota_id)) // 5 + 1 if int(rota_id) in ids else None
+    return ids.index(int(rota_id)) // ROTAS_POR_PAGINA + 1 if int(rota_id) in ids else None
 
 
 @login_required(login_url='login')
@@ -551,7 +555,7 @@ def api_frota_mapa_unificada(request):
         processar_rotas_sem_gps()
 
     rotas = Rota.objects.select_related(
-        'veiculo', 'motorista', 'motorista__usuario',
+        'veiculo', 'motorista', 'motorista__usuario', 'viagem__programacao__rota',
     )
     if is_responsavel and not is_admin:
         rotas = rotas.filter(
@@ -642,7 +646,7 @@ def api_frota_mapa_unificada(request):
         except (TypeError, ValueError):
             pagina = 1
         pagina = _pagina_da_rota(request, rotas) or pagina
-        rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * 5:pagina * 5])
+        rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA])
     else:
         rotas = rotas.filter(ativa=True)
         if estado == 'andamento':
@@ -688,7 +692,7 @@ def api_frota_mapa_unificada(request):
             pagina = max(1, int(request.GET.get('pagina', '1')))
         except (TypeError, ValueError):
             pagina = 1
-        paginas_ativas = max(1, (total_ativas + 4) // 5)
+        paginas_ativas = max(1, (total_ativas + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA)
         pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
         if not somente_lista:
             resumo['embarques'] = Evento.objects.filter(
@@ -708,7 +712,7 @@ def api_frota_mapa_unificada(request):
         total_historico = 0
         rotas = list(
             rotas_filtradas.order_by('-inicio', '-pk')[
-                (pagina - 1) * 5:pagina * 5
+                (pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA
             ]
         )
 
@@ -729,7 +733,7 @@ def api_frota_mapa_unificada(request):
             )
         rota = rota.first()
     if route_id and rota is None:
-        return JsonResponse({'error': 'Rota não encontrada.'}, status=404)
+        return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
 
     def url_imagem(campo):
         try:
@@ -769,6 +773,8 @@ def api_frota_mapa_unificada(request):
         return {
             'id': item.id, 'label': f'{placa} · {inicio} · {estado}',
             'placa': placa, 'motorista': motorista,
+            'sentido': item.viagem.programacao.rota.get_sentido_display() if item.viagem_id else '',
+            'trajeto_nome': item.viagem.programacao.rota.nome if item.viagem_id else '',
             'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
             'inicio': inicio, 'ativa': item.ativa, 'interrompida': item.interrompida,
             'revisada': bool(not item.ativa and item.resolvida_por_id),
@@ -824,7 +830,7 @@ def api_frota_mapa_unificada(request):
             'total': total_historico if contexto == 'historico' else total_ativas,
             'resumo': resumo,
             'pagina': pagina,
-            'paginas': ((total_historico + 4) // 5) if contexto == 'historico' else paginas_ativas,
+            'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
             'rota': None,
             'trajeto': [],
             'eventos': [],
@@ -932,6 +938,13 @@ def api_frota_mapa_unificada(request):
         status_atual['a_bordo'] = evento.tipo == 'embarque'
         status_atual['hora'] = hora_evento
         status_atual['tipo'] = evento.get_tipo_display()
+    # Rota encerrada não tem ninguém a bordo. Quem não teve a saída registrada aparece como
+    # desembarcado no fim, com a indicação de que a câmera não registrou.
+    if not rota.ativa:
+        hora_fim = timezone.localtime(rota.fim).strftime('%H:%M:%S') if rota.fim else None
+        for status_atual in status_por_aluno.values():
+            if status_atual['a_bordo']:
+                status_atual.update(a_bordo=False, hora_desembarque=hora_fim, sem_registro=True)
     alunos_historico = [aluno for aluno in status_por_aluno.values() if aluno['embarcou']]
     alunos_abordo = [aluno for aluno in alunos_historico if aluno['a_bordo']]
     alunos_previstos = []
@@ -1005,7 +1018,7 @@ def api_frota_mapa_unificada(request):
         'total': total_historico if contexto == 'historico' else total_ativas,
         'resumo': resumo,
         'pagina': pagina,
-        'paginas': ((total_historico + 4) // 5) if contexto == 'historico' else paginas_ativas,
+        'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
         'rota': {
             'id': rota.id,
             'ativa': rota.ativa,
@@ -1015,6 +1028,8 @@ def api_frota_mapa_unificada(request):
             'fim': timezone.localtime(rota.fim).strftime('%d/%m/%Y %H:%M:%S') if rota.fim else None,
             'duracao_segundos': max(0, int(((rota.fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,
             'gps_status': estado_gps,
+            'sentido': rota.viagem.programacao.rota.get_sentido_display() if rota.viagem_id else '',
+            'trajeto_nome': rota.viagem.programacao.rota.nome if rota.viagem_id else '',
             'ultima_atualizacao': timezone.localtime(pontos[-1].timestamp).strftime('%d/%m/%Y %H:%M:%S') if pontos else None,
             'veiculo': str(rota.veiculo) if rota.veiculo_id else 'Não informado',
             'veiculo_foto': url_imagem(rota.veiculo.foto) if rota.veiculo_id else '',
@@ -1079,7 +1094,7 @@ def api_previsao_rota(request, rota_id):
         return JsonResponse({'error': 'Acesso negado'}, status=403)
     rota = _rota_visivel(usuario, rota_id)
     if rota is None:
-        return JsonResponse({'error': 'Rota não encontrada.'}, status=404)
+        return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
 
     # As estimativas são opcionais e exigem que o usuário compartilhe a localização.
     try:
@@ -1103,7 +1118,7 @@ def api_posicao_rota(request, rota_id):
 
     rota = _rota_visivel(usuario, rota_id)
     if rota is None:
-        return JsonResponse({'error': 'Rota não encontrada.'}, status=404)
+        return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
 
     ultima_posicao = rota.coordenadas.order_by('-timestamp', '-pk').first()
     gps_recente = bool(
@@ -1409,7 +1424,7 @@ def deletar_veiculo(request, id):
         messages.error(request, 'Número de confirmação incorreto. O veículo não foi excluído.')
         return redirect('painel_veiculos')
     if Rota.objects.filter(veiculo=veiculo).exists():
-        messages.error(request, 'Não é possível excluir um veículo associado ao histórico de rotas.')
+        messages.error(request, 'Não é possível excluir um veículo associado ao histórico de viagens.')
         return redirect('painel_veiculos')
     veiculo.delete()
     messages.success(request, 'Veículo removido do sistema.')
@@ -1693,7 +1708,7 @@ def vincular_aluno_transporte(request):
                     embarque = programacao.rota.paradas.filter(pk=embarque_id).first()
                     desembarque = programacao.rota.paradas.filter(pk=desembarque_id).first()
                     if not embarque or not desembarque:
-                        raise ValidationError('Escolha paradas pertencentes à rota selecionada.')
+                        raise ValidationError('Escolha paradas pertencentes ao trajeto selecionado.')
                     criar_vinculo_transporte(
                         aluno=aluno,
                         programacao=programacao,
@@ -1760,7 +1775,7 @@ def gerenciar_rota_planejada(request, rota_id=None):
         latitudes = request.POST.getlist('parada_latitude')
         longitudes = request.POST.getlist('parada_longitude')
         if not nome or len(nome) > 120 or sentido not in dict(RotaPlanejada.SENTIDOS):
-            messages.error(request, 'Informe um nome e um sentido válidos para a rota.')
+            messages.error(request, 'Informe um nome e um sentido válidos para o trajeto.')
             return redirect(request.path)
         if not (2 <= len(nomes) <= 60) or len(nomes) != len(latitudes) or len(nomes) != len(longitudes):
             messages.error(request, 'Cadastre entre 2 e 60 paradas, com nome e coordenadas para cada uma.')
@@ -1803,7 +1818,7 @@ def gerenciar_rota_planejada(request, rota_id=None):
 
         tem_programacoes = bool(rota and rota.programacoes.exists())
         if tem_programacoes:
-            mensagens = 'A rota já está em uso por programações. Seus pontos não podem ser alterados.'
+            mensagens = 'O trajeto já está em uso por programações. Seus pontos não podem ser alterados.'
             messages.error(request, mensagens)
             return redirect(request.path)
         with transaction.atomic():

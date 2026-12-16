@@ -460,6 +460,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
 
         self.assertTrue(Viagem.objects.filter(extra=True, data=date(2026, 12, 12)).exists())
 
+    @patch('transporte.views.ROTAS_POR_PAGINA', 5)
     def test_rota_encerrada_abre_no_historico_e_na_pagina_em_que_esta(self):
         antiga, *recentes = [
             Rota.objects.create(veiculo=self.veiculo, ativa=False, interrompida=True)

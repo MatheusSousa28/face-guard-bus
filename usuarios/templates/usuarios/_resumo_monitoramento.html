@@ -16,7 +16,7 @@
                                         {% else %}
                                             <span class="flex h-16 w-16 items-center justify-center rounded-2xl" style="background-color:{{ item.rota.veiculo.tom_azul|default:'#1d4ed8' }}"><img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-9 w-9 object-contain brightness-0 invert"></span>
                                         {% endif %}
-                                        <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Rota #{{ item.rota.id }}</p><h5 class="truncate text-xl font-bold text-gray-900">{{ item.rota.veiculo.placa|default:'Veículo não informado' }}</h5><p class="truncate text-sm text-gray-500">{{ item.rota.veiculo.modelo|default:'Veículo indisponível' }}</p></div>
+                                        <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #{{ item.rota.id }}</p><h5 class="truncate text-xl font-bold text-gray-900">{{ item.rota.veiculo.placa|default:'Veículo não informado' }}</h5><p class="truncate text-sm text-gray-500">{{ item.rota.veiculo.modelo|default:'Veículo indisponível' }}</p></div>
                                         <span class="{% if item.rota.ativa or item.rota.resolvida_por %}ml-auto {% endif %}hidden shrink-0 rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800 sm:inline-flex">Interrompida</span>
                                     </div>
                                     <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 {% if not item.rota.ativa and not item.rota.resolvida_por %}justify-center{% endif %}">
@@ -100,7 +100,7 @@ document.querySelectorAll('[data-async-review]').forEach(form => form.addEventLi
         if (badge) badge.textContent = count === 1 ? '1 revisão pendente' : `${count} revisões pendentes`;
         const position = document.getElementById('posicao-interrupcao');
         if (!remaining.length) {
-            carousel.innerHTML = '<p class="p-5 text-sm text-gray-600">Todas as rotas foram revisadas.</p>';
+            carousel.innerHTML = '<p class="p-5 text-sm text-gray-600">Todas as viagens foram revisadas.</p>';
             document.querySelector('[aria-label="Navegação das interrupções"]')?.remove();
         } else {
             const firstSlide = remaining.find(item => item.querySelector('[data-async-review]')) || remaining[0];

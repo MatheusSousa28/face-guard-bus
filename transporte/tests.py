@@ -155,8 +155,8 @@ class TransporteFluxosTests(TestCase):
         response = self.client.get(reverse('mapa_unificado'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Rotas ativas')
-        self.assertContains(response, 'Histórico de rotas')
+        self.assertContains(response, 'Viagens ativas')
+        self.assertContains(response, 'Histórico de viagens')
         self.assertContains(response, 'indicadores')
 
     def test_home_da_instituicao_exibe_dashboard_e_acesso_ao_monitoramento(self):
@@ -191,8 +191,8 @@ class TransporteFluxosTests(TestCase):
         self.assertContains(response, 'id="pagina-anterior"')
         self.assertContains(response, 'id="pagina-proxima"')
         self.assertContains(response, 'id="legenda-mapa"')
-        self.assertContains(response, 'rotas ativas')
-        self.assertContains(response, 'Rotas exibidas')
+        self.assertContains(response, 'viagens ativas')
+        self.assertContains(response, 'Viagens exibidas')
         self.assertNotContains(response, 'Canceladas')
         self.assertNotContains(response, 'id="seletor-rota"')
         self.assertContains(response, "const cartoApiKey = 'cartotestkey';")
@@ -280,6 +280,7 @@ class TransporteFluxosTests(TestCase):
             '2 semanas',
         )
 
+    @patch('transporte.views.ROTAS_POR_PAGINA', 5)
     def test_rotas_ativas_sao_paginadas_no_servidor(self):
         for _ in range(6):
             self.criar_rota()
@@ -405,6 +406,7 @@ class TransporteFluxosTests(TestCase):
         self.assertFalse(lista['possui_ativas'])
         self.assertTrue(lista['possui_historico'])
 
+    @patch('transporte.views.ROTAS_POR_PAGINA', 5)
     def test_historico_carrega_cinco_rotas_por_pagina(self):
         for minutos in range(6):
             Rota.objects.create(
@@ -429,6 +431,24 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(primeira['paginas'], 2)
         self.assertEqual(len(primeira['rotas']), 5)
         self.assertEqual(len(segunda['rotas']), 1)
+
+    def test_rota_encerrada_nao_deixa_aluno_a_bordo_e_avisa_saida_sem_registro(self):
+        rota = self.criar_rota()
+        rota.ativa = False
+        rota.fim = timezone.now()
+        rota.save(update_fields=['ativa', 'fim'])
+        Evento.objects.create(rota=rota, aluno=self.aluno, tipo='embarque', autorizado=True)
+        self.client.force_login(self.instituicao_usuario)
+
+        payload = self.client.get(
+            reverse('api_mapa_unificado'), {'contexto': 'historico', 'rota': rota.id},
+        ).json()
+
+        aluno = payload['rota']['alunos_historico'][0]
+        self.assertEqual(payload['alunos_abordo'], [])
+        self.assertFalse(aluno['a_bordo'])
+        self.assertTrue(aluno['sem_registro'])
+        self.assertIsNotNone(aluno['hora_desembarque'])
 
     def test_detalhe_historico_preserva_aluno_desembarcado_na_lista_completa(self):
         rota = self.criar_rota()
@@ -557,8 +577,8 @@ class TransporteFluxosTests(TestCase):
 
         conteudo = response.content.decode()
         self.assertEqual(conteudo.count('class="interrupcao-slide'), 1)
-        self.assertIn(f'>Rota #{pendente.pk}<', conteudo)
-        self.assertNotIn(f'>Rota #{revisada.pk}<', conteudo)
+        self.assertIn(f'>Viagem #{pendente.pk}<', conteudo)
+        self.assertNotIn(f'>Viagem #{revisada.pk}<', conteudo)
         self.assertNotContains(response, 'Revisada por')
         self.assertContains(response, '1 revisão pendente')
 

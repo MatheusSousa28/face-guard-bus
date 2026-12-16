@@ -78,7 +78,7 @@ def notificacoes_instituicao(request):
         historico.extend(
             {
                 'tipo': 'rota_instituicao',
-                'titulo': f"Rota #{rota.pk}" + (f" · {rota.veiculo.placa}" if rota.veiculo_id else ''),
+                'titulo': f"Viagem #{rota.pk}" + (f" · {rota.veiculo.placa}" if rota.veiculo_id else ''),
                 'mensagem': (
                     'Aguardando revisão de segurança' if rota.ativa
                     else 'Revisada pela instituição' if rota.resolvida_por_id
@@ -188,7 +188,7 @@ def notificacoes_instituicao(request):
         historico.extend(
             {
                 'tipo': 'rota_responsavel',
-                'titulo': f"A rota em que {', '.join(rota.alunos_do_responsavel)} está",
+                'titulo': f"A viagem em que {', '.join(rota.alunos_do_responsavel)} está",
                 'mensagem': 'A instituição está verificando a situação.',
                 'enviada_em': rota.interrompida_em,
                 'vista': False,
@@ -201,7 +201,7 @@ def notificacoes_instituicao(request):
         historico.extend(
             {
                 'tipo': 'rota_revisada_responsavel',
-                'titulo': f"A rota em que {', '.join(rota.alunos_do_responsavel)} está foi verificada",
+                'titulo': f"A viagem em que {', '.join(rota.alunos_do_responsavel)} está foi verificada",
                 'mensagem': rota.observacao_resolucao or 'A instituição concluiu a revisão.',
                 'enviada_em': rota.resolvida_em,
                 'vista': False,

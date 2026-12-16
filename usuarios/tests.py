@@ -482,7 +482,7 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(response.context['notificacoes_instituicao_total'], 3)
         self.assertContains(response, 'institution-notification-bell')
         self.assertContains(response, '2 alunos aguardando aprovação')
-        self.assertContains(response, '1 rota aguardando revisão')
+        self.assertContains(response, '1 viagem aguardando revisão')
         self.assertContains(response, 'data-route-review-countdown')
         self.client.post(reverse('marcar_notificacoes_rotas_vistas'))
         contexto = self.client.get(reverse('home')).context
@@ -628,7 +628,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.get(reverse('home'))
 
-        self.assertContains(response, 'A instituição está verificando uma rota')
+        self.assertContains(response, 'A instituição está verificando uma viagem')
         self.assertContains(response, 'A equipe da instituição já foi avisada')
         self.assertEqual(len(response.context['avisos_rotas_interrompidas']), 1)
         self.assertContains(response, 'institution-notification-bell')
@@ -782,7 +782,7 @@ class GerenciamentoUsuariosTests(TestCase):
         html = response.content.decode()
         self.assertLess(html.index('Cadastros aguardando aprovação'), html.index('Veículos cadastrados'))
         self.assertContains(response, 'Visão geral da operação')
-        self.assertContains(response, 'Rotas em andamento')
+        self.assertContains(response, 'Viagens em andamento')
         self.assertContains(response, 'data-endpoint=')
 
     def test_dashboard_responsavel_exibe_apenas_os_proprios_alunos(self):

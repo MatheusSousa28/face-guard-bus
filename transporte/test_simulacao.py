@@ -56,6 +56,34 @@ class SimulacaoTests(TestCase):
             self.assertLess(embarque.data_hora, desembarque.data_hora)
             self.assertLessEqual(desembarque.data_hora, desembarque.rota.fim + timedelta(minutes=2))
 
+    def _distancia_do_destino(self, rota):
+        ultimo = rota.coordenadas.order_by('-timestamp').first()
+        return simulacao._metros(
+            (float(ultimo.latitude), float(ultimo.longitude)), rota.viagem.programacao.rota.trajeto[-1],
+        )
+
+    def test_viagens_concluidas_terminam_no_destino_mesmo_apos_um_corte(self):
+        concluidas = Rota.objects.filter(ativa=False, interrompida=False)
+        for rota in concluidas:
+            self.assertLess(self._distancia_do_destino(rota), 30)
+
+        rota = concluidas.first()
+        corte = rota.inicio + (rota.fim - rota.inicio) / 3
+        rota.coordenadas.filter(timestamp__gt=corte).delete()
+
+        self.assertEqual(simulacao.completar_percursos(self.agora), 1)
+        self.assertLess(self._distancia_do_destino(Rota.objects.get(pk=rota.pk)), 30)
+        self.assertEqual(simulacao.completar_percursos(self.agora), 0)
+
+    def test_pausa_descarta_viagem_continua_que_nao_chegou(self):
+        noite = self.agora + timedelta(hours=1)
+        simulacao.avancar(noite)
+
+        simulacao.recolher(noite)
+
+        for rota in Rota.objects.filter(viagem__motivo_extra=simulacao.MARCA):
+            self.assertLess(self._distancia_do_destino(rota), 30)
+
     def test_preparacao_acontece_uma_vez(self):
         self.assertFalse(simulacao.preparar_cenario(lambda *_: ('', ''), agora=self.agora))
 
