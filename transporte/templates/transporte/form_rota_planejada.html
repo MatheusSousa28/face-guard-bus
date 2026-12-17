@@ -2,6 +2,7 @@
 {% block content %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% include 'transporte/_legenda_mapa.html' %}
 <div class="mx-auto max-w-4xl">
     <h1 class="mb-2 font-display text-3xl font-bold text-gray-900">{% if rota %}Editar trajeto{% else %}Cadastrar trajeto{% endif %}</h1>
     <p class="mb-6 text-gray-600">Defina o sentido, as paradas em ordem e suas coordenadas geográficas.</p>
@@ -51,6 +52,7 @@
     const apiKey = '{{ carto_api_key|escapejs }}';
     const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (apiKey ? `?key=${encodeURIComponent(apiKey)}` : '');
     L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(map);
+    const legenda = faceguardLegendaMapa(map);
     let routeLine = null;
     let pathMarkers = [];
     let stopMarkers = [];
@@ -82,6 +84,12 @@
                 stopMarkers.push(L.marker([latitude, longitude]).bindPopup(`${index + 1}. ${nome}`).addTo(map));
             }
         });
+        // Só entra na legenda o que já está desenhado no mapa.
+        legenda.definir([{titulo: 'Trajeto', itens: [
+            ...(pathPoints.length > 1 ? [{simbolo: '<i style="display:block;width:28px;height:5px;border-radius:4px;background:#1d4ed8"></i>', rotulo: 'Percurso previsto'}] : []),
+            ...(pathPoints.length ? [{simbolo: '<i style="display:block;width:10px;height:10px;border:2px solid #1d4ed8;border-radius:50%;background:#1d4ed8"></i>', rotulo: 'Ponto marcado no percurso'}] : []),
+            ...(stopMarkers.length ? [{simbolo: `<img src="${L.Icon.Default.imagePath || 'https://unpkg.com/leaflet@1.9.4/dist/images/'}marker-icon.png" alt="" style="height:26px;width:auto">`, rotulo: 'Parada do trajeto', alvo: 'img'}] : []),
+        ]}]);
     }
     function atualizarInstrucoes() {
         if (selectedStop) mapInstructions.textContent = 'Clique no mapa para posicionar a parada selecionada.';

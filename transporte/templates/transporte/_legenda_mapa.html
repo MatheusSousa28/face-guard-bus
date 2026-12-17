@@ -1,0 +1,138 @@
+{# Legenda dentro do mapa: um botão no canto abre um painel sobre o mapa, com só os símbolos que
+   estão desenhados. Passar o mouse (ou tocar) num item destaca no mapa os marcadores daquele tipo.
+   Uso: const legenda = faceguardLegendaMapa(mapa); legenda.definir([{titulo, itens: [{simbolo, rotulo, alvo}]}]); #}
+<style>
+    .legenda-mapa-controle.leaflet-control { margin-top:10px; }
+    .legenda-mapa-botao { display:flex; align-items:center; gap:.4rem; height:38px; padding:0 .8rem; border:2px solid rgba(0,0,0,.2); border-radius:.65rem; background:#fff; background-clip:padding-box; color:#1e293b; font-family:inherit; font-size:13px; font-weight:700; line-height:1; cursor:pointer; transition:background .15s,color .15s; }
+    .legenda-mapa-botao:hover { background:#f1f5f9; }
+    .legenda-mapa-botao:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+    .legenda-mapa-botao[aria-expanded="true"] { border-color:#1d4ed8; background:#1d4ed8; color:#fff; }
+    .legenda-mapa-botao svg { width:16px; height:16px; }
+    .legenda-mapa-painel { position:absolute; z-index:1000; display:flex; flex-direction:column; overflow:hidden; border:1px solid #e2e8f0; border-radius:14px; background:rgba(255,255,255,.96); box-shadow:0 12px 32px #0f172a2e; color:#334155; font-size:12px; backdrop-filter:blur(4px); cursor:auto; }
+    .legenda-mapa-painel[hidden] { display:none; }
+    .legenda-mapa-painel header { display:flex; flex:none; align-items:flex-start; justify-content:space-between; gap:.5rem; padding:.75rem .85rem .5rem; border-bottom:1px solid #f1f5f9; }
+    .legenda-mapa-corpo { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:.6rem .85rem .85rem; }
+    .legenda-mapa-corpo h4 { margin:.35rem 0 .4rem; color:#94a3b8; font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
+    .legenda-mapa-corpo ul { display:grid; gap:.15rem; margin:0; padding:0; list-style:none; }
+    .legenda-mapa-corpo li { display:flex; align-items:center; gap:.6rem; min-height:34px; border-radius:.55rem; padding:.2rem .35rem; font-weight:600; }
+    .legenda-mapa-corpo li[data-alvo] { cursor:pointer; }
+    .legenda-mapa-corpo li[data-alvo]:hover, .legenda-mapa-corpo li[data-alvo]:focus-visible, .legenda-mapa-corpo li[aria-pressed="true"] { background:#eff6ff; outline:none; }
+    .legenda-mapa-simbolo { display:flex; flex:none; justify-content:center; width:2rem; }
+    /* Destaque: os outros marcadores esmaecem e os do tipo escolhido pulsam. */
+    .legenda-destacando .leaflet-marker-icon:not(.legenda-alvo) { opacity:.22; }
+    .leaflet-marker-icon { transition:opacity .15s ease; }
+    .legenda-alvo { z-index:950 !important; }
+    @keyframes legenda-pulso { from { box-shadow:0 0 0 0 #2563eb66, 0 2px 8px #0f172a66; } to { box-shadow:0 0 0 7px #2563eb00, 0 2px 8px #0f172a66; } }
+    .legenda-alvo .map-pin, .legenda-alvo .fleet-bus-pin, .legenda-alvo .fleet-bus-cluster { animation:legenda-pulso 1s ease-out infinite; }
+    .legenda-alvo img { filter:drop-shadow(0 0 6px #2563eb); }
+    @media (prefers-reduced-motion:reduce) {
+        .legenda-alvo .map-pin, .legenda-alvo .fleet-bus-pin, .legenda-alvo .fleet-bus-cluster { animation:none; box-shadow:0 0 0 4px #2563eb66; }
+        .leaflet-marker-icon, .legenda-mapa-botao { transition:none; }
+    }
+</style>
+<script>
+if (!window.faceguardLegendaMapa) {
+    window.faceguardLegendaMapa = (mapa) => {
+        const chaveAberta = 'faceguard-legenda-mapa-aberta';
+        const container = mapa.getContainer();
+        const id = `legenda-${Math.random().toString(36).slice(2, 9)}`;
+        let aberta = false;
+        try { aberta = localStorage.getItem(chaveAberta) === '1'; } catch (_) {}
+        let temItens = false, fixado = null;
+
+        const painel = L.DomUtil.create('div', 'legenda-mapa-painel', container);
+        painel.id = id;
+        painel.hidden = true;
+        painel.setAttribute('role', 'region');
+        painel.setAttribute('aria-label', 'Legenda do mapa');
+        painel.innerHTML = `<header><div><p style="font-size:13px;font-weight:700;color:#0f172a">Legenda</p><p style="margin-top:2px;color:#64748b">Aponte ou toque num item para destacá-lo no mapa.</p></div><button type="button" data-fechar-legenda aria-label="Fechar legenda" title="Fechar legenda" style="display:flex;width:28px;height:28px;flex:none;align-items:center;justify-content:center;border-radius:9999px;font-size:18px;line-height:1;color:#475569">×</button></header><div class="legenda-mapa-corpo"></div>`;
+        const corpo = painel.querySelector('.legenda-mapa-corpo');
+        L.DomEvent.disableClickPropagation(painel);
+        L.DomEvent.disableScrollPropagation(painel);
+
+        let botao = null;
+        const Controle = L.Control.extend({
+            options: {position: 'topright'},
+            onAdd() {
+                const caixa = L.DomUtil.create('div', 'legenda-mapa-controle leaflet-control');
+                caixa.innerHTML = `<button type="button" class="legenda-mapa-botao" aria-controls="${id}" aria-expanded="false"><svg aria-hidden="true"><use href="#i-map"/></svg>Legenda</button>`;
+                botao = caixa.firstElementChild;
+                L.DomEvent.disableClickPropagation(caixa);
+                botao.addEventListener('click', () => abrir(!aberta, true));
+                return caixa;
+            },
+        });
+        const controle = new Controle().addTo(mapa);
+
+        // No celular o painel ocupa a parte de baixo do mapa; no computador fica sob o botão.
+        function posicionar() {
+            if (painel.hidden || !botao) return;
+            const area = container.getBoundingClientRect(), b = botao.getBoundingClientRect();
+            if (area.width < 640) {
+                Object.assign(painel.style, {left: '8px', right: '8px', top: 'auto', bottom: '8px', width: 'auto', maxHeight: `${Math.max(140, area.height * .55)}px`});
+            } else {
+                const topo = b.bottom - area.top + 8;
+                Object.assign(painel.style, {left: 'auto', bottom: 'auto', top: `${topo}px`, right: `${area.right - b.right}px`, width: `${Math.min(288, area.width - 20)}px`, maxHeight: `${Math.max(140, area.height - topo - 10)}px`});
+            }
+        }
+        function abrir(estado, lembrar = false) {
+            aberta = estado;
+            if (lembrar) try { localStorage.setItem(chaveAberta, estado ? '1' : '0'); } catch (_) {}
+            painel.hidden = !(aberta && temItens);
+            botao?.setAttribute('aria-expanded', String(!painel.hidden));
+            if (painel.hidden) limparDestaque(true);
+            posicionar();
+        }
+        new ResizeObserver(posicionar).observe(container);
+
+        function limparDestaque(tudo = false) {
+            if (fixado && !tudo) return destacar(fixado);
+            if (tudo) fixado = null;
+            container.classList.remove('legenda-destacando');
+            container.querySelectorAll('.legenda-alvo').forEach(item => item.classList.remove('legenda-alvo'));
+            corpo.querySelectorAll('[aria-pressed="true"]').forEach(item => item.setAttribute('aria-pressed', 'false'));
+        }
+        function destacar(item) {
+            container.querySelectorAll('.legenda-alvo').forEach(alvo => alvo.classList.remove('legenda-alvo'));
+            const alvos = [...container.querySelectorAll(`.leaflet-marker-pane ${item.dataset.alvo}`)].map(alvo => alvo.closest('.leaflet-marker-icon')).filter(Boolean);
+            alvos.forEach(alvo => alvo.classList.add('legenda-alvo'));
+            // Sem nenhum marcador daquele tipo à vista, nada esmaece.
+            container.classList.toggle('legenda-destacando', alvos.length > 0);
+        }
+        corpo.addEventListener('mouseover', event => { const item = event.target.closest('[data-alvo]'); if (item && !fixado) destacar(item); });
+        corpo.addEventListener('mouseleave', () => limparDestaque());
+        corpo.addEventListener('focusin', event => { const item = event.target.closest('[data-alvo]'); if (item && !fixado) destacar(item); });
+        corpo.addEventListener('focusout', event => { if (!corpo.contains(event.relatedTarget)) limparDestaque(); });
+        // Tocar (ou Enter) fixa o destaque; tocar de novo solta.
+        const fixar = item => {
+            const mesmo = fixado === item;
+            limparDestaque(true);
+            if (mesmo) return;
+            fixado = item;
+            item.setAttribute('aria-pressed', 'true');
+            destacar(item);
+        };
+        corpo.addEventListener('click', event => { const item = event.target.closest('[data-alvo]'); if (item) fixar(item); });
+        corpo.addEventListener('keydown', event => {
+            const item = event.target.closest('[data-alvo]');
+            if (item && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); fixar(item); }
+        });
+        // Esc fecha só a legenda, sem fechar a janela em que o mapa estiver.
+        painel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); abrir(false, true); botao?.focus(); } });
+        painel.querySelector('[data-fechar-legenda]').addEventListener('click', () => { abrir(false, true); botao?.focus(); });
+        // Os marcadores são redesenhados nas atualizações; o destaque fixado acompanha.
+        mapa.on('layeradd', () => { if (fixado) requestAnimationFrame(() => fixado && destacar(fixado)); });
+
+        return {
+            definir(grupos) {
+                const usados = (grupos || []).filter(grupo => grupo.itens.length);
+                temItens = usados.length > 0;
+                limparDestaque(true);
+                corpo.innerHTML = usados.map(grupo => `<section><h4>${grupo.titulo}</h4><ul>${grupo.itens.map(item => `<li${item.alvo ? ` data-alvo="${item.alvo.replace(/"/g, '&quot;')}" tabindex="0" role="button" aria-pressed="false"` : ''}><span class="legenda-mapa-simbolo" aria-hidden="true">${item.simbolo}</span><span>${item.rotulo}</span></li>`).join('')}</ul></section>`).join('');
+                controle.getContainer().hidden = !temItens;
+                abrir(aberta);
+            },
+        };
+    };
+}
+</script>

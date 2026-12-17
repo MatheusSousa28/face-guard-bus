@@ -7,6 +7,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 {% include 'transporte/_estilos_viagem.html' %}
+{% include 'transporte/_legenda_mapa.html' %}
 <style>
     .monitor-filter-drawer { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .32s ease,opacity .24s ease; }
     .monitor-filter-drawer[data-open="true"] { grid-template-rows:1fr; opacity:1; }
@@ -186,8 +187,8 @@
                     <p class="mt-3 flex items-start gap-2 text-xs text-slate-500"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg><span>Estimativa pelo trajeto, horário programado e GPS do ônibus. Não considera o trânsito.</span></p>
                 </div>
             </div>
-            <div id="legenda-mapa" class="route-map-legend mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600" aria-live="polite">
-            </div>
+            {# A legenda fica dentro do mapa; aqui embaixo, só a lista de pontos da viagem. #}
+            <div id="legenda-mapa" class="route-map-legend mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600" aria-live="polite"></div>
             <div id="mensagem-mapa" class="mt-2 text-sm text-gray-500" aria-live="polite"></div>
         </section>
     </div>
@@ -227,6 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{savedLayer=localStorage.getItem('faceguard-camada-mapa');}catch(_){}
     (baseLayers[savedLayer]||baseLayers['Padrão']).addTo(mapa);
     L.control.layers(baseLayers).addTo(mapa);
+    const mapLegend=faceguardLegendaMapa(mapa);
     mapa.on('baselayerchange',event=>{try{localStorage.setItem('faceguard-camada-mapa',event.name);}catch(_){}});
     // Linha e setas ficam abaixo dos marcadores de início, fim, eventos e paradas.
     // O trajeto previsto fica por baixo: só aparece onde o caminho percorrido não o cobre.
@@ -752,6 +754,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function showNoSelection() {
         $('detalhes-rota').classList.add('hidden');
         $('legenda-mapa').innerHTML='';
+        overviewLegend();
         $('mensagem-mapa').textContent=tab==='ativas'?'Todos os ônibus em viagem aparecem no mapa. Selecione uma viagem para ver o trajeto.':'Selecione uma viagem histórica para carregar o trajeto completo.';
         if(tab==='historico')clearRouteLayers();
     }
@@ -1058,7 +1061,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     function pinHtml(kind,{color,text,time,count}={}) {
         const pin=MAP_PINS[kind];
-        return `<span class="map-pin${pin.event?' map-pin-event':''}${pin.small?' map-pin-small':''}" style="background:${color||pin.color}">${pin.icon?ico(pin.icon,''):safe(text??pin.text)}${count>1?`<span class="map-pin-count">${count}</span>`:''}${time?`<span class="map-pin-time">${time}</span>`:''}</span>`;
+        return `<span class="map-pin${pin.event?' map-pin-event':''}${pin.small?' map-pin-small':''}" data-tipo="${kind}" style="background:${color||pin.color}">${pin.icon?ico(pin.icon,''):safe(text??pin.text)}${count>1?`<span class="map-pin-count">${count}</span>`:''}${time?`<span class="map-pin-time">${time}</span>`:''}</span>`;
     }
     function pinMarker(kind,position,options={},layer=layerRoutes) {
         // Embarques ficam acima e à direita do local, sem encobrir o ponto ou a parada.
@@ -1217,25 +1220,30 @@ document.addEventListener('DOMContentLoaded', () => {
         showArrivals();
         return {kinds,list,end};
     }
+    // Ônibus no mapa geral: o mesmo desenho do marcador, em tamanho de legenda.
+    const busSymbol=color=>`<span style="display:block;width:28px;height:34px"><span style="display:block;transform:scale(.66);transform-origin:top left"><span class="fleet-bus-pin" style="background:${color};display:grid"><span class="fleet-bus-glyph"></span></span></span></span>`;
+    const overviewLegend=()=>mapLegend.definir(tab==='ativas'?[{titulo:'Frota',itens:[
+        {simbolo:busSymbol('#2563eb'),rotulo:'Ônibus em viagem (a cor identifica a viagem)',alvo:'.fleet-bus-pin'},
+        {simbolo:'<span class="fleet-bus-cluster" style="width:30px;height:30px;border-width:2px;font-size:11px">3</span>',rotulo:'Ônibus próximos agrupados; aproxime para separar',alvo:'.fleet-bus-cluster'},
+    ]}]:[]);
     function updateLegend(data,color,kinds,list) {
-        const item=(symbol,label)=>`<li class="flex items-center gap-2.5"><span class="flex w-8 flex-none justify-center">${symbol}</span><span class="font-semibold">${label}</span></li>`;
-        const group=(title,items)=>items.length?`<div><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">${title}</h4><ul class="space-y-2">${items.join('')}</ul></div>`:'';
-        const pins=names=>names.filter(name=>kinds.has(name)).map(name=>item(pinHtml(name),MAP_PINS[name].label));
+        const item=(simbolo,rotulo,alvo)=>({simbolo,rotulo,alvo});
+        const pins=names=>names.filter(name=>kinds.has(name)).map(name=>item(pinHtml(name),MAP_PINS[name].label,`.map-pin[data-tipo="${name}"]`));
         const route=[];
         if(data.trajeto.length>1){
             route.push(item(`<i class="h-1.5 w-7 rounded" style="background:${color}"></i>`,'Trajeto percorrido'));
-            route.push(item(arrowSvg(arrowStyle(color)),'Sentido do ônibus'));
+            route.push(item(arrowSvg(arrowStyle(color)),'Sentido do ônibus','.gps-seta'));
         }
         if(kinds.has('planned'))route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>','Trajeto previsto'));
         if(kinds.has('skipped'))route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>','Trecho não seguido (desvio)'));
-        if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(data.rota.id)))
-            route.push(item(`<span style="display:block;width:28px;height:34px"><span style="display:block;transform:scale(.66);transform-origin:top left"><span class="fleet-bus-pin" style="background:${color};display:grid"><span class="fleet-bus-glyph"></span></span></span></span>`,'Ônibus'));
-        const groups=[group('Percurso',route),group('Locais',pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])),group('Alunos',pins(['board','leave','both']))].join('');
-        const stops=list.length?`<div class="mt-4 border-t border-slate-100 pt-3"><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Pontos e paradas</h4><ol class="rolagem-suave grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop=>`<li class="flex items-start gap-2.5">${pinHtml(stop.kind,stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail?`<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>`:''}</span></li>`).join('')}</ol></div>`:'';
-        const stopsScroll=$('legenda-mapa').querySelector('ol')?.scrollTop||0;
-        const legendOpen=$('legenda-mapa').querySelector('details')?.open;
-        $('legenda-mapa').innerHTML=groups?`<details class="group"${legendOpen?' open':''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('map')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Legenda e pontos do trajeto</span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}</details>`:'';
-        const stopList=$('legenda-mapa').querySelector('ol');
+        if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(data.rota.id)))route.push(item(busSymbol(color),'Ônibus','.fleet-bus-pin'));
+        mapLegend.definir([{titulo:'Percurso',itens:route},{titulo:'Locais',itens:pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])},{titulo:'Alunos',itens:pins(['board','leave','both'])}]);
+        // Embaixo do mapa fica só a lista dos pontos, que é informação da viagem.
+        const box=$('legenda-mapa');
+        const stopsScroll=box.querySelector('ol')?.scrollTop||0;
+        const stopsOpen=box.querySelector('details')?.open;
+        box.innerHTML=list.length?`<details class="group"${stopsOpen?' open':''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('pin')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Pontos do trajeto <span class="font-semibold text-gray-500">(${list.length})</span></span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><ol class="rolagem-suave mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop=>`<li class="flex items-start gap-2.5">${pinHtml(stop.kind,stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail?`<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>`:''}</span></li>`).join('')}</ol></details>`:'';
+        const stopList=box.querySelector('ol');
         if(stopList){stopList.scrollTop=stopsScroll;fadeOnScroll(stopList);requestAnimationFrame(()=>updateFade(stopList));}
     }
     let lastSelectedRouteData=null;

@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 {% include 'transporte/_estilos_viagem.html' %}
+{% include 'transporte/_legenda_mapa.html' %}
 <style>
     .monitor-filter-drawer { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .32s ease,opacity .24s ease; }
     .monitor-filter-drawer[data-open="true"] { grid-template-rows:1fr; opacity:1; }
@@ -417,6 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try { savedLayer = localStorage.getItem('faceguard-camada-mapa'); } catch (_) {}
     (baseLayers[savedLayer] || baseLayers['Padrão']).addTo(mapa);
     L.control.layers(baseLayers).addTo(mapa);
+    const mapLegend = faceguardLegendaMapa(mapa);
     mapa.on('baselayerchange', event => { try { localStorage.setItem('faceguard-camada-mapa', event.name); } catch (_) {} });
     mapa.createPane('previsto').style.zIndex = 385;
     mapa.createPane('trajeto').style.zIndex = 390;
@@ -517,7 +519,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     function pinHtml(kind, {color, text, time, count} = {}) {
         const pin = MAP_PINS[kind];
-        return `<span class="map-pin${pin.event ? ' map-pin-event' : ''}${pin.small ? ' map-pin-small' : ''}" style="background:${color || pin.color}">${pin.icon ? ico(pin.icon, '') : safe(text ?? pin.text)}${count > 1 ? `<span class="map-pin-count">${count}</span>` : ''}${time ? `<span class="map-pin-time">${time}</span>` : ''}</span>`;
+        return `<span class="map-pin${pin.event ? ' map-pin-event' : ''}${pin.small ? ' map-pin-small' : ''}" data-tipo="${kind}" style="background:${color || pin.color}">${pin.icon ? ico(pin.icon, '') : safe(text ?? pin.text)}${count > 1 ? `<span class="map-pin-count">${count}</span>` : ''}${time ? `<span class="map-pin-time">${time}</span>` : ''}</span>`;
     }
     function pinMarker(kind, position, options = {}, layer = layerRoutes) {
         const {event, small} = MAP_PINS[kind], side = small ? 20 : event ? 24 : 28;
@@ -641,20 +643,21 @@ document.addEventListener('DOMContentLoaded', () => {
         return {kinds, list};
     }
     function updateLegend(data, color, kinds, list) {
-        const item = (symbol, label) => `<li class="flex items-center gap-2.5"><span class="flex w-8 flex-none justify-center">${symbol}</span><span class="font-semibold">${label}</span></li>`;
-        const group = (title, entries) => entries.length ? `<div><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">${title}</h4><ul class="space-y-2">${entries.join('')}</ul></div>` : '';
-        const pins = names => names.filter(name => kinds.has(name)).map(name => item(pinHtml(name), MAP_PINS[name].label));
+        const item = (simbolo, rotulo, alvo) => ({simbolo, rotulo, alvo});
+        const pins = names => names.filter(name => kinds.has(name)).map(name => item(pinHtml(name), MAP_PINS[name].label, `.map-pin[data-tipo="${name}"]`));
         const route = [];
         if (data.trajeto.length > 1) {
             route.push(item(`<i class="h-1.5 w-7 rounded" style="background:${color}"></i>`, 'Trajeto percorrido'));
-            route.push(item(arrowSvg(arrowStyle(color)), 'Sentido do ônibus'));
+            route.push(item(arrowSvg(arrowStyle(color)), 'Sentido do ônibus', '.gps-seta'));
         }
         if (kinds.has('planned')) route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>', 'Trajeto previsto'));
         if (kinds.has('skipped')) route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>', 'Trecho não seguido (desvio)'));
-        const groups = [group('Percurso', route), group('Locais', pins(['start', 'stop', 'finish', 'gpsStart', 'gpsEnd', 'last', 'pause'])), group('Alunos', pins(['board', 'leave', 'both']))].join('');
-        const stops = list.length ? `<div class="mt-4 border-t border-slate-100 pt-3"><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Pontos e paradas</h4><ol class="rolagem-suave grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop => `<li class="flex items-start gap-2.5">${pinHtml(stop.kind, stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail ? `<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>` : ''}</span></li>`).join('')}</ol></div>` : '';
-        const open = $('legenda-revisao').querySelector('details')?.open;
-        $('legenda-revisao').innerHTML = groups ? `<details class="group"${open ? ' open' : ''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('map')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Legenda e pontos do trajeto</span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}</details>` : '';
+        mapLegend.definir([{titulo: 'Percurso', itens: route}, {titulo: 'Locais', itens: pins(['start', 'stop', 'finish', 'gpsStart', 'gpsEnd', 'last', 'pause'])}, {titulo: 'Alunos', itens: pins(['board', 'leave', 'both'])}]);
+        // Embaixo do mapa fica só a lista dos pontos, que é informação da viagem.
+        const box = $('legenda-revisao'), open = box.querySelector('details')?.open;
+        box.innerHTML = list.length ? `<details class="group"${open ? ' open' : ''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('pin')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Pontos do trajeto <span class="font-semibold text-gray-500">(${list.length})</span></span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><ol class="rolagem-suave mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop => `<li class="flex items-start gap-2.5">${pinHtml(stop.kind, stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail ? `<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>` : ''}</span></li>`).join('')}</ol></details>` : '';
+        const stopList = box.querySelector('ol');
+        if (stopList) requestAnimationFrame(() => updateFade(stopList));
     }
     function renderMap(data) {
         const r = data.rota, color = routeColor(r.id);
@@ -684,6 +687,7 @@ document.addEventListener('DOMContentLoaded', () => {
         layerArrows.clearLayers();
         trail = null;
         $('legenda-revisao').innerHTML = '';
+        mapLegend.definir([]);
         $('resumo-revisao').classList.add('hidden');
         $('detalhe-revisao').classList.add('hidden');
         $('registro-revisao').classList.add('hidden');
