@@ -6,6 +6,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command, CommandError
 from django.test import TestCase
 from django.test import override_settings
@@ -72,6 +73,13 @@ class TransporteFluxosTests(TestCase):
         )
         cls.veiculo.motoristas_autorizados.add(cls.motorista)
         cls.veiculo.alunos_autorizados.add(cls.aluno)
+
+    def setUp(self):
+        # As APIs só reprocessam viagens sem GPS a cada 20 s; cada teste começa do zero.
+        cache.clear()
+
+    def revisoes(self, **parametros):
+        return self.client.get(reverse('api_revisoes'), parametros).json()
 
     def criar_rota(self):
         return Rota.objects.create(
@@ -187,8 +195,11 @@ class TransporteFluxosTests(TestCase):
         self.assertContains(response, 'id="aba-historico"')
         self.assertContains(response, 'flex flex-wrap justify-center gap-2')
         self.assertContains(response, 'id="lista-rotas"')
-        self.assertContains(response, 'id="carregando-aba"')
-        self.assertContains(response, 'Carregando dados')
+        self.assertNotContains(response, 'id="carregando-aba"')
+        self.assertContains(response, 'id="indicadores" class="esboco-onda')
+        self.assertContains(response, 'aria-label="Carregando viagens"')
+        self.assertContains(response, reverse('revisoes_viagens'))
+        self.assertNotContains(response, 'interrupcao-slide')
         self.assertContains(response, 'id="pagina-anterior"')
         self.assertContains(response, 'id="pagina-proxima"')
         self.assertContains(response, 'id="legenda-mapa"')
@@ -214,13 +225,18 @@ class TransporteFluxosTests(TestCase):
         )
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('mapa_unificado'))
+        pagina = self.client.get(reverse('revisoes_viagens'))
+        pendentes = self.revisoes(aba='pendentes')
+        so_revisao = self.revisoes(aba='pendentes', situacao='revisao')
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'aria-roledescription="carrossel"')
-        self.assertContains(response, 'id="interrupcao-anterior"')
-        self.assertContains(response, 'id="proxima-interrupcao"')
-        self.assertEqual(response.content.decode().count('class="interrupcao-slide'), 2)
+        self.assertEqual(pagina.status_code, 200)
+        self.assertContains(pagina, 'id="mapa-revisao"')
+        self.assertContains(pagina, 'id="modelo-formulario-revisao"')
+        self.assertEqual(pendentes['total'], 2)
+        self.assertEqual({item['situacao'] for item in pendentes['itens']}, {'pendente', 'ciencia'})
+        self.assertEqual([item['id'] for item in so_revisao['itens']], [primeira.pk])
+        self.assertEqual(pendentes['contagem']['aguardando_revisao'], 1)
+        self.assertEqual(pendentes['contagem']['aguardando_ciencia'], 1)
 
     def test_mapa_sem_rota_selecionada_mostra_todos_os_onibus(self):
         rota_1 = self.criar_rota()
@@ -320,6 +336,50 @@ class TransporteFluxosTests(TestCase):
 
         self.assertEqual(alunos, [{'id': self.aluno.pk, 'label': self.aluno.nome}])
         self.assertEqual(motoristas.status_code, 403)
+
+    def test_api_do_mapa_entrega_cada_parte_da_tela_em_separado(self):
+        rota = self.criar_rota()
+        Localizacao.objects.create(rota=rota, latitude=-15.78, longitude=-47.92)
+        Evento.objects.create(rota=rota, aluno=self.aluno, tipo='embarque', autorizado=True)
+        self.client.force_login(self.instituicao_usuario)
+        url = reverse('api_mapa_unificado')
+
+        resumo = self.client.get(url, {'parte': 'resumo'}).json()
+        lista = self.client.get(url, {'parte': 'lista'}).json()
+        posicoes = self.client.get(url, {'parte': 'posicoes'}).json()
+        detalhes = self.client.get(url, {'parte': 'rota', 'rota': rota.pk}).json()
+        historico = self.client.get(url, {'parte': 'lista', 'contexto': 'historico'}).json()
+
+        self.assertEqual(resumo['resumo']['alunos_abordo'], 1)
+        self.assertNotIn('rotas', resumo)
+        self.assertEqual([item['id'] for item in lista['rotas']], [rota.pk])
+        self.assertEqual(lista['resumo'], {})
+        self.assertEqual([item['rota_id'] for item in posicoes['posicoes_ativas']], [rota.pk])
+        self.assertEqual(detalhes['rota']['id'], rota.pk)
+        self.assertEqual([aluno['id'] for aluno in detalhes['alunos_abordo']], [self.aluno.pk])
+        self.assertEqual([item['rota_id'] for item in detalhes['posicoes_ativas']], [rota.pk])
+        self.assertNotIn('rotas', detalhes)
+        self.assertEqual(historico['total'], 0)
+
+    def test_detalhes_por_parte_respeitam_o_responsavel(self):
+        rota = Rota.objects.create(
+            veiculo=Veiculo.objects.create(modelo='Outro', capacidade=10, placa='OUT1234', cor='Azul'),
+            motorista=self.motorista, inicio=timezone.now(), ativa=True,
+        )
+        self.client.force_login(self.responsavel_usuario)
+
+        response = self.client.get(reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': rota.pk})
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_pagina_de_revisoes_e_exclusiva_da_instituicao(self):
+        self.client.force_login(self.responsavel_usuario)
+
+        pagina = self.client.get(reverse('revisoes_viagens'))
+        api = self.client.get(reverse('api_revisoes'))
+
+        self.assertRedirects(pagina, reverse('home'))
+        self.assertEqual(api.status_code, 403)
 
     def test_resumo_de_rotas_ativas_ignora_eventos_de_rotas_encerradas(self):
         ativa = self.criar_rota()
@@ -503,16 +563,15 @@ class TransporteFluxosTests(TestCase):
         Rota.objects.filter(pk=rota.pk).update(inicio=timezone.now() - timedelta(minutes=16))
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('mapa_unificado'))
+        pendentes = self.revisoes(aba='pendentes')
 
         rota.refresh_from_db()
-        self.assertEqual(response.status_code, 200)
         self.assertFalse(rota.ativa)
         self.assertTrue(rota.interrompida)
         self.assertIsNotNone(rota.fim)
-        self.assertContains(response, 'Encerrada automaticamente por falta de GPS')
-        self.assertContains(response, 'Estou ciente deste encerramento automático')
-        self.assertContains(response, 'img/icone_onibus.png')
+        self.assertEqual([(item['id'], item['situacao']) for item in pendentes['itens']], [(rota.pk, 'ciencia')])
+        pagina = self.client.get(reverse('revisoes_viagens'))
+        self.assertContains(pagina, 'Estou ciente deste encerramento automático')
 
     def test_instituicao_pode_confirmar_ciencia_de_rota_encerrada_automaticamente(self):
         rota = self.criar_rota()
@@ -531,8 +590,10 @@ class TransporteFluxosTests(TestCase):
         self.assertTrue(rota.instituicao_ciente_encerramento)
         self.assertFalse(rota.ativa)
         self.assertIsNone(rota.resolvida_por)
-        painel = self.client.get(reverse('mapa_unificado'))
-        self.assertNotContains(painel, 'Estou ciente deste encerramento automático')
+        self.assertEqual(self.revisoes(aba='pendentes')['total'], 0)
+        historico = self.revisoes(aba='historico')
+        self.assertEqual([(item['id'], item['situacao']) for item in historico['itens']], [(rota.pk, 'automatica')])
+        self.assertEqual(historico['itens'][0]['revisado_por'], self.instituicao_usuario.get_full_name() or self.instituicao_usuario.email)
 
     def test_responsavel_nao_pode_confirmar_ciencia_de_rota_encerrada(self):
         rota = self.criar_rota()
@@ -581,14 +642,16 @@ class TransporteFluxosTests(TestCase):
         )
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('mapa_unificado'))
+        pendentes = self.revisoes(aba='pendentes')
+        historico = self.revisoes(aba='historico', q='verificados')
 
-        conteudo = response.content.decode()
-        self.assertEqual(conteudo.count('class="interrupcao-slide'), 1)
-        self.assertIn(f'>Viagem #{pendente.pk}<', conteudo)
-        self.assertNotIn(f'>Viagem #{revisada.pk}<', conteudo)
-        self.assertNotContains(response, 'Revisada por')
-        self.assertContains(response, '1 revisão pendente')
+        self.assertEqual([item['id'] for item in pendentes['itens']], [pendente.pk])
+        self.assertEqual([item['id'] for item in historico['itens']], [revisada.pk])
+        self.assertEqual(historico['itens'][0]['situacao'], 'revisada')
+        self.assertEqual(historico['itens'][0]['observacao'], 'Alunos verificados')
+        self.assertEqual(self.revisoes(parte='contagem')['contagem'], {
+            'aguardando_revisao': 1, 'aguardando_ciencia': 0, 'revisadas': 1, 'automaticas': 0,
+        })
 
     def test_rota_sem_gps_com_aluno_a_bordo_fica_pendente_e_reserva_recursos(self):
         rota = self.criar_rota()
@@ -596,13 +659,16 @@ class TransporteFluxosTests(TestCase):
         Evento.objects.create(rota=rota, aluno=self.aluno, tipo='embarque', autorizado=True)
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('mapa_unificado'))
+        pendentes = self.revisoes(aba='pendentes')
 
         rota.refresh_from_db()
         self.assertTrue(rota.ativa)
         self.assertTrue(rota.interrompida)
-        self.assertContains(response, 'Revisão necessária')
-        self.assertContains(response, 'permanecem reservados')
+        self.assertEqual(pendentes['itens'][0]['situacao'], 'pendente')
+        self.assertEqual(pendentes['itens'][0]['alunos_a_bordo'], 1)
+        pagina = self.client.get(reverse('revisoes_viagens'), {'rota': rota.pk})
+        self.assertEqual(pagina.context['aba_inicial'], 'pendentes')
+        self.assertContains(pagina, 'permanecem reservados')
 
     def test_rota_com_gps_sem_sinal_por_mais_de_90_segundos_ainda_pode_retornar(self):
         rota = self.criar_rota()
@@ -610,13 +676,13 @@ class TransporteFluxosTests(TestCase):
         Localizacao.objects.filter(pk=ponto.pk).update(timestamp=timezone.now() - timedelta(minutes=2))
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('mapa_unificado'))
+        resumo = self.client.get(reverse('api_mapa_unificado'), {'parte': 'resumo'}).json()
 
         rota.refresh_from_db()
         self.assertTrue(rota.ativa)
         self.assertFalse(rota.interrompida)
-        self.assertContains(response, 'Sem sinal')
-        self.assertEqual(response.context['total_rotas_sem_sinal'], 1)
+        self.assertEqual(resumo['resumo']['rotas_sem_sinal'], 1)
+        self.assertNotIn('rotas', resumo)
 
     def test_iniciar_rota_libera_rota_fantasma_sem_alunos_a_bordo(self):
         rota_antiga = self.criar_rota()
@@ -636,7 +702,7 @@ class TransporteFluxosTests(TestCase):
         Rota.objects.filter(pk=rota.pk).update(inicio=timezone.now() - timedelta(minutes=16))
         Evento.objects.create(rota=rota, aluno=self.aluno, tipo='embarque', autorizado=True)
         self.client.force_login(self.instituicao_usuario)
-        self.client.get(reverse('mapa_unificado'))
+        self.revisoes(parte='contagem')
 
         response = self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
             'observacao': 'Aluno localizado e situação confirmada pela instituição.',

@@ -9,6 +9,8 @@ urlpatterns = [
     path('api/gps/', views.receber_localizacao, name='api_gps'),
     
     path('mapa-unificado/', views.tela_mapa_unificado, name='mapa_unificado'),
+    path('revisoes/', views.tela_revisoes, name='revisoes_viagens'),
+    path('api/revisoes/', views.api_revisoes, name='api_revisoes'),
     
     path('api/reconhecimento/', views.api_reconhecimento, name='api_reconhecimento'),
     path('catraca/', views.simulador_catraca, name='simulador_catraca'),

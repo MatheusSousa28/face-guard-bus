@@ -69,6 +69,23 @@ class RegistroDaRevisaoTests(TestCase):
             {'contexto': 'historico', 'rota': rota.pk, **filtros},
         ).json()
 
+    def test_historico_de_revisoes_registra_autor_observacao_e_anexos(self):
+        rota = self.interrompida()
+        self.assertEqual(self.revisar(rota, imagens=[imagem(), imagem('outra.png')]).status_code, 200)
+
+        historico = self.client.get(reverse('api_revisoes'), {'aba': 'historico'}).json()
+        pendentes = self.client.get(reverse('api_revisoes'), {'aba': 'pendentes'}).json()
+
+        item = historico['itens'][0]
+        self.assertEqual((item['id'], item['situacao']), (rota.pk, 'revisada'))
+        self.assertEqual(item['revisado_por'], 'escola Teste')
+        self.assertEqual(item['observacao'], 'Alunos entregues.')
+        self.assertEqual(item['anexos'], 2)
+        self.assertTrue(item['revisado_em'])
+        self.assertEqual(pendentes['total'], 0)
+        pagina = self.client.get(reverse('revisoes_viagens'), {'rota': rota.pk})
+        self.assertEqual(pagina.context['aba_inicial'], 'historico')
+
     def test_historico_mostra_a_revisao_e_so_a_instituicao_ve_as_imagens(self):
         rota = self.interrompida()
         self.assertEqual(self.revisar(rota, imagens=[imagem()]).status_code, 200)

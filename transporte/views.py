@@ -34,7 +34,7 @@ from .services import (
 )
 from .previsao import calcular_previsao, prever_pontos
 from usuarios.models import Motorista
-from usuarios.monitoramento import obter_contexto_monitoramento
+from usuarios.monitoramento import tempo_decorrido_pt
 from .pedidos import ler_vinculos, montar_opcoes
 from alunos.models import Aluno
 from django.contrib import messages
@@ -648,292 +648,9 @@ def _posicoes_no_mapa(rotas, agora):
     return posicoes
 
 
-@login_required(login_url='login')
-def api_frota_mapa_unificada(request):
-    usuario = request.user
-    is_admin = hasattr(usuario, 'instituicao') or usuario.is_superuser
-    is_responsavel = hasattr(usuario, 'responsavel')
-
-    # Proteção de acesso
-    if not (is_admin or is_responsavel):
-        return JsonResponse({'error': 'Acesso negado'}, status=403)
-
-    if cache.add('transporte:monitoramento:processar-rotas', True, timeout=20):
-        processar_rotas_sem_gps()
-
-    rotas = Rota.objects.select_related(
-        'veiculo', 'motorista', 'motorista__usuario', 'viagem__programacao__rota',
-    )
-    if is_responsavel and not is_admin:
-        rotas = rotas.filter(
-            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-            | Exists(Evento.objects.filter(
-                rota_id=OuterRef('pk'),
-                aluno__responsavel=usuario.responsavel,
-                autorizado=True,
-            )),
-        ).distinct()
-    # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
-    possui_ativas = rotas.filter(ativa=True).exists()
-    possui_historico = rotas.filter(ativa=False).exists()
-    contexto = request.GET.get('contexto', 'ativas')
-    termo = request.GET.get('q', '').strip()[:100]
-    estado = request.GET.get('situacao', '').strip()[:40]
-    aluno_id = request.GET.get('aluno', '').strip()[:20]
-    motorista_id = request.GET.get('motorista', '').strip()[:20]
-    veiculo_id = request.GET.get('veiculo', '').strip()[:20]
-    if aluno_id.isdigit():
-        aluno_rota = Q(veiculo__alunos_autorizados__id=aluno_id) | Exists(
-            Evento.objects.filter(rota_id=OuterRef('pk'), aluno_id=aluno_id, autorizado=True)
-        )
-        rotas = rotas.filter(aluno_rota)
-    if motorista_id.isdigit() and (is_admin or not is_responsavel):
-        rotas = rotas.filter(motorista_id=motorista_id)
-    if veiculo_id.isdigit() and (is_admin or not is_responsavel):
-        rotas = rotas.filter(veiculo_id=veiculo_id)
-    def ler_data_filtro(valor):
-        valor = (valor or '').strip()[:10]
-        if not valor:
-            return None
-        for formato in ('%Y-%m-%d', '%d/%m/%Y'):
-            try:
-                return datetime.strptime(valor, formato).date()
-            except ValueError:
-                continue
-        return False
-
-    data_inicio = ler_data_filtro(request.GET.get('data_inicio'))
-    data_fim = ler_data_filtro(request.GET.get('data_fim'))
-    if data_inicio is False or data_fim is False:
-        return JsonResponse({'erro': 'Informe datas válidas no formato dia/mês/ano.'}, status=400)
-    if data_inicio and data_fim and data_inicio > data_fim:
-        return JsonResponse({'erro': 'A data inicial deve ser anterior à data final.'}, status=400)
-
-    agora = timezone.now()
-    resumo = {}
-    somente_lista = request.GET.get('somente_lista') == '1' and contexto != 'historico'
-    total_ativas = 0
-    pagina = 1
-    paginas_ativas = 1
-    ultima_localizacao_qs = Localizacao.objects.filter(
-        rota_id=OuterRef('pk'),
-    ).order_by('-timestamp', '-pk')
-    if contexto == 'historico':
-        rotas = rotas.filter(ativa=False)
-        if data_inicio:
-            rotas = rotas.filter(inicio__date__gte=data_inicio)
-        if data_fim:
-            rotas = rotas.filter(inicio__date__lte=data_fim)
-        if estado == 'revisada':
-            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=False)
-        elif estado == 'encerrada':
-            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=True)
-        elif estado == 'concluida':
-            rotas = rotas.filter(interrompida=False)
-        if termo:
-            busca = (
-                Q(veiculo__placa__icontains=termo)
-                | Q(veiculo__modelo__icontains=termo)
-                | Q(motorista__usuario__first_name__icontains=termo)
-                | Q(motorista__usuario__last_name__icontains=termo)
-            )
-            if termo.isdigit():
-                busca |= Q(pk=int(termo))
-            rotas = rotas.filter(busca)
-        rotas_filtradas = rotas
-        total_historico = rotas_filtradas.count()
-        resumo['concluidas'] = rotas_filtradas.filter(interrompida=False).count()
-        resumo['revisadas'] = rotas_filtradas.filter(
-            interrompida=True, resolvida_em__isnull=False,
-        ).count()
-        resumo['embarques'] = Evento.objects.filter(
-            rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
-        ).count()
-        resumo['desembarques'] = Evento.objects.filter(
-            rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
-        ).count()
-        try:
-            pagina = max(1, int(request.GET.get('pagina', '1')))
-        except (TypeError, ValueError):
-            pagina = 1
-        pagina = _pagina_da_rota(request, rotas) or pagina
-        rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA])
-    else:
-        rotas = rotas.filter(ativa=True)
-        if estado == 'andamento':
-            rotas = rotas.filter(interrompida=False)
-        elif estado == 'interrompida':
-            rotas = rotas.filter(interrompida=True)
-        if termo:
-            busca = (
-                Q(veiculo__placa__icontains=termo)
-                | Q(veiculo__modelo__icontains=termo)
-                | Q(motorista__usuario__first_name__icontains=termo)
-                | Q(motorista__usuario__last_name__icontains=termo)
-            )
-            if termo.isdigit():
-                busca |= Q(pk=int(termo))
-            rotas = rotas.filter(busca)
-        rotas = rotas.annotate(
-            _ultima_gps_timestamp=Subquery(ultima_localizacao_qs.values('timestamp')[:1]),
-        )
-        if estado == 'sem_sinal':
-            limite_sinal = agora - timedelta(seconds=90)
-            rotas = rotas.filter(
-                interrompida=False,
-            ).filter(
-                Q(_ultima_gps_timestamp__isnull=True) | Q(_ultima_gps_timestamp__lt=limite_sinal)
-            )
-        rotas_filtradas = rotas
-        # Acompanhamento da visão geral: só as posições, sem refazer a lista e os indicadores.
-        if request.GET.get('somente_posicoes') == '1':
-            return JsonResponse({'posicoes_ativas': _posicoes_no_mapa(rotas_filtradas, agora)})
-        total_ativas = rotas_filtradas.count()
-        if not somente_lista:
-            resumo['rotas_em_andamento'] = rotas_filtradas.filter(interrompida=False).count()
-            resumo['rotas_interrompidas'] = rotas_filtradas.filter(interrompida=True).count()
-            resumo['rotas_sem_sinal'] = rotas_filtradas.filter(
-                interrompida=False,
-            ).filter(
-                Q(_ultima_gps_timestamp__isnull=True)
-                | Q(_ultima_gps_timestamp__lt=agora - timedelta(seconds=90))
-            ).count()
-            resumo['onibus_em_circulacao'] = rotas_filtradas.filter(
-                interrompida=False,
-                _ultima_gps_timestamp__gte=agora - timedelta(seconds=90),
-            ).count()
-        try:
-            pagina = max(1, int(request.GET.get('pagina', '1')))
-        except (TypeError, ValueError):
-            pagina = 1
-        paginas_ativas = max(1, (total_ativas + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA)
-        pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
-        if not somente_lista:
-            resumo['embarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
-            ).count()
-            resumo['desembarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
-            ).count()
-            ultimo_evento_aluno = Evento.objects.filter(
-                rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
-                aluno__isnull=False,
-            ).order_by('-data_hora', '-pk')
-            eventos_a_bordo = Evento.objects.filter(
-                rota__in=rotas_filtradas, aluno__isnull=False,
-            ).filter(pk=Subquery(ultimo_evento_aluno.values('pk')[:1]), tipo='embarque').count()
-            resumo['alunos_abordo'] = eventos_a_bordo
-        total_historico = 0
-        rotas = list(
-            rotas_filtradas.order_by('-inicio', '-pk')[
-                (pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA
-            ]
-        )
-
-    route_id = request.GET.get('rota')
-    rota = None
-    if route_id:
-        rota = Rota.objects.select_related(
-            'veiculo', 'motorista', 'motorista__usuario',
-        ).filter(pk=route_id)
-        if is_responsavel and not is_admin:
-            rota = rota.filter(
-                Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-                | Exists(Evento.objects.filter(
-                    rota_id=OuterRef('pk'),
-                    aluno__responsavel=usuario.responsavel,
-                    autorizado=True,
-                )),
-            )
-        rota = rota.first()
-    if route_id and rota is None:
-        return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
-
-    def url_imagem(campo):
-        # Avatares pequenos no mapa e nas listas usam a miniatura.
-        return url_miniatura(campo)
-
-    def rotulo_rota(item):
-        if item.interrompida:
-            if item.ativa:
-                estado = 'Interrompida · revisão pendente'
-            elif item.resolvida_por_id:
-                estado = 'Revisada'
-            else:
-                estado = 'Interrompida · encerrada automaticamente'
-        elif item.ativa:
-            atualizado = bool(
-                item._ultima_gps_timestamp
-                and agora - item._ultima_gps_timestamp <= timedelta(seconds=90)
-            )
-            estado = 'Em andamento' if atualizado else 'Sem sinal'
-        else:
-            estado = 'Concluída'
-        inicio = timezone.localtime(item.inicio).strftime('%d/%m/%Y %H:%M') if item.inicio else 'Data não informada'
-        placa = item.veiculo.placa if item.veiculo_id else 'Veículo não informado'
-        motorista = (
-            f"{item.motorista.usuario.first_name} {item.motorista.usuario.last_name}".strip()
-            if item.motorista_id else 'Não informado'
-        )
-        gps_status = 'historica'
-        if item.ativa:
-            gps_status = 'interrompida' if item.interrompida else (
-                'atualizado' if item._ultima_gps_timestamp
-                and agora - item._ultima_gps_timestamp <= timedelta(seconds=90)
-                else 'sem_sinal'
-            )
-        return {
-            'id': item.id, 'label': f'{placa} · {inicio} · {estado}',
-            'placa': placa, 'motorista': motorista,
-            'sentido': item.viagem.programacao.rota.get_sentido_display() if item.viagem_id else '',
-            'trajeto_nome': item.viagem.programacao.rota.nome if item.viagem_id else '',
-            'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
-            'inicio': inicio, 'ativa': item.ativa, 'interrompida': item.interrompida,
-            'revisada': bool(not item.ativa and item.resolvida_em),
-            'gps_status': gps_status,
-            'veiculo_foto': url_imagem(item.veiculo.foto) if item.veiculo_id else '',
-            'motorista_foto': url_imagem(item.motorista.foto_perfil) if item.motorista_id else '',
-        }
-
-    rotas_json = [rotulo_rota(item) for item in rotas]
-    if somente_lista:
-        return JsonResponse({
-            'rotas': rotas_json,
-            'posicoes_ativas': [],
-            'contexto': contexto,
-            'possui_ativas': possui_ativas,
-            'possui_historico': possui_historico,
-            'total': total_ativas,
-            'resumo': {},
-            'pagina': pagina,
-            'paginas': paginas_ativas,
-        })
-    posicoes_ativas = []
-    if rota is None and contexto != 'historico':
-        posicoes_ativas = _posicoes_no_mapa(rotas_filtradas, agora)
-    elif rota and rota.ativa:
-        posicoes_ativas = _posicoes_no_mapa(Rota.objects.filter(pk=rota.pk), agora)
-
-    if rota is None:
-        return JsonResponse({
-            'rotas': rotas_json,
-            'posicoes_ativas': posicoes_ativas,
-            'contexto': contexto,
-            'possui_ativas': possui_ativas,
-            'possui_historico': possui_historico,
-            'total': total_historico if contexto == 'historico' else total_ativas,
-            'resumo': resumo,
-            'pagina': pagina,
-            'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
-            'rota': None,
-            'trajeto': [],
-            'eventos': [],
-            'paradas': [],
-            'alertas': [],
-            'alunos_abordo': [],
-            'posicao_atual': None,
-        })
-
+def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
+    """Trajeto, eventos, alunos e revisão de uma viagem, como o mapa os desenha."""
+    url_imagem = url_miniatura
     pontos = list(Localizacao.objects.filter(rota=rota).order_by('timestamp'))
     eventos_qs = Evento.objects.filter(
         rota=rota, autorizado=True,
@@ -1103,16 +820,8 @@ def api_frota_mapa_unificada(request):
 
     estado_gps = obter_estado_gps(rota, pontos[-1] if pontos else None, agora)
 
-    return JsonResponse({
-        'rotas': rotas_json,
-        'posicoes_ativas': posicoes_ativas,
-        'contexto': contexto,
-        'possui_ativas': possui_ativas,
-        'possui_historico': possui_historico,
-        'total': total_historico if contexto == 'historico' else total_ativas,
-        'resumo': resumo,
-        'pagina': pagina,
-        'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
+    return {
+        'posicoes_ativas': _posicoes_no_mapa(Rota.objects.filter(pk=rota.pk), agora) if rota.ativa else [],
         'rota': {
             'id': rota.id,
             'ativa': rota.ativa,
@@ -1121,6 +830,9 @@ def api_frota_mapa_unificada(request):
             'revisao': _registro_da_revisao(rota, is_admin),
             'inicio': timezone.localtime(rota.inicio).strftime('%d/%m/%Y %H:%M:%S') if rota.inicio else None,
             'fim': timezone.localtime(rota.fim).strftime('%d/%m/%Y %H:%M:%S') if rota.fim else None,
+            'interrompida_em': (
+                timezone.localtime(rota.interrompida_em).strftime('%d/%m/%Y %H:%M') if rota.interrompida_em else None
+            ),
             'duracao_segundos': max(0, int(((rota.fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,
             'gps_status': estado_gps,
             'sentido': rota.viagem.programacao.rota.get_sentido_display() if rota.viagem_id else '',
@@ -1161,6 +873,325 @@ def api_frota_mapa_unificada(request):
             'longitude': float(pontos[-1].longitude),
             'atualizado_em': timezone.localtime(pontos[-1].timestamp).strftime('%H:%M:%S'),
         } if pontos and rota.ativa and not rota.interrompida and estado_gps == 'atualizado' else None),
+    }
+
+
+@login_required(login_url='login')
+def api_frota_mapa_unificada(request):
+    usuario = request.user
+    is_admin = hasattr(usuario, 'instituicao') or usuario.is_superuser
+    is_responsavel = hasattr(usuario, 'responsavel')
+
+    # Proteção de acesso
+    if not (is_admin or is_responsavel):
+        return JsonResponse({'error': 'Acesso negado'}, status=403)
+
+    if cache.add('transporte:monitoramento:processar-rotas', True, timeout=20):
+        processar_rotas_sem_gps()
+
+    rotas = Rota.objects.select_related(
+        'veiculo', 'motorista', 'motorista__usuario', 'viagem__programacao__rota',
+    )
+    if is_responsavel and not is_admin:
+        rotas = rotas.filter(
+            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
+            | Exists(Evento.objects.filter(
+                rota_id=OuterRef('pk'),
+                aluno__responsavel=usuario.responsavel,
+                autorizado=True,
+            )),
+        ).distinct()
+    # A tela carrega cada parte em separado: indicadores, lista, posições e detalhes.
+    parte = request.GET.get('parte', '')
+    if parte == 'rota':
+        rota_id = request.GET.get('rota', '')
+        rota = rotas.filter(pk=rota_id).first() if rota_id.isdigit() else None
+        if rota is None:
+            return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
+        return JsonResponse(_detalhes_da_rota(rota, usuario, is_admin, is_responsavel, timezone.now()))
+    # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
+    possui_ativas = rotas.filter(ativa=True).exists()
+    possui_historico = rotas.filter(ativa=False).exists()
+    contexto = request.GET.get('contexto', 'ativas')
+    termo = request.GET.get('q', '').strip()[:100]
+    estado = request.GET.get('situacao', '').strip()[:40]
+    aluno_id = request.GET.get('aluno', '').strip()[:20]
+    motorista_id = request.GET.get('motorista', '').strip()[:20]
+    veiculo_id = request.GET.get('veiculo', '').strip()[:20]
+    if aluno_id.isdigit():
+        aluno_rota = Q(veiculo__alunos_autorizados__id=aluno_id) | Exists(
+            Evento.objects.filter(rota_id=OuterRef('pk'), aluno_id=aluno_id, autorizado=True)
+        )
+        rotas = rotas.filter(aluno_rota)
+    if motorista_id.isdigit() and (is_admin or not is_responsavel):
+        rotas = rotas.filter(motorista_id=motorista_id)
+    if veiculo_id.isdigit() and (is_admin or not is_responsavel):
+        rotas = rotas.filter(veiculo_id=veiculo_id)
+    def ler_data_filtro(valor):
+        valor = (valor or '').strip()[:10]
+        if not valor:
+            return None
+        for formato in ('%Y-%m-%d', '%d/%m/%Y'):
+            try:
+                return datetime.strptime(valor, formato).date()
+            except ValueError:
+                continue
+        return False
+
+    data_inicio = ler_data_filtro(request.GET.get('data_inicio'))
+    data_fim = ler_data_filtro(request.GET.get('data_fim'))
+    if data_inicio is False or data_fim is False:
+        return JsonResponse({'erro': 'Informe datas válidas no formato dia/mês/ano.'}, status=400)
+    if data_inicio and data_fim and data_inicio > data_fim:
+        return JsonResponse({'erro': 'A data inicial deve ser anterior à data final.'}, status=400)
+
+    agora = timezone.now()
+    resumo = {}
+    somente_lista = parte == 'lista' or (
+        request.GET.get('somente_lista') == '1' and contexto != 'historico'
+    )
+    somente_resumo = parte == 'resumo'
+
+    def resposta_resumo(total):
+        return JsonResponse({
+            'contexto': contexto, 'resumo': resumo, 'total': total,
+            'possui_ativas': possui_ativas, 'possui_historico': possui_historico,
+        })
+    total_ativas = 0
+    pagina = 1
+    paginas_ativas = 1
+    ultima_localizacao_qs = Localizacao.objects.filter(
+        rota_id=OuterRef('pk'),
+    ).order_by('-timestamp', '-pk')
+    if contexto == 'historico':
+        rotas = rotas.filter(ativa=False)
+        if data_inicio:
+            rotas = rotas.filter(inicio__date__gte=data_inicio)
+        if data_fim:
+            rotas = rotas.filter(inicio__date__lte=data_fim)
+        if estado == 'revisada':
+            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=False)
+        elif estado == 'encerrada':
+            rotas = rotas.filter(interrompida=True, resolvida_em__isnull=True)
+        elif estado == 'concluida':
+            rotas = rotas.filter(interrompida=False)
+        if termo:
+            busca = (
+                Q(veiculo__placa__icontains=termo)
+                | Q(veiculo__modelo__icontains=termo)
+                | Q(motorista__usuario__first_name__icontains=termo)
+                | Q(motorista__usuario__last_name__icontains=termo)
+            )
+            if termo.isdigit():
+                busca |= Q(pk=int(termo))
+            rotas = rotas.filter(busca)
+        rotas_filtradas = rotas
+        total_historico = rotas_filtradas.count()
+        if not somente_lista:
+            resumo['concluidas'] = rotas_filtradas.filter(interrompida=False).count()
+            resumo['revisadas'] = rotas_filtradas.filter(
+                interrompida=True, resolvida_em__isnull=False,
+            ).count()
+            resumo['embarques'] = Evento.objects.filter(
+                rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
+            ).count()
+            resumo['desembarques'] = Evento.objects.filter(
+                rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
+            ).count()
+        if somente_resumo:
+            return resposta_resumo(total_historico)
+        try:
+            pagina = max(1, int(request.GET.get('pagina', '1')))
+        except (TypeError, ValueError):
+            pagina = 1
+        pagina = _pagina_da_rota(request, rotas) or pagina
+        rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA])
+    else:
+        rotas = rotas.filter(ativa=True)
+        if estado == 'andamento':
+            rotas = rotas.filter(interrompida=False)
+        elif estado == 'interrompida':
+            rotas = rotas.filter(interrompida=True)
+        if termo:
+            busca = (
+                Q(veiculo__placa__icontains=termo)
+                | Q(veiculo__modelo__icontains=termo)
+                | Q(motorista__usuario__first_name__icontains=termo)
+                | Q(motorista__usuario__last_name__icontains=termo)
+            )
+            if termo.isdigit():
+                busca |= Q(pk=int(termo))
+            rotas = rotas.filter(busca)
+        rotas = rotas.annotate(
+            _ultima_gps_timestamp=Subquery(ultima_localizacao_qs.values('timestamp')[:1]),
+        )
+        if estado == 'sem_sinal':
+            limite_sinal = agora - timedelta(seconds=90)
+            rotas = rotas.filter(
+                interrompida=False,
+            ).filter(
+                Q(_ultima_gps_timestamp__isnull=True) | Q(_ultima_gps_timestamp__lt=limite_sinal)
+            )
+        rotas_filtradas = rotas
+        # Acompanhamento da visão geral: só as posições, sem refazer a lista e os indicadores.
+        if request.GET.get('somente_posicoes') == '1' or parte == 'posicoes':
+            return JsonResponse({'posicoes_ativas': _posicoes_no_mapa(rotas_filtradas, agora)})
+        total_ativas = rotas_filtradas.count()
+        if not somente_lista:
+            resumo['rotas_em_andamento'] = rotas_filtradas.filter(interrompida=False).count()
+            resumo['rotas_interrompidas'] = rotas_filtradas.filter(interrompida=True).count()
+            resumo['rotas_sem_sinal'] = rotas_filtradas.filter(
+                interrompida=False,
+            ).filter(
+                Q(_ultima_gps_timestamp__isnull=True)
+                | Q(_ultima_gps_timestamp__lt=agora - timedelta(seconds=90))
+            ).count()
+            resumo['onibus_em_circulacao'] = rotas_filtradas.filter(
+                interrompida=False,
+                _ultima_gps_timestamp__gte=agora - timedelta(seconds=90),
+            ).count()
+        try:
+            pagina = max(1, int(request.GET.get('pagina', '1')))
+        except (TypeError, ValueError):
+            pagina = 1
+        paginas_ativas = max(1, (total_ativas + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA)
+        pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
+        if not somente_lista:
+            resumo['embarques'] = Evento.objects.filter(
+                rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
+            ).count()
+            resumo['desembarques'] = Evento.objects.filter(
+                rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
+            ).count()
+            ultimo_evento_aluno = Evento.objects.filter(
+                rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
+                aluno__isnull=False,
+            ).order_by('-data_hora', '-pk')
+            eventos_a_bordo = Evento.objects.filter(
+                rota__in=rotas_filtradas, aluno__isnull=False,
+            ).filter(pk=Subquery(ultimo_evento_aluno.values('pk')[:1]), tipo='embarque').count()
+            resumo['alunos_abordo'] = eventos_a_bordo
+        if somente_resumo:
+            return resposta_resumo(total_ativas)
+        total_historico = 0
+        rotas = list(
+            rotas_filtradas.order_by('-inicio', '-pk')[
+                (pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA
+            ]
+        )
+
+    route_id = request.GET.get('rota')
+    rota = None
+    if route_id:
+        rota = Rota.objects.select_related(
+            'veiculo', 'motorista', 'motorista__usuario',
+        ).filter(pk=route_id)
+        if is_responsavel and not is_admin:
+            rota = rota.filter(
+                Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
+                | Exists(Evento.objects.filter(
+                    rota_id=OuterRef('pk'),
+                    aluno__responsavel=usuario.responsavel,
+                    autorizado=True,
+                )),
+            )
+        rota = rota.first()
+    if route_id and rota is None:
+        return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
+
+    def url_imagem(campo):
+        # Avatares pequenos no mapa e nas listas usam a miniatura.
+        return url_miniatura(campo)
+
+    def rotulo_rota(item):
+        if item.interrompida:
+            if item.ativa:
+                estado = 'Interrompida · revisão pendente'
+            elif item.resolvida_por_id:
+                estado = 'Revisada'
+            else:
+                estado = 'Interrompida · encerrada automaticamente'
+        elif item.ativa:
+            atualizado = bool(
+                item._ultima_gps_timestamp
+                and agora - item._ultima_gps_timestamp <= timedelta(seconds=90)
+            )
+            estado = 'Em andamento' if atualizado else 'Sem sinal'
+        else:
+            estado = 'Concluída'
+        inicio = timezone.localtime(item.inicio).strftime('%d/%m/%Y %H:%M') if item.inicio else 'Data não informada'
+        placa = item.veiculo.placa if item.veiculo_id else 'Veículo não informado'
+        motorista = (
+            f"{item.motorista.usuario.first_name} {item.motorista.usuario.last_name}".strip()
+            if item.motorista_id else 'Não informado'
+        )
+        gps_status = 'historica'
+        if item.ativa:
+            gps_status = 'interrompida' if item.interrompida else (
+                'atualizado' if item._ultima_gps_timestamp
+                and agora - item._ultima_gps_timestamp <= timedelta(seconds=90)
+                else 'sem_sinal'
+            )
+        return {
+            'id': item.id, 'label': f'{placa} · {inicio} · {estado}',
+            'placa': placa, 'motorista': motorista,
+            'sentido': item.viagem.programacao.rota.get_sentido_display() if item.viagem_id else '',
+            'trajeto_nome': item.viagem.programacao.rota.nome if item.viagem_id else '',
+            'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
+            'inicio': inicio, 'ativa': item.ativa, 'interrompida': item.interrompida,
+            'revisada': bool(not item.ativa and item.resolvida_em),
+            'gps_status': gps_status,
+            'veiculo_foto': url_imagem(item.veiculo.foto) if item.veiculo_id else '',
+            'motorista_foto': url_imagem(item.motorista.foto_perfil) if item.motorista_id else '',
+        }
+
+    rotas_json = [rotulo_rota(item) for item in rotas]
+    if somente_lista:
+        return JsonResponse({
+            'rotas': rotas_json,
+            'posicoes_ativas': [],
+            'contexto': contexto,
+            'possui_ativas': possui_ativas,
+            'possui_historico': possui_historico,
+            'total': total_historico if contexto == 'historico' else total_ativas,
+            'resumo': {},
+            'pagina': pagina,
+            'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
+        })
+    posicoes_ativas = []
+    if rota is None and contexto != 'historico':
+        posicoes_ativas = _posicoes_no_mapa(rotas_filtradas, agora)
+
+    if rota is None:
+        return JsonResponse({
+            'rotas': rotas_json,
+            'posicoes_ativas': posicoes_ativas,
+            'contexto': contexto,
+            'possui_ativas': possui_ativas,
+            'possui_historico': possui_historico,
+            'total': total_historico if contexto == 'historico' else total_ativas,
+            'resumo': resumo,
+            'pagina': pagina,
+            'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
+            'rota': None,
+            'trajeto': [],
+            'eventos': [],
+            'paradas': [],
+            'alertas': [],
+            'alunos_abordo': [],
+            'posicao_atual': None,
+        })
+
+    return JsonResponse({
+        'rotas': rotas_json,
+        'contexto': contexto,
+        'possui_ativas': possui_ativas,
+        'possui_historico': possui_historico,
+        'total': total_historico if contexto == 'historico' else total_ativas,
+        'resumo': resumo,
+        'pagina': pagina,
+        'paginas': ((total_historico + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA) if contexto == 'historico' else paginas_ativas,
+        **_detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora),
     })
 
 
@@ -1319,9 +1350,8 @@ def tela_mapa_unificado(request):
     if not (hasattr(request.user, 'instituicao') or hasattr(request.user, 'responsavel') or request.user.is_superuser):
         messages.error(request, 'Acesso permitido apenas à instituição e aos responsáveis.')
         return redirect('home')
+    # Nada é consultado aqui: cada parte da tela busca os próprios dados ao abrir.
     contexto = {}
-    if hasattr(request.user, 'instituicao') or request.user.is_superuser:
-        contexto = obter_contexto_monitoramento()
     rota_id = request.GET.get('rota', '')
     if rota_id.isdigit():
         ativa = Rota.objects.filter(pk=rota_id).values_list('ativa', flat=True).first()
@@ -1334,6 +1364,212 @@ def tela_mapa_unificado(request):
             return redirect(f'{request.path}?{parametros.urlencode()}')
     contexto['carto_api_key'] = settings.CARTO_API_KEY
     return render(request, 'transporte/mapa_unificado.html', contexto)
+
+REVISOES_POR_PAGINA = 10
+
+
+def _usuario_da_instituicao(usuario):
+    return hasattr(usuario, 'instituicao') or usuario.is_superuser
+
+
+def _revisoes_pendentes():
+    """Viagens interrompidas que ainda pedem uma ação: revisão ou ciência do encerramento."""
+    return Rota.objects.filter(interrompida=True).filter(
+        Q(ativa=True)
+        | Q(ativa=False, resolvida_em__isnull=True, instituicao_ciente_encerramento=False)
+    )
+
+
+def _revisoes_concluidas():
+    return Rota.objects.filter(interrompida=True, ativa=False).filter(
+        Q(resolvida_em__isnull=False) | Q(instituicao_ciente_encerramento=True)
+    )
+
+
+def _contagem_revisoes():
+    return {
+        'aguardando_revisao': Rota.objects.filter(interrompida=True, ativa=True).count(),
+        'aguardando_ciencia': Rota.objects.filter(
+            interrompida=True, ativa=False, resolvida_em__isnull=True,
+            instituicao_ciente_encerramento=False,
+        ).count(),
+        'revisadas': Rota.objects.filter(
+            interrompida=True, ativa=False, resolvida_em__isnull=False,
+        ).count(),
+        'automaticas': Rota.objects.filter(
+            interrompida=True, ativa=False, resolvida_em__isnull=True,
+            instituicao_ciente_encerramento=True,
+        ).count(),
+    }
+
+
+def _item_da_revisao(rota, a_bordo, anexos, ultima_posicao, agora):
+    def quando(momento):
+        return timezone.localtime(momento).strftime('%d/%m/%Y %H:%M') if momento else ''
+
+    def nome(usuario):
+        return (usuario.get_full_name() or usuario.email) if usuario else ''
+
+    if rota.ativa:
+        situacao = 'pendente'
+    elif rota.resolvida_em:
+        situacao = 'revisada'
+    elif rota.instituicao_ciente_encerramento:
+        situacao = 'automatica'
+    else:
+        situacao = 'ciencia'
+    programacao = rota.viagem.programacao if rota.viagem_id else None
+    return {
+        'id': rota.pk,
+        'situacao': situacao,
+        'placa': rota.veiculo.placa if rota.veiculo_id else 'Veículo não informado',
+        'veiculo': str(rota.veiculo) if rota.veiculo_id else 'Veículo não informado',
+        'veiculo_foto': url_miniatura(rota.veiculo.foto) if rota.veiculo_id else '',
+        'motorista': (
+            f"{rota.motorista.usuario.first_name} {rota.motorista.usuario.last_name}".strip()
+            if rota.motorista_id else 'Não informado'
+        ),
+        'motorista_foto': url_miniatura(rota.motorista.foto_perfil) if rota.motorista_id else '',
+        'trajeto_nome': programacao.rota.nome if programacao else '',
+        'sentido': programacao.rota.get_sentido_display() if programacao else '',
+        'inicio': quando(rota.inicio),
+        'interrompida_em': quando(rota.interrompida_em),
+        'fim': quando(rota.fim),
+        'revisado_por': nome(rota.resolvida_por) if rota.resolvida_em else nome(rota.ciente_por),
+        'revisado_em': quando(rota.resolvida_em or rota.ciente_em),
+        'observacao': rota.observacao_resolucao,
+        'anexos': anexos,
+        'alunos_a_bordo': a_bordo,
+        'ultimo_gps': quando(ultima_posicao.timestamp) if ultima_posicao else '',
+        'sem_atualizacao_ha': (
+            tempo_decorrido_pt(ultima_posicao.timestamp, agora) if ultima_posicao and rota.ativa else ''
+        ),
+    }
+
+
+@login_required(login_url='login')
+def tela_revisoes(request):
+    if not _usuario_da_instituicao(request.user):
+        messages.error(request, 'Acesso permitido apenas à instituição.')
+        return redirect('home')
+    # Uma viagem pedida pelo endereço abre na aba em que ela está.
+    rota_id = request.GET.get('rota', '')
+    aba = 'historico' if request.GET.get('aba') == 'historico' else 'pendentes'
+    if rota_id.isdigit():
+        if _revisoes_pendentes().filter(pk=rota_id).exists():
+            aba = 'pendentes'
+        elif _revisoes_concluidas().filter(pk=rota_id).exists():
+            aba = 'historico'
+    return render(request, 'transporte/revisoes.html', {
+        'carto_api_key': settings.CARTO_API_KEY,
+        'aba_inicial': aba,
+    })
+
+
+@login_required(login_url='login')
+def api_revisoes(request):
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    if not _usuario_da_instituicao(request.user):
+        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+    if cache.add('transporte:monitoramento:processar-rotas', True, timeout=20):
+        processar_rotas_sem_gps()
+    if request.GET.get('parte') == 'contagem':
+        return JsonResponse({'contagem': _contagem_revisoes()})
+
+    aba = 'historico' if request.GET.get('aba') == 'historico' else 'pendentes'
+    rotas = (_revisoes_concluidas() if aba == 'historico' else _revisoes_pendentes()).select_related(
+        'veiculo', 'motorista__usuario', 'resolvida_por', 'ciente_por', 'viagem__programacao__rota',
+    )
+    situacao = request.GET.get('situacao', '')
+    if aba == 'historico' and situacao == 'revisada':
+        rotas = rotas.filter(resolvida_em__isnull=False)
+    elif aba == 'historico' and situacao == 'automatica':
+        rotas = rotas.filter(resolvida_em__isnull=True)
+    elif aba == 'pendentes' and situacao == 'revisao':
+        rotas = rotas.filter(ativa=True)
+    elif aba == 'pendentes' and situacao == 'ciencia':
+        rotas = rotas.filter(ativa=False)
+
+    termo = request.GET.get('q', '').strip()[:100]
+    if termo:
+        busca = (
+            Q(veiculo__placa__icontains=termo) | Q(veiculo__modelo__icontains=termo)
+            | Q(motorista__usuario__first_name__icontains=termo)
+            | Q(motorista__usuario__last_name__icontains=termo)
+            | Q(resolvida_por__first_name__icontains=termo)
+            | Q(resolvida_por__last_name__icontains=termo)
+            | Q(observacao_resolucao__icontains=termo)
+            | Q(viagem__programacao__rota__nome__icontains=termo)
+        )
+        if termo.isdigit():
+            busca |= Q(pk=int(termo))
+        rotas = rotas.filter(busca)
+
+    datas = {}
+    for chave in ('data_inicio', 'data_fim'):
+        valor = request.GET.get(chave, '').strip()[:10]
+        if not valor:
+            continue
+        try:
+            datas[chave] = datetime.strptime(valor, '%Y-%m-%d').date()
+        except ValueError:
+            return JsonResponse({'erro': 'Informe datas válidas no formato dia/mês/ano.'}, status=400)
+    if datas.get('data_inicio') and datas.get('data_fim') and datas['data_inicio'] > datas['data_fim']:
+        return JsonResponse({'erro': 'A data inicial deve ser anterior à data final.'}, status=400)
+    if datas.get('data_inicio'):
+        rotas = rotas.filter(inicio__date__gte=datas['data_inicio'])
+    if datas.get('data_fim'):
+        rotas = rotas.filter(inicio__date__lte=datas['data_fim'])
+
+    total = rotas.count()
+    paginas = max(1, (total + REVISOES_POR_PAGINA - 1) // REVISOES_POR_PAGINA)
+    rota_pedida = request.GET.get('rota', '')
+    pagina = None
+    if request.GET.get('localizar') == '1' and rota_pedida.isdigit():
+        ids = list(rotas.order_by('-interrompida_em', '-pk').values_list('pk', flat=True))
+        if int(rota_pedida) in ids:
+            pagina = ids.index(int(rota_pedida)) // REVISOES_POR_PAGINA + 1
+    if pagina is None:
+        try:
+            pagina = min(paginas, max(1, int(request.GET.get('pagina', '1'))))
+        except ValueError:
+            pagina = 1
+    inicio = (pagina - 1) * REVISOES_POR_PAGINA
+    lista = list(
+        rotas.annotate(_anexos=Count('imagens_revisao', distinct=True))
+        .order_by('-interrompida_em', '-pk')[inicio:inicio + REVISOES_POR_PAGINA]
+    )
+
+    # Quem estava a bordo: último evento de cada aluno foi um embarque.
+    ultimo = Evento.objects.filter(
+        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
+    ).order_by('-data_hora', '-pk')
+    a_bordo = dict(
+        Evento.objects.filter(rota__in=[rota.pk for rota in lista], aluno__isnull=False)
+        .filter(pk=Subquery(ultimo.values('pk')[:1]), tipo='embarque')
+        .values('rota_id').annotate(total=Count('aluno_id', distinct=True))
+        .values_list('rota_id', 'total')
+    )
+    ultima = Localizacao.objects.filter(rota_id=OuterRef('pk')).order_by('-timestamp', '-pk')
+    ids_posicao = Rota.objects.filter(pk__in=[rota.pk for rota in lista]).values_list(
+        'pk', Subquery(ultima.values('pk')[:1]),
+    )
+    posicoes = Localizacao.objects.in_bulk([pk for _, pk in ids_posicao if pk])
+    posicao_da_rota = {rota_id: posicoes.get(pk) for rota_id, pk in ids_posicao}
+    agora = timezone.now()
+    return JsonResponse({
+        'aba': aba,
+        'itens': [
+            _item_da_revisao(rota, a_bordo.get(rota.pk, 0), rota._anexos, posicao_da_rota.get(rota.pk), agora)
+            for rota in lista
+        ],
+        'total': total,
+        'pagina': pagina,
+        'paginas': paginas,
+        'contagem': _contagem_revisoes(),
+    })
+
 
 @login_required(login_url='login')
 def painel_veiculos(request):

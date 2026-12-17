@@ -94,7 +94,7 @@ def notificacoes_instituicao(request):
                 'enviada_em': rota.interrompida_em,
                 'vista': rota.instituicao_notificacao_vista,
                 'urgente': rota.ativa and rota.interrompida,
-                'url': f"{reverse('mapa_unificado')}?contexto={'ativas' if rota.ativa else 'historico'}&rota={rota.pk}",
+                'url': f"{reverse('revisoes_viagens')}?rota={rota.pk}",
                 'url_vista': reverse('marcar_notificacao_rota_vista', args=(rota.pk,)),
             }
             for rota in historico_rotas

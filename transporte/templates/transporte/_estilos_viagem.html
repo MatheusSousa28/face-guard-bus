@@ -1,0 +1,68 @@
+{% load static %}
+{# Estilos do mapa da viagem, das listas de alunos e do carregamento por partes. #}
+<style>
+    @keyframes fleet-progress { 0% { transform: translateX(-110%); } 100% { transform: translateX(320%); } }
+    .fleet-progress::after { content:""; display:block; width:36%; height:100%; border-radius:9999px; background:#2563eb; animation:fleet-progress 1.15s ease-in-out infinite; }
+    .fleet-tooltip { border:0 !important; border-radius:14px !important; padding:0 !important; box-shadow:0 12px 32px #0f172a2b !important; overflow:hidden; }
+    .fleet-tooltip::before { display:none !important; }
+    /* Sem isto o balão encolhe até a menor largura possível e quebra o texto em muitas linhas. */
+    .fleet-tooltip { width:max-content; max-width:min(22rem,72vw); white-space:normal; }
+    .fleet-popup .leaflet-popup-content-wrapper { border-radius:14px; padding:0; overflow:hidden; }
+    .fleet-popup .leaflet-popup-content { margin:0; }
+    path.leaflet-interactive:focus:not(:focus-visible) { outline:none; }
+    .route-detail-card { width:100%; }
+    .route-list-item { min-width:0; }
+    .route-student-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; }
+    .route-student-status { grid-column:2; justify-self:start; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    .route-page-controls { display:flex; flex-direction:column; align-items:center; gap:.65rem; }
+    .route-page-buttons { display:flex; width:100%; justify-content:space-between; gap:.5rem; }
+    .route-event-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+    .route-map-legend:empty { display:none; }
+    /* Esmaece só a borda onde ainda há conteúdo para rolar. */
+    .rolagem-suave { --fade-top:0px; --fade-bottom:0px; overflow-y:auto; -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--fade-top),#000 calc(100% - var(--fade-bottom)),transparent); mask-image:linear-gradient(to bottom,transparent,#000 var(--fade-top),#000 calc(100% - var(--fade-bottom)),transparent); }
+    /* Os mesmos estilos valem para o mapa e para a legenda. */
+    .map-pin { position:relative; display:grid; flex:none; place-items:center; width:28px; height:28px; border:3px solid #fff; border-radius:50%; color:#fff; font:800 12px/1 system-ui,sans-serif; box-shadow:0 2px 8px #0f172a66; }
+    .map-pin svg { width:14px; height:14px; }
+    .map-pin-event { width:24px; height:24px; border-width:2px; }
+    .map-pin-small { width:20px; height:20px; border-width:2px; }
+    .map-pin-small svg { width:12px; height:12px; }
+    .map-pin-small .map-pin-time { top:19px; }
+    .balao-deslocado .leaflet-popup-tip-container { display:none; }
+    .map-pin-time { position:absolute; top:27px; left:50%; transform:translateX(-50%); white-space:nowrap; border:1px solid #cbd5e1; border-radius:999px; background:#fff; padding:2px 6px; color:#0f172a; font-size:10px; }
+    .map-pin-count { position:absolute; top:-9px; right:-11px; min-width:17px; border-radius:999px; background:#0f172a; padding:2px 4px; color:#fff; font-size:9px; text-align:center; }
+    @media (min-width:1280px) {
+        .route-student-row { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+        .route-student-status { grid-column:auto; justify-self:end; }
+    }
+    .fleet-bus-pin { width:42px; height:42px; border:3px solid white; border-radius:50% 50% 50% 0; transform:rotate(-45deg); box-shadow:0 3px 12px #0f172a55; display:grid; place-items:center; }
+    .fleet-bus-glyph { width:22px; height:22px; display:block; transform:rotate(45deg); background:#fff; -webkit-mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; mask:url("{% static 'img/icone_onibus.png' %}") center/contain no-repeat; }
+    .fleet-bus-cluster { display:grid; width:46px; height:46px; place-items:center; border:3px solid #fff; border-radius:50%; background:#1d4ed8; color:#fff; font-size:14px; font-weight:800; box-shadow:0 3px 12px #0f172a66; }
+    @media (prefers-reduced-motion:reduce) { .fleet-progress::after { animation-duration:2.5s; } }
+    .gps-seta { display:block; }
+    .gps-seta svg { display:block; overflow:visible; }
+    .usuario-pin svg { display:block; filter:drop-shadow(0 2px 3px #0f172a88); }
+    /* Carregamento por partes: cada bloco mostra um esboço animado até os dados chegarem. */
+    @keyframes esboco-brilho { 0% { background-position:100% 0; } 100% { background-position:-100% 0; } }
+    .esboco { display:block; border-radius:.6rem; background:linear-gradient(90deg,#eef2f7 0%,#eef2f7 30%,#f8fafc 50%,#eef2f7 70%,#eef2f7 100%); background-size:200% 100%; animation:esboco-brilho 1.4s ease-in-out infinite; }
+    .esboco-escuro { background-image:linear-gradient(90deg,#dbe4f0 0%,#dbe4f0 30%,#eef3f9 50%,#dbe4f0 70%,#dbe4f0 100%); }
+    .esboco-onda > :nth-child(2) .esboco, .esboco-onda > :nth-child(2).esboco { animation-delay:.12s; }
+    .esboco-onda > :nth-child(3) .esboco, .esboco-onda > :nth-child(3).esboco { animation-delay:.24s; }
+    .esboco-onda > :nth-child(4) .esboco, .esboco-onda > :nth-child(4).esboco { animation-delay:.36s; }
+    .esboco-onda > :nth-child(5) .esboco, .esboco-onda > :nth-child(5).esboco { animation-delay:.48s; }
+    .esboco-onda > :nth-child(6) .esboco, .esboco-onda > :nth-child(6).esboco { animation-delay:.6s; }
+    @keyframes surgir { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+    .surgir { animation:surgir .38s cubic-bezier(.2,.8,.2,1) both; }
+    .surgir-lista > * { animation:surgir .38s cubic-bezier(.2,.8,.2,1) both; }
+    .surgir-lista > :nth-child(2) { animation-delay:.04s; } .surgir-lista > :nth-child(3) { animation-delay:.08s; }
+    .surgir-lista > :nth-child(4) { animation-delay:.12s; } .surgir-lista > :nth-child(5) { animation-delay:.16s; }
+    .surgir-lista > :nth-child(n+6) { animation-delay:.2s; }
+    /* Abas dentro dos cards: rolam na horizontal no celular, sem quebrar os rótulos. */
+    .abas-card { display:flex; gap:.5rem; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; padding:2px; }
+    .abas-card::-webkit-scrollbar { display:none; }
+    .abas-card > [role="tab"] { flex:none; scroll-snap-align:start; white-space:nowrap; }
+    .painel-aba[hidden] { display:none; }
+    @media (prefers-reduced-motion:reduce) {
+        .esboco { animation:none; }
+        .surgir, .surgir-lista > * { animation:none; }
+    }
+</style>

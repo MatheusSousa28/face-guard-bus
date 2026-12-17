@@ -1,0 +1,1003 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% include 'transporte/_estilos_viagem.html' %}
+<style>
+    .monitor-filter-drawer { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .32s ease,opacity .24s ease; }
+    .monitor-filter-drawer[data-open="true"] { grid-template-rows:1fr; opacity:1; }
+    .monitor-filter-drawer-inner { min-height:0; overflow:hidden; }
+    #lista-revisoes { max-height:52vh; }
+    @media (min-width:1280px) {
+        #painel-lista-revisoes { position:relative; min-height:36rem; }
+        #painel-lista-revisoes:has(#filtros-revisao[data-open="true"]) { min-height:50rem; }
+        #painel-lista-revisoes-conteudo { position:absolute; inset:0; display:flex; flex-direction:column; }
+        #painel-lista-revisoes-corpo { display:flex; min-height:0; flex:1; flex-direction:column; overflow-y:auto; }
+        #painel-lista-revisoes-corpo > * { flex:none; }
+        #painel-lista-revisoes-corpo > #lista-revisoes { max-height:none; min-height:9rem; flex:1 1 0; }
+        #paginacao-revisoes { margin-top:auto; }
+    }
+    @media (prefers-reduced-motion:reduce) { .monitor-filter-drawer { transition:none; } }
+</style>
+<div class="mx-auto max-w-[1600px]">
+    <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Revisões de viagens</h1>
+            <p class="mt-1 text-gray-600">Verifique as viagens interrompidas e consulte quem revisou, quando e o que foi registrado.</p>
+        </div>
+        <a href="{% url 'mapa_unificado' %}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-bold text-gray-700 shadow-sm transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg> Abrir acompanhamento</a>
+    </header>
+    <div data-acoes class="mb-6 flex flex-wrap justify-center gap-2" role="tablist" aria-label="Revisões">
+        <button id="aba-pendentes" type="button" role="tab" aria-selected="true" class="rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Pendentes <span data-contagem-aba="pendentes" class="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-sm">…</span></button>
+        <button id="aba-historico" type="button" role="tab" aria-selected="false" class="rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Histórico de revisões <span data-contagem-aba="historico" class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-sm">…</span></button>
+    </div>
+    <section id="indicadores-revisao" class="esboco-onda mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-live="polite" aria-busy="true" aria-label="Indicadores das revisões">
+        {% for i in '1234' %}<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-28"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-14"></span></article>{% endfor %}
+    </section>
+    <div class="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[370px_minmax(0,1fr)]">
+        <aside id="painel-lista-revisoes" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div id="painel-lista-revisoes-conteudo">
+                <div class="border-b bg-gray-50 p-4">
+                    <h2 id="titulo-lista-revisoes" class="font-bold text-gray-900">Aguardando ação</h2>
+                    <p id="subtitulo-lista-revisoes" class="mt-0.5 text-xs text-gray-500">Viagens interrompidas que ainda precisam da instituição.</p>
+                </div>
+                <div id="painel-lista-revisoes-corpo" class="p-4">
+                    <button id="filtros-revisao-alternar" type="button" aria-expanded="false" aria-controls="filtros-revisao" class="mb-3 flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><span data-rotulo>Exibir filtros de pesquisa</span><span id="filtros-revisao-contagem" class="hidden shrink-0 items-center gap-1.5 rounded-full bg-blue-700 px-2.5 py-0.5 text-xs font-bold text-white"></span></button>
+                    <div id="filtros-revisao" class="monitor-filter-drawer" data-open="false" aria-hidden="true" inert>
+                        <div class="monitor-filter-drawer-inner">
+                            <label for="pesquisa-revisao" class="mb-1 block text-sm font-semibold text-gray-700">Pesquisar</label>
+                            <input id="pesquisa-revisao" type="search" maxlength="100" class="mb-3 w-full rounded-lg border border-gray-300 p-2.5" placeholder="Código, placa, motorista ou revisor" data-no-counter="true">
+                            <label for="situacao-revisao" class="mb-1 block text-sm font-semibold text-gray-700">Situação</label>
+                            <select id="situacao-revisao" class="mb-3 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-slate-300"></select>
+                            <div class="mb-3 space-y-2">
+                                <p class="text-sm font-semibold text-gray-700">Data da viagem</p>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <label class="text-xs font-semibold text-gray-600">De<input id="revisao-data-inicio" type="date" data-no-future maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                                    <label class="text-xs font-semibold text-gray-600">Até<input id="revisao-data-fim" type="date" data-no-future maxlength="10" data-no-counter="true" class="mt-1 w-full rounded border p-2 text-sm"></label>
+                                </div>
+                            </div>
+                            <button id="filtros-revisao-buscar" type="button" class="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-search"/></svg> Buscar</button>
+                        </div>
+                    </div>
+                    <button id="filtros-revisao-limpar" type="button" class="mb-3 hidden w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg> Limpar filtros</button>
+                    <p id="estado-lista-revisoes" class="mb-2 text-sm text-gray-500" aria-live="polite"></p>
+                    <div id="lista-revisoes" class="rolagem-suave space-y-2 pr-1">
+                        <div class="esboco-onda space-y-2" role="status" aria-label="Carregando revisões">{% for i in '1234' %}<div class="flex items-center gap-3 rounded-xl border-2 border-gray-100 bg-white p-3"><span class="esboco h-12 w-12 shrink-0 rounded-xl"></span><span class="min-w-0 flex-1 space-y-2"><span class="esboco h-3.5 w-3/4"></span><span class="esboco h-3 w-1/3"></span><span class="esboco h-3 w-1/2"></span></span></div>{% endfor %}</div>
+                    </div>
+                    <div id="paginacao-revisoes" class="mt-4 hidden border-t pt-3">
+                        <p id="contagem-revisoes" class="mb-3 text-center text-xs font-semibold text-gray-500" aria-live="polite"></p>
+                        <div class="flex items-center justify-between gap-2">
+                            <button id="revisoes-anterior" type="button" class="rounded-lg border px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Anterior</button>
+                            <span id="revisoes-rotulo-pagina" class="text-xs font-medium text-gray-500"></span>
+                            <button id="revisoes-proxima" type="button" class="rounded-lg border px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Próxima</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+        <section class="flex min-h-[430px] min-w-0 flex-col">
+            <div class="relative min-h-[380px] flex-1">
+                <div id="mapa-revisao" class="z-0 h-full min-h-[380px] w-full rounded-xl border border-gray-200 shadow-sm"></div>
+                <div id="carregando-mapa-revisao" class="absolute inset-0 z-[1000] flex items-center justify-center rounded-xl bg-white/75 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
+                    <div class="rounded-xl bg-white px-6 py-4 text-center shadow-lg"><span data-mensagem class="text-sm font-bold text-slate-800">Carregando revisões...</span><div class="fleet-progress mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-blue-100"></div></div>
+                </div>
+                <div id="mapa-revisao-vazio" class="absolute inset-0 z-[999] hidden items-center justify-center rounded-xl bg-white/70 p-4 backdrop-blur-[1px]">
+                    <div class="max-w-xs rounded-xl bg-white px-6 py-5 text-center shadow-lg"><span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-route"/></svg></span><p data-mensagem class="text-sm font-semibold text-slate-700">Selecione uma viagem para ver o trajeto.</p></div>
+                </div>
+            </div>
+            <div id="resumo-revisao" class="mt-3 hidden rounded-2xl border border-gray-200 border-b-4 border-b-blue-700 bg-white p-4 shadow-sm" aria-live="polite"></div>
+            <div id="legenda-revisao" class="route-map-legend mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600" aria-live="polite"></div>
+        </section>
+    </div>
+    <section id="detalhe-revisao" class="mt-4 hidden scroll-mt-24 rounded-xl border border-gray-200 bg-white p-5 shadow-sm" aria-live="polite"></section>
+</div>
+<template id="modelo-formulario-revisao">
+    <form method="post" enctype="multipart/form-data" data-form-revisao class="rounded-xl border border-rose-100 bg-rose-50/50 p-4">
+        {% csrf_token %}
+        <h3 class="flex items-center gap-2 font-bold text-gray-900"><svg class="h-5 w-5 text-rose-700" aria-hidden="true"><use href="#i-shield"/></svg> Registrar verificação de segurança</h3>
+        <p class="mt-1 text-xs text-rose-800">Revisão necessária: motorista e veículo permanecem reservados até o registro.</p>
+        <label data-rotulo-observacao class="mt-3 block text-sm font-semibold text-gray-700">Como a situação dos alunos foi verificada</label>
+        <textarea name="observacao" required maxlength="500" rows="4" data-observacao data-no-counter="true" class="mt-1 w-full rounded-lg border border-gray-300 bg-white p-3 text-sm" placeholder="Descreva o que foi feito e como os alunos estão"></textarea>
+        <p class="mt-1 text-right text-[11px] text-gray-500"><span data-contador>0</span>/500</p>
+        <div class="mt-2 rounded-xl border-2 border-dashed border-blue-300 bg-white p-3 text-center">
+            <p class="text-xs font-semibold text-gray-700">Imagens PNG ou JPG (opcional, até 3 de 3 MB cada)</p>
+            <button type="button" data-escolher-imagens class="mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-plus"/></svg> Adicionar imagens</button>
+            <input type="file" name="imagens" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg" data-imagens data-no-validation-message="true" class="hidden">
+            <ul data-lista-imagens class="mt-2 flex flex-wrap justify-center gap-2 empty:hidden" aria-label="Imagens selecionadas" aria-live="polite"></ul>
+            <p data-erro-imagens role="alert" class="mt-2 text-xs font-semibold text-red-700" hidden></p>
+        </div>
+        <label class="mt-3 flex items-start gap-2 text-xs text-gray-700"><input type="checkbox" name="confirmacao_seguranca" required data-no-validation-message="true" class="mt-0.5 h-5 w-5 shrink-0 accent-rose-700">Confirmo que a situação dos alunos foi verificada presencialmente.</label>
+        <button type="submit" disabled class="mt-3 w-full rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50">Confirmar revisão e encerrar</button>
+    </form>
+</template>
+<template id="modelo-formulario-ciencia">
+    <form method="post" data-form-ciencia class="rounded-xl border border-sky-100 border-l-4 border-l-sky-600 bg-sky-50 p-4">
+        {% csrf_token %}
+        <h3 class="flex items-center gap-2 font-bold text-gray-900"><svg class="h-5 w-5 text-sky-700" aria-hidden="true"><use href="#i-info"/></svg> Encerramento automático</h3>
+        <p class="mt-2 text-sm text-sky-900">A viagem foi encerrada por falta de GPS; nenhum aluno estava a bordo.</p>
+        <label class="mt-3 flex items-start gap-2 text-sm text-sky-900"><input type="checkbox" name="confirmacao_ciencia" required data-no-validation-message="true" class="mt-0.5 h-5 w-5 shrink-0 accent-blue-700">Estou ciente deste encerramento automático.</label>
+        <button type="submit" disabled class="mt-3 w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">Confirmar ciência</button>
+    </form>
+</template>
+<dialog id="imagens-revisao" class="m-auto w-[min(48rem,94vw)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/80" aria-labelledby="imagens-revisao-titulo">
+    <div class="p-4">
+        <div class="mb-3 flex items-start justify-between gap-3"><div class="min-w-0"><h2 id="imagens-revisao-titulo" class="font-display text-lg font-bold text-gray-900">Imagens da revisão</h2><p data-imagem-nome class="break-all text-sm text-gray-600"></p></div><button type="button" data-fechar-imagens aria-label="Fechar" title="Fechar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-300 text-2xl leading-none text-gray-700 transition hover:bg-gray-100">×</button></div>
+        <img data-imagem alt="" class="mx-auto h-[60vh] w-full rounded-xl bg-slate-100 object-contain">
+        <div class="mt-3 flex items-center justify-center gap-4"><button type="button" data-passar-imagem="-1" aria-label="Imagem anterior" title="Imagem anterior" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-300 text-blue-700 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><p data-imagem-posicao class="min-w-[8rem] text-center text-sm font-semibold text-gray-700" aria-live="polite"></p><button type="button" data-passar-imagem="1" aria-label="Próxima imagem" title="Próxima imagem" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-300 text-blue-700 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    </div>
+</dialog>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const api = new URL('{% url "api_revisoes" %}', location.origin);
+    const routeApi = new URL('{% url "api_mapa_unificado" %}', location.origin);
+    const reviewUrlTemplate = '{% url "resolver_rota_interrompida" 0 %}';
+    const ackUrlTemplate = '{% url "confirmar_ciencia_rota_encerrada" 0 %}';
+    const monitorPage = '{% url "mapa_unificado" %}';
+    const $ = id => document.getElementById(id);
+    const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const ico = (nome, classe='h-5 w-5') => `<svg class="${classe}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
+    const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const withId = (template, id) => template.replace('/0/', `/${encodeURIComponent(id)}/`);
+    const initials = name => String(name || '?').trim().split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase();
+    const avatar = (url, name, size='h-10 w-10', fit='object-cover') => url
+        ? `<img src="${safe(url)}" alt="${safe(name)}" loading="lazy" class="${size} max-w-none shrink-0 rounded-full border-2 border-white ${fit} shadow-sm">`
+        : `<span class="${size} flex shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">${safe(initials(name))}</span>`;
+
+    // ---------- Estado da tela (também guardado no endereço)
+    const query = new URLSearchParams(location.search);
+    let tab = '{{ aba_inicial|escapejs }}' === 'historico' ? 'historico' : 'pendentes';
+    let selected = /^\d+$/.test(query.get('rota') || '') ? query.get('rota') : null;
+    let page = Math.max(1, Number.parseInt(query.get('pagina') || '1', 10) || 1), pages = 1;
+    let locate = Boolean(selected);
+    let applied = {q: query.get('q') || '', situacao: query.get('situacao') || '', data_inicio: query.get('data_inicio') || '', data_fim: query.get('data_fim') || ''};
+    let items = [], lastDetail = null;
+    const counters = {list: 0, counts: 0, detail: 0};
+    const SITUATIONS = {
+        pendentes: [['', 'Todas as pendências'], ['revisao', 'Aguardando revisão'], ['ciencia', 'Aguardando ciência']],
+        historico: [['', 'Todas as revisões'], ['revisada', 'Revisada'], ['automatica', 'Encerrada automaticamente']],
+    };
+    const STATUS = {
+        pendente: ['Aguardando revisão', 'bg-rose-100 text-rose-800'],
+        ciencia: ['Aguardando ciência', 'bg-amber-100 text-amber-800'],
+        revisada: ['Revisada', 'bg-blue-100 text-blue-800'],
+        automatica: ['Encerrada automaticamente', 'bg-slate-100 text-slate-700'],
+    };
+    function syncUrl() {
+        const url = new URL(location.href);
+        url.search = '';
+        url.searchParams.set('aba', tab);
+        if (selected) url.searchParams.set('rota', selected);
+        if (page > 1) url.searchParams.set('pagina', String(page));
+        Object.entries(applied).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); });
+        history.replaceState(null, '', url);
+    }
+    const getJson = (url, message) => fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}}).then(response => {
+        if (!response.ok) return response.json().catch(() => ({})).then(data => { throw new Error(data.erro || message); });
+        return response.json();
+    });
+
+    // ---------- Indicadores e contagens das abas
+    function renderCounts(counts) {
+        const box = $('indicadores-revisao'), fresh = box.getAttribute('aria-busy') === 'true';
+        const stats = [
+            ['alert', 'Aguardando revisão', counts.aguardando_revisao, '#be123c'],
+            ['info', 'Aguardando ciência', counts.aguardando_ciencia, '#d97706'],
+            ['shield', 'Revisadas', counts.revisadas, '#1d4ed8'],
+            ['check-circle', 'Encerradas automaticamente', counts.automaticas, '#172554'],
+        ];
+        box.className = `${fresh ? 'surgir-lista ' : ''}mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4`;
+        box.setAttribute('aria-busy', 'false');
+        box.innerHTML = stats.map(([icon, label, value, color]) => `<article class="rounded-2xl border border-gray-200 border-b-4 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" style="border-bottom-color:${color}"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${label}</p><span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-slate-700" aria-hidden="true">${ico(icon)}</span></div><p class="mt-2 text-2xl font-bold text-gray-900">${value}</p></article>`).join('');
+        document.querySelector('[data-contagem-aba="pendentes"]').textContent = counts.aguardando_revisao + counts.aguardando_ciencia;
+        document.querySelector('[data-contagem-aba="historico"]').textContent = counts.revisadas + counts.automaticas;
+    }
+    function loadCounts() {
+        const req = ++counters.counts, url = new URL(api);
+        url.search = 'parte=contagem';
+        return getJson(url, 'Não foi possível carregar os indicadores.').then(data => {
+            if (req === counters.counts) renderCounts(data.contagem);
+        }).catch(() => {
+            if (req !== counters.counts) return;
+            const box = $('indicadores-revisao');
+            box.setAttribute('aria-busy', 'false');
+            box.className = 'mb-5';
+            box.innerHTML = '<p class="rounded-2xl border border-gray-200 bg-white p-4 text-center text-sm text-gray-600 shadow-sm">Não foi possível carregar os indicadores agora.</p>';
+        });
+    }
+
+    // ---------- Lista de revisões
+    const cardSkeleton = () => '<div class="flex items-center gap-3 rounded-xl border-2 border-gray-100 bg-white p-3"><span class="esboco h-12 w-12 shrink-0 rounded-xl"></span><span class="min-w-0 flex-1 space-y-2"><span class="esboco h-3.5 w-3/4"></span><span class="esboco h-3 w-1/3"></span><span class="esboco h-3 w-1/2"></span></span></div>';
+    function showListLoading() {
+        $('estado-lista-revisoes').textContent = '';
+        $('paginacao-revisoes').classList.add('hidden');
+        $('lista-revisoes').innerHTML = `<div class="esboco-onda space-y-2" role="status" aria-label="Carregando revisões">${Array.from({length: 4}, cardSkeleton).join('')}</div>`;
+    }
+    function emptyList() {
+        const filtered = Object.values(applied).some(Boolean);
+        if (filtered) return '<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">Nenhuma viagem encontrada com esses filtros.</p>';
+        return tab === 'pendentes'
+            ? `<div class="flex flex-col items-center rounded-xl bg-emerald-50 px-4 py-8 text-center"><span class="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm">${ico('check-circle', 'h-6 w-6')}</span><p class="font-bold text-emerald-900">Nenhuma viagem aguardando revisão</p><p class="mt-1 text-sm text-emerald-800">Quando uma viagem for interrompida, ela aparece aqui.</p><button type="button" data-abrir-historico class="mt-4 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100">Ver histórico de revisões</button></div>`
+            : '<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">Nenhuma revisão registrada ainda.</p>';
+    }
+    function cardHtml(item) {
+        const [label, tone] = STATUS[item.situacao] || STATUS.revisada, on = String(item.id) === String(selected);
+        const line = item.situacao === 'pendente' || item.situacao === 'ciencia'
+            ? `${ico('alert', 'h-3 w-3')} Interrompida em ${safe(item.interrompida_em || 'data não registrada')}`
+            : item.situacao === 'revisada'
+                ? `${ico('shield', 'h-3 w-3')} ${safe(item.revisado_por || 'Revisor não registrado')}${item.revisado_em ? ` · ${safe(item.revisado_em)}` : ''}`
+                : `${ico('check-circle', 'h-3 w-3')} ${item.revisado_por ? `Ciência de ${safe(item.revisado_por)}` : 'Ciência registrada'}${item.revisado_em ? ` · ${safe(item.revisado_em)}` : ''}`;
+        const chips = [
+            item.situacao === 'pendente' ? `<span class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800">${ico('users', 'h-3 w-3')} ${item.alunos_a_bordo} a bordo</span>` : '',
+            item.anexos ? `<span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">${ico('camera', 'h-3 w-3')} ${item.anexos} ${item.anexos === 1 ? 'anexo' : 'anexos'}</span>` : '',
+        ].join('');
+        return `<button type="button" data-revisao="${item.id}" aria-pressed="${on}" class="group w-full rounded-xl border-2 p-3 text-left transition hover:border-blue-300 hover:shadow-sm ${on ? 'border-blue-600 bg-blue-50 shadow-sm' : 'border-gray-100 bg-white'}">
+            <span class="flex items-center gap-3">${avatar(item.veiculo_foto, item.placa, 'h-12 w-12 rounded-xl', 'bg-white object-contain p-0.5')}<span class="min-w-0 flex-1"><strong class="block truncate text-sm text-gray-900">Viagem #${item.id} · ${safe(item.placa)}</strong><span class="mt-1 flex flex-wrap items-center gap-1">${item.sentido ? `<span class="shrink-0 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-bold text-indigo-800">${safe(item.sentido)}</span>` : ''}<span class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${tone}">${label}</span></span>
+            <span class="mt-1 flex items-center gap-1.5 text-xs text-gray-500">${avatar(item.motorista_foto, item.motorista, 'h-5 w-5')}<span class="truncate">${safe(item.motorista)}</span></span>
+            <span class="mt-1 flex items-center gap-1 text-[11px] text-gray-400"><span class="flex min-w-0 items-center gap-1 truncate">${line}</span></span>${chips ? `<span class="mt-1.5 flex flex-wrap gap-1">${chips}</span>` : ''}</span></span></button>`;
+    }
+    function renderList(fresh) {
+        const list = $('lista-revisoes');
+        list.classList.toggle('surgir-lista', fresh);
+        list.innerHTML = items.length ? items.map(cardHtml).join('') : emptyList();
+    }
+    function markSelectedCard() {
+        $('lista-revisoes').querySelectorAll('[data-revisao]').forEach(card => {
+            const on = card.dataset.revisao === String(selected);
+            card.setAttribute('aria-pressed', String(on));
+            card.classList.toggle('border-blue-600', on);
+            card.classList.toggle('bg-blue-50', on);
+            card.classList.toggle('shadow-sm', on);
+            card.classList.toggle('border-gray-100', !on);
+            card.classList.toggle('bg-white', !on);
+        });
+    }
+    function loadList({quiet = false} = {}) {
+        const req = ++counters.list, url = new URL(api), fresh = !quiet;
+        const params = new URLSearchParams({aba: tab, pagina: String(page)});
+        Object.entries(applied).forEach(([key, value]) => { if (value) params.set(key, value); });
+        if (locate && selected) { params.set('rota', selected); params.set('localizar', '1'); }
+        url.search = params.toString();
+        if (quiet) $('estado-lista-revisoes').textContent = 'Atualizando revisões…';
+        return getJson(url, 'Não foi possível carregar as revisões.').then(data => {
+            if (req !== counters.list) return;
+            if (locate) { locate = false; page = data.pagina; }
+            pages = data.paginas;
+            items = data.itens;
+            renderCounts(data.contagem);
+            $('estado-lista-revisoes').textContent = data.total ? `${data.total} ${data.total === 1 ? 'viagem encontrada' : 'viagens encontradas'}` : '';
+            $('paginacao-revisoes').classList.toggle('hidden', pages <= 1);
+            $('revisoes-anterior').disabled = page <= 1;
+            $('revisoes-proxima').disabled = page >= pages;
+            $('revisoes-rotulo-pagina').textContent = `Página ${page} de ${pages}`;
+            $('contagem-revisoes').textContent = `Exibindo ${items.length} de ${data.total} viagens`;
+            if (quiet) {
+                // Atualização em segundo plano: só redesenha se a lista mudou.
+                const signature = items.map(item => `${item.id}:${item.situacao}:${item.alunos_a_bordo}:${item.anexos}`).join('|');
+                if (signature !== $('lista-revisoes').dataset.assinatura) renderList(false);
+                $('lista-revisoes').dataset.assinatura = signature;
+            } else {
+                $('lista-revisoes').dataset.assinatura = items.map(item => `${item.id}:${item.situacao}:${item.alunos_a_bordo}:${item.anexos}`).join('|');
+                renderList(fresh);
+            }
+            syncUrl();
+            // Sem escolha, a primeira viagem da lista já aparece no mapa e nos detalhes.
+            if (!selected && items.length && !quiet) selectItem(items[0].id, {scroll: false});
+            else if (!selected && !items.length) showNoSelection();
+            else if (selected) {
+                markSelectedCard();
+                const item = items.find(entry => String(entry.id) === String(selected));
+                if (item && lastDetail && String(lastDetail.rota.id) === String(selected)) renderSummary(lastDetail, item);
+            }
+        }).catch(error => {
+            if (req !== counters.list) return;
+            $('estado-lista-revisoes').textContent = error.message;
+            if (!quiet) $('lista-revisoes').innerHTML = `<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">${safe(error.message)} Tente novamente em instantes.</p>`;
+            setMapState('erro', 'Não foi possível carregar as revisões.');
+        });
+    }
+    $('lista-revisoes').addEventListener('click', event => {
+        if (event.target.closest('[data-abrir-historico]')) { changeTab('historico'); return; }
+        const card = event.target.closest('[data-revisao]');
+        if (card) selectItem(card.dataset.revisao, {scroll: true});
+    });
+
+    // ---------- Filtros (rascunho até "Buscar")
+    function renderSituationOptions() {
+        $('situacao-revisao').innerHTML = SITUATIONS[tab].map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+        $('situacao-revisao').value = SITUATIONS[tab].some(([value]) => value === applied.situacao) ? applied.situacao : '';
+    }
+    function setDate(id, value) {
+        if ($(id)._flatpickr) $(id)._flatpickr.setDate(value || '', false, 'Y-m-d');
+        else $(id).value = value || '';
+    }
+    function fillFields() {
+        $('pesquisa-revisao').value = applied.q;
+        renderSituationOptions();
+        setDate('revisao-data-inicio', applied.data_inicio);
+        setDate('revisao-data-fim', applied.data_fim);
+    }
+    function updateFilterCount() {
+        const total = [applied.q, applied.situacao, applied.data_inicio || applied.data_fim].filter(Boolean).length;
+        const badge = $('filtros-revisao-contagem');
+        badge.classList.toggle('hidden', !total);
+        badge.classList.toggle('inline-flex', Boolean(total));
+        badge.innerHTML = total ? `${ico('search', 'h-3.5 w-3.5')} ${total} ${total === 1 ? 'filtro' : 'filtros'}` : '';
+        $('filtros-revisao-limpar').classList.toggle('hidden', !total);
+        $('filtros-revisao-limpar').classList.toggle('flex', Boolean(total));
+    }
+    function setFiltersOpen(open) {
+        const button = $('filtros-revisao-alternar'), panel = $('filtros-revisao');
+        button.setAttribute('aria-expanded', String(open));
+        button.querySelector('[data-rotulo]').textContent = open ? 'Ocultar filtros de pesquisa' : 'Exibir filtros de pesquisa';
+        panel.dataset.open = String(open);
+        panel.setAttribute('aria-hidden', String(!open));
+        panel.toggleAttribute('inert', !open);
+        if (!open) fillFields();
+    }
+    $('filtros-revisao-alternar').addEventListener('click', () => setFiltersOpen($('filtros-revisao-alternar').getAttribute('aria-expanded') !== 'true'));
+    function reloadFromStart() {
+        page = 1;
+        selected = null;
+        updateFilterCount();
+        showListLoading();
+        loadList();
+    }
+    function search() {
+        applied = {
+            q: $('pesquisa-revisao').value.trim(),
+            situacao: $('situacao-revisao').value,
+            data_inicio: window.faceguardDateToIso?.($('revisao-data-inicio').value) || '',
+            data_fim: window.faceguardDateToIso?.($('revisao-data-fim').value) || '',
+        };
+        setFiltersOpen(false);
+        $('filtros-revisao-alternar').focus({preventScroll: true});
+        reloadFromStart();
+    }
+    $('filtros-revisao-buscar').addEventListener('click', search);
+    $('pesquisa-revisao').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); search(); } });
+    $('filtros-revisao-limpar').addEventListener('click', () => {
+        applied = {q: '', situacao: '', data_inicio: '', data_fim: ''};
+        fillFields();
+        reloadFromStart();
+    });
+    $('revisao-data-inicio').onchange = $('revisao-data-fim').onchange = () => {
+        const start = window.faceguardDateToIso?.($('revisao-data-inicio').value) || '';
+        const end = window.faceguardDateToIso?.($('revisao-data-fim').value) || '';
+        if (start && end && end < start) $('revisao-data-fim')._flatpickr?.clear();
+    };
+    $('revisoes-anterior').addEventListener('click', () => { if (page > 1) { page--; selected = null; showListLoading(); loadList(); } });
+    $('revisoes-proxima').addEventListener('click', () => { if (page < pages) { page++; selected = null; showListLoading(); loadList(); } });
+
+    // ---------- Abas da página
+    function changeTab(which, {keepSelection = false} = {}) {
+        tab = which;
+        ['pendentes', 'historico'].forEach(key => {
+            const button = $(`aba-${key}`), on = key === tab;
+            button.setAttribute('aria-selected', String(on));
+            button.className = `rounded-lg px-5 py-2 font-semibold ${on ? 'bg-blue-700 text-white' : 'bg-white text-gray-700 border border-gray-300'}`;
+            button.querySelector('[data-contagem-aba]').className = `ml-1 rounded-full px-2 py-0.5 text-sm ${on ? 'bg-white/20' : 'bg-gray-100'}`;
+        });
+        $('titulo-lista-revisoes').textContent = tab === 'pendentes' ? 'Aguardando ação' : 'Histórico de revisões';
+        $('subtitulo-lista-revisoes').textContent = tab === 'pendentes' ? 'Viagens interrompidas que ainda precisam da instituição.' : 'Quem revisou, quando, o que foi registrado e os anexos.';
+        if (!SITUATIONS[tab].some(([value]) => value === applied.situacao)) applied.situacao = '';
+        fillFields();
+        updateFilterCount();
+        page = keepSelection ? page : 1;
+        if (!keepSelection) selected = null;
+        locate = Boolean(selected);
+        showListLoading();
+        loadList();
+    }
+    $('aba-pendentes').addEventListener('click', () => { if (tab !== 'pendentes') changeTab('pendentes'); });
+    $('aba-historico').addEventListener('click', () => { if (tab !== 'historico') changeTab('historico'); });
+
+    // ---------- Mapa (mesmo visual do acompanhamento da frota)
+    const mapa = L.map('mapa-revisao').setView([-15.7801, -47.9292], 12);
+    new ResizeObserver(() => mapa.invalidateSize({pan: false})).observe($('mapa-revisao'));
+    const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
+    const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : '');
+    const referrerPolicy = 'strict-origin-when-cross-origin';
+    const baseLayers = {
+        'Padrão': L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20, referrerPolicy}),
+        'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics', maxZoom: 20, maxNativeZoom: 19, referrerPolicy}),
+        'Relevo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap contributors, SRTM &copy; OpenTopoMap (CC-BY-SA)', maxZoom: 20, maxNativeZoom: 17, referrerPolicy}),
+    };
+    let savedLayer = null;
+    try { savedLayer = localStorage.getItem('faceguard-camada-mapa'); } catch (_) {}
+    (baseLayers[savedLayer] || baseLayers['Padrão']).addTo(mapa);
+    L.control.layers(baseLayers).addTo(mapa);
+    mapa.on('baselayerchange', event => { try { localStorage.setItem('faceguard-camada-mapa', event.name); } catch (_) {} });
+    mapa.createPane('previsto').style.zIndex = 385;
+    mapa.createPane('trajeto').style.zIndex = 390;
+    mapa.createPane('setas').style.zIndex = 395;
+    const layerRoutes = L.layerGroup().addTo(mapa);
+    const layerArrows = L.layerGroup().addTo(mapa);
+    let trail = null;
+    const colors = ['#2563eb', '#7c3aed', '#059669', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#65a30d'];
+    const routeColor = id => colors[(Number(id) - 1) % colors.length];
+    function setMapState(state, message = '') {
+        const loading = $('carregando-mapa-revisao'), empty = $('mapa-revisao-vazio');
+        loading.classList.toggle('hidden', state !== 'carregando');
+        loading.classList.toggle('flex', state === 'carregando');
+        loading.setAttribute('aria-busy', String(state === 'carregando'));
+        if (state === 'carregando' && message) loading.querySelector('[data-mensagem]').textContent = message;
+        empty.classList.toggle('hidden', !['vazio', 'erro'].includes(state));
+        empty.classList.toggle('flex', ['vazio', 'erro'].includes(state));
+        if (message && state !== 'carregando') empty.querySelector('[data-mensagem]').textContent = message;
+    }
+    const distanceMeters = (a, b) => {
+        const rad = x => x * Math.PI / 180, dLat = rad(b.latitude - a.latitude), dLon = rad(b.longitude - a.longitude);
+        const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+        return 6371000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+    };
+    const arrowStyle = color => ['#d97706', '#65a30d'].includes(color) ? {fill: '#111827', outline: '#fff'} : {fill: '#fde047', outline: '#111827'};
+    const arrowSvg = ({fill, outline}, angle = 0) => `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${angle}deg)" aria-hidden="true"><path d="M5 3l7 5-7 5" fill="none" stroke="${outline}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 3l7 5-7 5" fill="none" stroke="${fill}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const bearing = (a, b) => {
+        const rad = x => x * Math.PI / 180, dLon = rad(b.longitude - a.longitude);
+        const y = Math.sin(dLon) * Math.cos(rad(b.latitude));
+        const x = Math.cos(rad(a.latitude)) * Math.sin(rad(b.latitude)) - Math.sin(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.cos(dLon);
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    };
+    function headings(points) {
+        const result = new Array(points.length).fill(null);
+        let next = 1, last = null;
+        points.forEach((point, index) => {
+            next = Math.max(next, index + 1);
+            while (next < points.length && distanceMeters(point, points[next]) < 5) next++;
+            if (next < points.length) last = bearing(point, points[next]);
+            result[index] = last;
+        });
+        return result;
+    }
+    function drawArrows() {
+        layerArrows.clearLayers();
+        if (!trail) return;
+        const {points, angles, style} = trail, bounds = mapa.getBounds().pad(.2);
+        let previous = null;
+        points.forEach((point, index) => {
+            if (angles[index] === null) return;
+            const latlng = L.latLng(point.latitude, point.longitude);
+            if (!bounds.contains(latlng)) return;
+            const pixel = mapa.latLngToLayerPoint(latlng);
+            if (previous && pixel.distanceTo(previous) < 18) return;
+            previous = pixel;
+            L.marker(latlng, {pane: 'setas', keyboard: false, icon: L.divIcon({className: 'gps-seta', html: arrowSvg(style, angles[index] - 90), iconSize: [16, 16]})})
+                .bindTooltip(`<div class="p-3"><strong>Posição ${index + 1} de ${points.length}</strong><p class="mt-1 text-xs text-slate-600">${safe(point.hora)}</p></div>`, {className: 'fleet-tooltip', direction: 'top', offset: [0, -8]})
+                .addTo(layerArrows);
+        });
+    }
+    mapa.on('moveend', drawArrows);
+    const openBalloons = new Set();
+    function fitBalloon(balloon) {
+        const element = balloon.getElement(), source = balloon._source, pin = source?._icon || source?._path;
+        if (!element || !pin) return;
+        element.style.translate = '';
+        const map = mapa.getContainer().getBoundingClientRect(), mark = pin.getBoundingClientRect(), edge = 6;
+        const list = element.querySelector('ul');
+        if (list) list.style.maxHeight = `${Math.max(64, Math.min(192, Math.max(mark.top - map.top, map.bottom - mark.bottom) - 72))}px`;
+        const box = element.getBoundingClientRect();
+        let x = 0, y = 0;
+        if (box.top < map.top + edge) y = mark.bottom + 8 + box.height <= map.bottom - edge ? mark.bottom + 8 - box.top : map.top + edge - box.top;
+        else if (box.bottom > map.bottom - edge) y = map.bottom - edge - box.bottom;
+        if (box.left < map.left + edge) x = map.left + edge - box.left;
+        else if (box.right > map.right - edge) x = map.right - edge - box.right;
+        element.style.translate = `${x}px ${y}px`;
+        element.classList.toggle('balao-deslocado', Boolean(x || y));
+    }
+    mapa.on('tooltipopen popupopen', event => {
+        const balloon = event.popup || event.tooltip;
+        if (balloon.options.sticky) return;
+        openBalloons.add(balloon);
+        setTimeout(() => fitBalloon(balloon), 40);
+    });
+    mapa.on('tooltipclose popupclose', event => openBalloons.delete(event.popup || event.tooltip));
+    mapa.on('moveend zoomend', () => openBalloons.forEach(fitBalloon));
+    const MAP_PINS = {
+        start: {color: '#15803d', icon: 'pin', label: 'Ponto de partida'},
+        stop: {color: '#475569', text: '2', label: 'Ponto do trajeto'},
+        finish: {color: '#111827', icon: 'flag', label: 'Chegada'},
+        gpsStart: {color: '#0f766e', icon: 'signal', label: 'Início do percurso (GPS)'},
+        gpsEnd: {color: '#334155', icon: 'check-circle', label: 'Fim do percurso (GPS)'},
+        last: {color: '#2563eb', icon: 'signal', label: 'Último GPS recebido'},
+        pause: {color: '#b45309', icon: 'clock', label: 'Parada no trajeto', small: true},
+        board: {color: '#10b981', icon: 'user-plus', label: 'Embarque', event: true},
+        leave: {color: '#f43f5e', icon: 'user-minus', label: 'Desembarque', event: true},
+        both: {color: '#6366f1', icon: 'users', label: 'Embarque e desembarque', event: true},
+    };
+    function pinHtml(kind, {color, text, time, count} = {}) {
+        const pin = MAP_PINS[kind];
+        return `<span class="map-pin${pin.event ? ' map-pin-event' : ''}${pin.small ? ' map-pin-small' : ''}" style="background:${color || pin.color}">${pin.icon ? ico(pin.icon, '') : safe(text ?? pin.text)}${count > 1 ? `<span class="map-pin-count">${count}</span>` : ''}${time ? `<span class="map-pin-time">${time}</span>` : ''}</span>`;
+    }
+    function pinMarker(kind, position, options = {}, layer = layerRoutes) {
+        const {event, small} = MAP_PINS[kind], side = small ? 20 : event ? 24 : 28;
+        return L.marker(position, {zIndexOffset: event ? 200 : 0, icon: L.divIcon({className: 'map-pin-icon', html: pinHtml(kind, options), iconSize: [side, side], iconAnchor: event ? [-18, 26] : [side / 2, side / 2], tooltipAnchor: event ? [30, -25] : [0, -side / 2], popupAnchor: event ? [30, -25] : [0, -side / 2]})}).addTo(layer);
+    }
+    const stopTime = seconds => seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
+    const pointTooltip = (title, lines) => `<div class="p-3" style="min-width:min(14rem,72vw)"><strong>${safe(title)}</strong>${lines.filter(Boolean).map(line => `<p class="mt-1 text-xs text-slate-600">${safe(line)}</p>`).join('')}</div>`;
+    function densify(path, step = 20) {
+        const points = path.map(([latitude, longitude]) => ({latitude, longitude})), dense = [points[0]];
+        for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1], b = points[i], parts = Math.max(1, Math.ceil(distanceMeters(a, b) / step));
+            for (let k = 1; k <= parts; k++) dense.push({latitude: a.latitude + (b.latitude - a.latitude) * k / parts, longitude: a.longitude + (b.longitude - a.longitude) * k / parts});
+        }
+        return dense;
+    }
+    function nearestIndex(point, line, from = 0) {
+        let best = from, distance = Infinity;
+        for (let i = from; i < line.length; i++) { const d = distanceMeters(point, line[i]); if (d < distance) { distance = d; best = i; } }
+        return {index: best, distance};
+    }
+    function skippedStretches(planned, path, tolerance) {
+        const stretches = [];
+        let exit = 0, off = [];
+        const close = end => { if (off.length > 1 && end > exit) stretches.push(planned.slice(exit, end + 1)); off = []; };
+        path.forEach(point => {
+            let i = exit;
+            while (i < planned.length && distanceMeters(point, planned[i]) > tolerance) i++;
+            if (i === planned.length) {
+                if (nearestIndex(point, planned).distance > tolerance) off.push(point);
+                return;
+            }
+            while (i + 1 < planned.length && distanceMeters(point, planned[i + 1]) <= distanceMeters(point, planned[i])) i++;
+            close(i);
+            exit = i;
+        });
+        if (off.length) close(nearestIndex(off[off.length - 1], planned, exit).index);
+        return stretches;
+    }
+    function drawPlanned(data, layer) {
+        const kinds = new Set(), path = data.trajeto_previsto || [];
+        if (path.length < 2) return kinds;
+        const line = (points, color, weight, dashed) => L.polyline(points, {pane: 'previsto', color, weight, dashArray: dashed ? '8 10' : null, lineCap: dashed ? 'butt' : 'round', interactive: false, opacity: 1}).addTo(layer);
+        const planned = densify(path), traveled = data.trajeto;
+        line(path, '#fff', 5, true);
+        line(path, '#111827', 2.5, true);
+        const stretches = skippedStretches(planned, traveled, data.tolerancia_trajeto_metros || 80), red = new Set(stretches.flat());
+        if (planned.some(point => !red.has(point) && (!traveled.length || nearestIndex(point, traveled).distance > 25))) kinds.add('planned');
+        stretches.forEach(stretch => {
+            const points = stretch.map(point => [point.latitude, point.longitude]);
+            line(points, '#fff', 7, false);
+            line(points, '#dc2626', 4, true);
+            kinds.add('skipped');
+        });
+        return kinds;
+    }
+    function eventPerson(event) {
+        const action = event.tipo === 'Embarque' ? 'Embarcou' : 'Desembarcou';
+        const tone = event.tipo === 'Embarque' ? 'text-emerald-700' : 'text-rose-700';
+        return `<div class="flex items-center gap-2">${avatar(event.foto, event.aluno, 'h-9 w-9')}<div class="min-w-0"><div class="truncate text-xs font-semibold text-slate-800">${safe(event.aluno)}</div><div class="text-[11px] text-slate-500"><strong class="${tone}">${action}</strong> · ${safe(event.hora)}</div></div></div>`;
+    }
+    function addRouteEvents(events) {
+        const groups = [], kinds = new Set();
+        events.filter(e => e.latitude != null && e.longitude != null).forEach(event => {
+            const group = groups.find(g => distanceMeters(g, event) <= 35);
+            if (group) group.events.push(event); else groups.push({latitude: event.latitude, longitude: event.longitude, events: [event]});
+        });
+        groups.forEach(group => {
+            const people = [...group.events].sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
+            const boarded = people.filter(e => e.tipo === 'Embarque').length, left = people.length - boarded;
+            const kind = boarded && left ? 'both' : boarded ? 'board' : 'leave';
+            kinds.add(kind);
+            const summary = [boarded ? `${boarded} embarque${boarded > 1 ? 's' : ''}` : '', left ? `${left} desembarque${left > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+            const listWidth = Math.min(320, mapa.getSize().x - 48);
+            const list = `<div style="width:${listWidth}px"><div class="border-b border-slate-100 px-3 py-2.5 pr-8 text-xs font-bold text-slate-800">${summary}</div><ul class="divide-y divide-slate-100" style="max-height:12rem;overflow-y:auto;overscroll-behavior:contain">${people.map(person => `<li class="px-3 py-2">${eventPerson(person)}</li>`).join('')}</ul></div>`;
+            const marker = pinMarker(kind, [group.latitude, group.longitude], {count: people.length})
+                .bindTooltip(`<div class="px-3 py-2" style="width:min(18rem,72vw)">${eventPerson(people[0])}${people.length > 1 ? '<p class="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-bold text-blue-700">Clique no ícone do mapa para ver todos</p>' : ''}</div>`, {className: 'fleet-tooltip', direction: 'top'})
+                .bindPopup(list, {className: 'fleet-popup', minWidth: listWidth, maxWidth: listWidth, autoPan: false});
+            marker.on('popupopen', () => marker.closeTooltip());
+        });
+        return kinds;
+    }
+    function addRoutePoints(data, layer) {
+        const r = data.rota, kinds = new Set(), list = [];
+        const add = (kind, position, title, lines = [], options = {}) => {
+            kinds.add(kind);
+            return pinMarker(kind, position, options, layer).bindTooltip(pointTooltip(title, lines), {direction: 'top', className: 'fleet-tooltip'});
+        };
+        const stopLine = stop => `Parado por ${stopTime(stop.duracao_segundos)} (${stop.inicio} a ${stop.fim})`;
+        const points = data.pontos_trecho || [], loose = [...data.paradas];
+        points.forEach((point, index) => {
+            const kind = index === 0 ? 'start' : index === points.length - 1 ? 'finish' : 'stop';
+            const here = loose.filter(stop => distanceMeters(stop, point) <= 80);
+            here.forEach(stop => loose.splice(loose.indexOf(stop), 1));
+            const seconds = here.reduce((total, stop) => total + stop.duracao_segundos, 0);
+            const moment = kind === 'start' && r.inicio ? `Saída: ${r.inicio}` : kind === 'finish' && r.fim ? `Chegada: ${r.fim}` : '';
+            add(kind, [point.latitude, point.longitude], point.nome, [kind === 'stop' ? `Ponto ${point.ordem} do trajeto` : MAP_PINS[kind].label, moment, ...here.map(stopLine)], {text: point.ordem, time: here.length ? stopTime(seconds) : ''});
+            list.push({kind, options: {text: point.ordem}, name: point.nome, detail: here.length ? `Parado por ${stopTime(seconds)}` : ''});
+        });
+        loose.forEach(stop => {
+            add('pause', [stop.latitude, stop.longitude], MAP_PINS.pause.label, [stopLine(stop)], {time: stopTime(stop.duracao_segundos)});
+            list.push({kind: 'pause', options: {}, name: `Parada às ${stop.inicio}`, detail: `Parado por ${stopTime(stop.duracao_segundos)}`});
+        });
+        const planned = data.trajeto_previsto || [];
+        let arrival = points[points.length - 1];
+        if (planned.length > 1) {
+            const [latitude, longitude] = planned[planned.length - 1];
+            if (!arrival || distanceMeters(arrival, {latitude, longitude}) > 40) {
+                add('finish', [latitude, longitude], 'Chegada prevista', ['Fim do trajeto previsto']);
+                arrival = {latitude, longitude};
+            }
+        }
+        const path = data.trajeto;
+        if (path.length) {
+            const first = path[0], last = path[path.length - 1];
+            const far = (position, point) => !point || distanceMeters(position, point) > 120;
+            if (far(first, points[0])) add(points.length ? 'gpsStart' : 'start', [first.latitude, first.longitude], points.length ? MAP_PINS.gpsStart.label : 'Início do trajeto', [r.inicio || 'Horário não informado']);
+            // Na viagem interrompida, onde o sinal parou é o dado mais importante do mapa.
+            if (r.interrompida) add('last', [last.latitude, last.longitude], 'Último GPS recebido', [r.ultima_atualizacao || 'Horário não informado']);
+            else if (path.length > 1 && far(last, arrival)) add(arrival ? 'gpsEnd' : 'finish', [last.latitude, last.longitude], arrival ? MAP_PINS.gpsEnd.label : 'Fim da viagem', [r.fim || 'Horário não informado']);
+        }
+        return {kinds, list};
+    }
+    function updateLegend(data, color, kinds, list) {
+        const item = (symbol, label) => `<li class="flex items-center gap-2.5"><span class="flex w-8 flex-none justify-center">${symbol}</span><span class="font-semibold">${label}</span></li>`;
+        const group = (title, entries) => entries.length ? `<div><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">${title}</h4><ul class="space-y-2">${entries.join('')}</ul></div>` : '';
+        const pins = names => names.filter(name => kinds.has(name)).map(name => item(pinHtml(name), MAP_PINS[name].label));
+        const route = [];
+        if (data.trajeto.length > 1) {
+            route.push(item(`<i class="h-1.5 w-7 rounded" style="background:${color}"></i>`, 'Trajeto percorrido'));
+            route.push(item(arrowSvg(arrowStyle(color)), 'Sentido do ônibus'));
+        }
+        if (kinds.has('planned')) route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>', 'Trajeto previsto'));
+        if (kinds.has('skipped')) route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>', 'Trecho não seguido (desvio)'));
+        const groups = [group('Percurso', route), group('Locais', pins(['start', 'stop', 'finish', 'gpsStart', 'gpsEnd', 'last', 'pause'])), group('Alunos', pins(['board', 'leave', 'both']))].join('');
+        const stops = list.length ? `<div class="mt-4 border-t border-slate-100 pt-3"><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Pontos e paradas</h4><ol class="rolagem-suave grid gap-x-4 gap-y-3 sm:grid-cols-2" style="max-height:15rem;padding:2px 4px 8px 2px">${list.map(stop => `<li class="flex items-start gap-2.5">${pinHtml(stop.kind, stop.options)}<span class="min-w-0"><span class="block break-words font-semibold leading-snug text-slate-800">${safe(stop.name)}</span>${stop.detail ? `<span class="mt-0.5 block font-semibold text-amber-700">${stop.detail}</span>` : ''}</span></li>`).join('')}</ol></div>` : '';
+        const open = $('legenda-revisao').querySelector('details')?.open;
+        $('legenda-revisao').innerHTML = groups ? `<details class="group"${open ? ' open' : ''}><summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${ico('map')}</span><span class="min-w-0 flex-1 text-sm font-bold text-gray-900">Legenda e pontos do trajeto</span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary><div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">${groups}</div>${stops}</details>` : '';
+    }
+    function renderMap(data) {
+        const r = data.rota, color = routeColor(r.id);
+        layerRoutes.clearLayers();
+        trail = null;
+        const coords = data.trajeto.map(point => [point.latitude, point.longitude]);
+        if (coords.length) {
+            L.polyline(coords, {color, weight: 6, opacity: .9, pane: 'trajeto'}).addTo(layerRoutes);
+            trail = {points: data.trajeto, angles: headings(data.trajeto), style: arrowStyle(color)};
+        }
+        const plannedLayer = L.layerGroup().addTo(layerRoutes), pointLayer = L.layerGroup().addTo(layerRoutes);
+        const plannedKinds = drawPlanned(data, plannedLayer);
+        const eventKinds = addRouteEvents(data.eventos);
+        const {kinds, list} = addRoutePoints(data, pointLayer);
+        updateLegend(data, color, new Set([...kinds, ...eventKinds, ...plannedKinds]), list);
+        const bounds = [...coords, ...(data.trajeto_previsto || [])];
+        if (bounds.length) mapa.fitBounds(L.latLngBounds(bounds), {padding: [35, 35], maxZoom: 16, animate: !reduceMotion()});
+        drawArrows();
+        if (bounds.length) setMapState('pronto');
+        else setMapState('vazio', 'Esta viagem não tem trajeto registrado para exibir no mapa.');
+    }
+
+    // ---------- Viagem escolhida: resumo junto do mapa e detalhes abaixo
+    function showNoSelection() {
+        lastDetail = null;
+        layerRoutes.clearLayers();
+        layerArrows.clearLayers();
+        trail = null;
+        $('legenda-revisao').innerHTML = '';
+        $('resumo-revisao').classList.add('hidden');
+        $('detalhe-revisao').classList.add('hidden');
+        setMapState('vazio', tab === 'pendentes' ? 'Nenhuma viagem aguardando revisão.' : 'Nenhuma revisão para exibir no mapa.');
+    }
+    function detailSkeleton() {
+        const line = width => `<span class="esboco h-3 ${width}"></span>`;
+        return `<div class="flex items-center gap-3" role="status" aria-label="Carregando detalhes da viagem"><span class="esboco h-16 w-16 rounded-2xl"></span><span class="flex-1 space-y-2">${line('w-48')}<span class="esboco h-5 w-32"></span>${line('w-24')}</span></div><div class="esboco-onda mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">${'<div class="rounded-xl bg-slate-50 p-3"><span class="esboco esboco-escuro h-3 w-20"></span><span class="esboco esboco-escuro mt-2 h-5 w-14"></span></div>'.repeat(4)}</div><div class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,.9fr)]"><div class="space-y-2"><span class="esboco h-9 w-full rounded-lg"></span>${'<span class="esboco h-12 w-full"></span>'.repeat(3)}</div><span class="esboco h-56 w-full rounded-xl"></span></div>`;
+    }
+    function selectItem(id, {scroll = false} = {}) {
+        selected = String(id);
+        markSelectedCard();
+        syncUrl();
+        const req = ++counters.detail;
+        setMapState('carregando', 'Carregando trajeto da viagem...');
+        const detail = $('detalhe-revisao');
+        detail.classList.remove('hidden', 'surgir');
+        detail.setAttribute('aria-busy', 'true');
+        detail.innerHTML = detailSkeleton();
+        const summary = $('resumo-revisao');
+        summary.classList.remove('hidden', 'surgir');
+        summary.innerHTML = `<div class="flex items-center justify-between gap-3" role="status" aria-label="Carregando viagem"><span class="flex-1 space-y-2"><span class="esboco h-3 w-40"></span><span class="esboco h-5 w-28"></span></span><span class="esboco h-9 w-40 rounded-lg"></span></div>`;
+        if (scroll && matchMedia('(max-width: 1279px)').matches) $('mapa-revisao').scrollIntoView({behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start'});
+        const url = new URL(routeApi);
+        url.search = new URLSearchParams({parte: 'rota', rota: selected}).toString();
+        return getJson(url, 'Não foi possível carregar a viagem.').then(data => {
+            if (req !== counters.detail || String(selected) !== String(data.rota.id)) return;
+            lastDetail = data;
+            const item = items.find(entry => String(entry.id) === String(selected)) || {};
+            renderMap(data);
+            renderSummary(data, item);
+            renderDetail(data, item);
+        }).catch(error => {
+            if (req !== counters.detail) return;
+            summary.classList.add('hidden');
+            detail.setAttribute('aria-busy', 'false');
+            detail.innerHTML = `<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">${safe(error.message)} Tente novamente.</p>`;
+            setMapState('erro', 'Não foi possível carregar o trajeto desta viagem.');
+        });
+    }
+    function situationOf(data, item) {
+        if (item.situacao) return item.situacao;
+        const r = data.rota;
+        if (r.ativa) return 'pendente';
+        if (r.revisada) return 'revisada';
+        return r.revisao?.ciente ? 'automatica' : 'ciencia';
+    }
+    function renderSummary(data, item) {
+        const r = data.rota, [label, tone] = STATUS[situationOf(data, item)];
+        const fact = (icon, title, value) => `<div class="flex min-w-0 items-center gap-2.5 rounded-xl bg-slate-50 p-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico(icon)}</span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${title}</p><p class="break-words text-sm font-semibold text-slate-900">${safe(value)}</p></div></div>`;
+        const box = $('resumo-revisao');
+        box.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome ? ` · ${safe(r.trajeto_nome)}` : ''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${tone}">${label}</span></p></div><div class="flex flex-wrap gap-2"><button type="button" data-ir-detalhe class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye', 'h-4 w-4')} ${r.ativa || situationOf(data, item) === 'ciencia' ? 'Registrar revisão' : 'Ver registro completo'}</button><a href="${monitorPage}?rota=${encodeURIComponent(r.id)}" class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-bold text-gray-700 transition hover:bg-gray-50">${ico('map', 'h-4 w-4')} Ver no acompanhamento</a></div></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${fact('user', 'Motorista', r.motorista)}${fact('alert', 'Interrompida em', item.interrompida_em || r.interrompida_em || 'Não registrado')}${fact('signal', 'Último GPS', r.ultima_atualizacao || 'Nenhuma posição recebida')}</div>`;
+        box.classList.remove('hidden');
+        box.classList.add('surgir');
+    }
+    document.addEventListener('click', event => {
+        if (!event.target.closest('[data-ir-detalhe]')) return;
+        const detail = $('detalhe-revisao');
+        detail.scrollIntoView({behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start'});
+        detail.querySelector('[data-observacao], [name="confirmacao_ciencia"]')?.focus({preventScroll: true});
+    });
+
+    // ---------- Alunos em abas, cada uma com sua pesquisa
+    let detailTab = 'board', detailTabs = [];
+    const detailSearch = {}, detailPages = new Map();
+    const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    function studentTimes(s) {
+        const time = (icon, tone, label, value) => `<span class="inline-flex items-center gap-1" title="${label}">${ico(icon, `h-3.5 w-3.5 ${tone}`)}<span class="sr-only">${label}</span>${safe(value)}</span>`;
+        return [
+            s.hora_embarque ? time('user-plus', 'text-emerald-600', 'Embarque', s.hora_embarque) : '',
+            s.hora_desembarque ? time('user-minus', 'text-rose-600', 'Desembarque', s.hora_desembarque) : '',
+            s.sem_registro ? '<span class="font-semibold text-amber-700">Saída sem registro da câmera</span>' : '',
+        ].join('');
+    }
+    const studentList = students => `<ul class="space-y-1.5">${students.map(s => `<li class="route-student-row gap-2 rounded-lg border border-gray-100 px-2 py-2 text-sm">${avatar(s.foto, s.nome, 'h-8 w-8')}<span class="min-w-0"><strong class="block break-words text-xs text-gray-900">${safe(s.nome)}</strong><span class="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-gray-500">${studentTimes(s)}</span></span><span class="route-student-status rounded-full px-1.5 py-1 text-[10px] font-bold ${s.a_bordo ? 'bg-green-100 text-green-800' : s.sem_registro ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}">${s.a_bordo ? 'A bordo' : s.sem_registro ? 'Sem registro de saída' : 'Desceu'}</span></li>`).join('')}</ul>`;
+    const plannedStudentList = students => `<ul class="space-y-1.5">${students.map(s => `<li class="route-student-row gap-2 rounded-lg border border-gray-100 px-2 py-2 text-sm">${avatar(s.foto, s.nome, 'h-8 w-8')}<span class="min-w-0"><strong class="block break-words text-xs text-gray-900">${safe(s.nome)}</strong><span class="block whitespace-normal break-words text-[10px] text-gray-500">Embarque ${safe(s.ponto_embarque)} · Desembarque ${safe(s.ponto_desembarque)}</span></span><span class="route-student-status rounded-full px-1.5 py-1 text-[10px] font-bold ${s.status === 'Aguardando embarque' ? 'bg-amber-100 text-amber-800' : s.status === 'Ausente' ? 'bg-rose-100 text-rose-800' : s.a_bordo ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}">${safe(s.status)}</span></li>`).join('')}</ul>`;
+    const eventList = groups => `<ol class="space-y-2">${groups.map(entries => `<li class="route-event-row gap-3 rounded-lg bg-slate-50 p-2 text-sm">${avatar(entries[0].foto, entries[0].aluno, 'h-9 w-9')}<span class="min-w-0"><strong class="block break-words">${safe(entries[0].aluno)}</strong><span class="mt-1 flex flex-wrap gap-2">${entries.map(ev => `<span class="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-xs">${ico(ev.tipo === 'Embarque' ? 'user-plus' : 'user-minus', 'h-3.5 w-3.5')} ${safe(ev.tipo)} · ${safe(ev.hora)}</span>`).join('')}</span></span></li>`).join('')}</ol>`;
+    function paginatedList(entries, key, renderer) {
+        if (!entries.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum registro.</p>';
+        const size = 5, total = Math.ceil(entries.length / size), current = Math.min(detailPages.get(key) || 1, total);
+        detailPages.set(key, current);
+        const start = (current - 1) * size, controls = total > 1
+            ? `<div class="route-page-controls mt-3 border-t pt-3"><span class="text-center text-xs text-gray-500">Página ${current} de ${total} · ${entries.length} registros</span><div class="route-page-buttons"><button type="button" data-pagina-lista="${key}" data-pagina="${current - 1}" ${current === 1 ? 'disabled' : ''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Anterior</button><button type="button" data-pagina-lista="${key}" data-pagina="${current + 1}" ${current === total ? 'disabled' : ''} class="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Próxima</button></div></div>`
+            : '';
+        return `${renderer(entries.slice(start, start + size))}${controls}`;
+    }
+    function tabsFor(data) {
+        const r = data.rota, history = r.alunos_historico || [];
+        const groups = new Map();
+        data.eventos.forEach(ev => { const key = ev.aluno_id || ev.aluno; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(ev); });
+        // Quem continuava a bordo é o que a revisão precisa conferir primeiro.
+        const aboard = r.ativa ? data.alunos_abordo : history.filter(student => student.sem_registro);
+        return [
+            {key: 'board', icon: 'users', label: r.ativa ? 'A bordo agora' : 'Sem registro de saída', items: aboard, render: studentList, text: s => s.nome, placeholder: 'Pesquisar aluno'},
+            {key: 'planned', icon: 'ticket', label: 'Previstos', items: r.alunos_previstos || [], render: plannedStudentList, text: s => `${s.nome} ${s.ponto_embarque} ${s.ponto_desembarque} ${s.status}`, placeholder: 'Pesquisar aluno, ponto ou situação'},
+            {key: 'history', icon: 'child', label: 'Passaram pela viagem', items: history, render: studentList, text: s => s.nome, placeholder: 'Pesquisar aluno'},
+            {key: 'events', icon: 'clock', label: 'Eventos da viagem', items: [...groups.values()], render: eventList, text: entries => `${entries[0].aluno} ${entries.map(ev => `${ev.tipo} ${ev.hora}`).join(' ')}`, placeholder: 'Pesquisar aluno, tipo ou horário'},
+        ].map(tabItem => ({...tabItem, listKey: `revisao-${r.id}-${tabItem.key}`}));
+    }
+    const tabClass = on => `inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${on ? 'bg-blue-700 text-white shadow-sm' : 'border border-gray-300 bg-white text-gray-700 hover:bg-slate-50'}`;
+    const tabBadge = on => `rounded-full px-2 py-0.5 text-xs ${on ? 'bg-white/20' : 'bg-gray-100'}`;
+    function tabListHtml(tabItem) {
+        const term = normalize(detailSearch[tabItem.key]).trim();
+        const entries = term ? tabItem.items.filter(entry => normalize(tabItem.text(entry)).includes(term)) : tabItem.items;
+        if (term && !entries.length) return '<p class="rounded bg-gray-50 p-3 text-sm text-gray-500">Nenhum resultado para esta pesquisa.</p>';
+        return paginatedList(entries, tabItem.listKey, tabItem.render);
+    }
+    function tabsHtml() {
+        if (!detailTabs.some(tabItem => tabItem.key === detailTab)) detailTab = detailTabs[0].key;
+        const buttons = detailTabs.map(tabItem => {
+            const on = tabItem.key === detailTab;
+            return `<button type="button" role="tab" id="aba-alunos-${tabItem.key}" aria-controls="painel-alunos-${tabItem.key}" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-aba-alunos="${tabItem.key}" class="${tabClass(on)}">${ico(tabItem.icon, 'h-4 w-4')} ${tabItem.label} <span class="${tabBadge(on)}">${tabItem.items.length}</span></button>`;
+        }).join('');
+        const panels = detailTabs.map(tabItem => `<div role="tabpanel" id="painel-alunos-${tabItem.key}" aria-labelledby="aba-alunos-${tabItem.key}" class="painel-aba"${tabItem.key === detailTab ? '' : ' hidden'}><label class="relative mb-3 block"><span class="sr-only">${tabItem.placeholder}</span>${ico('search', 'pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400')}<input type="search" maxlength="100" autocomplete="off" data-busca-alunos="${tabItem.key}" value="${safe(detailSearch[tabItem.key] || '')}" placeholder="${tabItem.placeholder}" data-no-counter="true" class="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-slate-300"></label><div data-lista-alunos="${tabItem.key}" aria-live="polite">${tabListHtml(tabItem)}</div></div>`).join('');
+        return `<section class="rounded-xl border p-4"><h3 class="mb-3 flex items-center gap-2 font-bold text-gray-900">${ico('users', 'h-5 w-5 text-blue-700')} Situação dos alunos</h3><div class="abas-card" role="tablist" aria-label="Situação dos alunos">${buttons}</div><div class="mt-4">${panels}</div></section>`;
+    }
+    function showStudentTab(key, focus = false) {
+        detailTab = key;
+        $('detalhe-revisao').querySelectorAll('[data-aba-alunos]').forEach(button => {
+            const on = button.dataset.abaAlunos === key;
+            button.setAttribute('aria-selected', String(on));
+            button.tabIndex = on ? 0 : -1;
+            button.className = tabClass(on);
+            button.querySelector('span').className = tabBadge(on);
+            if (on) { button.scrollIntoView({block: 'nearest', inline: 'nearest'}); if (focus) button.focus(); }
+        });
+        $('detalhe-revisao').querySelectorAll('.painel-aba').forEach(panel => {
+            panel.hidden = panel.id !== `painel-alunos-${key}`;
+            if (!panel.hidden) panel.classList.add('surgir');
+        });
+    }
+    function refreshStudentList(key) {
+        const tabItem = detailTabs.find(entry => entry.key === key), box = $('detalhe-revisao').querySelector(`[data-lista-alunos="${key}"]`);
+        if (tabItem && box) box.innerHTML = tabListHtml(tabItem);
+    }
+    $('detalhe-revisao').addEventListener('click', event => {
+        const tabButton = event.target.closest('[data-aba-alunos]');
+        if (tabButton) { showStudentTab(tabButton.dataset.abaAlunos); return; }
+        const pageButton = event.target.closest('[data-pagina-lista]');
+        if (pageButton && !pageButton.disabled) {
+            detailPages.set(pageButton.dataset.paginaLista, Number(pageButton.dataset.pagina));
+            refreshStudentList(pageButton.closest('[data-lista-alunos]').dataset.listaAlunos);
+        }
+    });
+    $('detalhe-revisao').addEventListener('keydown', event => {
+        const button = event.target.closest('[data-aba-alunos]');
+        if (!button || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const keys = detailTabs.map(tabItem => tabItem.key), index = keys.indexOf(button.dataset.abaAlunos);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length;
+        showStudentTab(keys[next], true);
+    });
+    $('detalhe-revisao').addEventListener('input', event => {
+        const field = event.target.closest('[data-busca-alunos]');
+        if (!field) return;
+        const tabItem = detailTabs.find(entry => entry.key === field.dataset.buscaAlunos);
+        detailSearch[field.dataset.buscaAlunos] = field.value;
+        if (tabItem) detailPages.set(tabItem.listKey, 1);
+        refreshStudentList(field.dataset.buscaAlunos);
+    });
+
+    // ---------- Registro da revisão (ou o formulário, quando ainda está pendente)
+    let reviewImages = [], shownImage = 0;
+    function recordHtml(data, item) {
+        const r = data.rota, review = r.revisao, situation = situationOf(data, item);
+        if (situation === 'pendente') return '<div data-espaco-formulario="revisao"></div>';
+        if (situation === 'ciencia') return '<div data-espaco-formulario="ciencia"></div>';
+        const box = (title, body) => `<section class="rounded-xl border border-blue-100 border-l-4 border-l-blue-700 bg-blue-50/60 p-4"><h3 class="flex items-center gap-2 font-bold text-gray-900">${ico('shield', 'h-5 w-5 text-blue-700')} ${title}</h3>${body}</section>`;
+        const who = (name, when, verb) => `<div class="mt-3 flex items-center gap-3 rounded-xl bg-white p-3">${avatar('', name || '?', 'h-10 w-10')}<div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${verb}</p><p class="break-words text-sm font-semibold text-slate-900">${safe(name || 'Não registrado')}</p><p class="text-xs text-slate-500">${when ? `em ${safe(when)}` : 'Data não registrada'}</p></div></div>`;
+        if (situation === 'revisada') {
+            reviewImages = review?.imagens || [];
+            const gallery = reviewImages.length
+                ? `<ul class="mt-2 grid grid-cols-3 gap-2">${reviewImages.map((image, index) => `<li><button type="button" data-ver-imagem="${index}" class="group block w-full overflow-hidden rounded-lg border border-blue-100 bg-white text-left shadow-sm transition hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600" aria-label="Ver imagem ${index + 1}: ${safe(image.nome || 'sem nome')}"><img src="${safe(image.url)}" alt="" loading="lazy" class="h-20 w-full object-cover transition group-hover:scale-105"><span class="block truncate px-2 py-1 text-[10px] font-semibold text-slate-600">${safe(image.nome || `Imagem ${index + 1}`)}</span></button></li>`).join('')}</ul>`
+                : '<p class="mt-2 rounded-lg bg-white p-3 text-xs text-slate-500">Nenhuma imagem anexada.</p>';
+            return box('Registro da revisão', `${who(review?.por || item.revisado_por, review?.em || item.revisado_em, 'Revisada por')}<p class="mt-3 text-[10px] font-bold uppercase tracking-wide text-slate-500">Observação</p><p class="mt-1 whitespace-pre-line break-words rounded-lg bg-white p-3 text-sm text-slate-800">${safe(review?.observacao || item.observacao || 'Sem descrição.')}</p><p class="mt-3 text-[10px] font-bold uppercase tracking-wide text-slate-500">Anexos (${reviewImages.length})</p>${gallery}`);
+        }
+        reviewImages = [];
+        return box('Encerramento automático', `<p class="mt-2 text-sm text-slate-800">Encerrada por falta de GPS; nenhum aluno estava a bordo.</p>${who(review?.por || item.revisado_por, review?.em || item.revisado_em, 'Ciência registrada por')}`);
+    }
+    function renderDetail(data, item) {
+        const r = data.rota, detail = $('detalhe-revisao'), situation = situationOf(data, item), [label, tone] = STATUS[situation];
+        if (detail.dataset.rota !== String(r.id)) {
+            detail.dataset.rota = String(r.id);
+            Object.keys(detailSearch).forEach(key => delete detailSearch[key]);
+        }
+        const changed = detail.dataset.abasDaRota !== String(r.id);
+        detail.dataset.abasDaRota = String(r.id);
+        detailTabs = tabsFor(data);
+        // Em outra viagem, abre a primeira aba que tem alunos para mostrar.
+        if (changed) detailTab = (detailTabs.find(tabItem => tabItem.items.length) || detailTabs[0]).key;
+        const capacity = Number(r.capacidade) || 0;
+        const tiles = [
+            ['user-plus', 'Embarques', r.embarques, '#1e3a8a'],
+            ['user-minus', 'Desembarques', r.desembarques, '#1d4ed8'],
+            ['users', r.ativa ? 'A bordo agora' : 'Sem registro de saída', r.ativa ? `${r.passageiros_presentes}/${capacity}` : detailTabs[0].items.length, '#0ea5e9'],
+            ['ticket', 'Vagas reservadas', `${r.vagas_reservadas ?? 0}/${capacity}`, '#3b82f6'],
+        ].map(([icon, title, value, accent]) => `<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${title}</span><span class="text-gray-500">${ico(icon, 'h-4 w-4')}</span></div><p class="mt-1 text-xl font-bold">${value}</p></article>`).join('');
+        const moment = (icon, title, value) => `<span class="inline-flex items-center gap-1">${ico(icon, 'h-3.5 w-3.5')} <span class="sr-only">${title}:</span>${safe(value)}</span>`;
+        detail.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3">${avatar(r.veiculo_foto, r.placa, 'h-16 w-16 rounded-2xl', 'bg-white object-contain p-0.5')}<div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.sentido ? ` · ${safe(r.sentido)}` : ''}${r.trajeto_nome ? ` · ${safe(r.trajeto_nome)}` : ''}</p><h2 class="font-display text-xl font-bold text-gray-900">${safe(r.placa)}</h2><p class="text-xs text-gray-500">${safe(r.veiculo)}</p></div></div><span class="rounded-full px-3 py-1.5 text-xs font-bold ${tone}">${label}</span></div>
+            <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto, r.motorista, 'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-1 gap-x-5 gap-y-1 text-xs text-slate-700 sm:grid-cols-2">${moment('clock', 'Início', `Início ${r.inicio || 'não informado'}`)}${moment('alert', 'Interrompida', `Interrompida ${item.interrompida_em || r.interrompida_em || 'em data não registrada'}`)}${moment('signal', 'Último GPS', r.ultima_atualizacao ? `Último GPS ${r.ultima_atualizacao}` : 'Nenhuma posição recebida')}${moment('flag', 'Fim', r.fim ? `Encerrada ${r.fim}` : 'Ainda não encerrada')}</div></div>
+            <div class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">${tiles}</div>
+            <div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]"><div class="min-w-0">${tabsHtml()}</div><div class="min-w-0">${recordHtml(data, item)}</div></div>
+            ${r.ocorrencias ? `<p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">${r.ocorrencias} ocorrência(s) de face desconhecida registradas nesta viagem.</p>` : ''}`;
+        mountForm(detail, r.id);
+        detail.setAttribute('aria-busy', 'false');
+        detail.classList.add('surgir');
+    }
+    function showImage(index) {
+        const dialog = $('imagens-revisao'), total = reviewImages.length;
+        if (!total) return;
+        shownImage = (index + total) % total;
+        const entry = reviewImages[shownImage], image = dialog.querySelector('[data-imagem]');
+        image.src = entry.url;
+        image.alt = `Imagem ${shownImage + 1} anexada à revisão`;
+        dialog.querySelector('[data-imagem-nome]').textContent = entry.nome || 'Nome original não registrado';
+        dialog.querySelector('[data-imagem-posicao]').textContent = `Imagem ${shownImage + 1} de ${total}`;
+        dialog.querySelectorAll('[data-passar-imagem]').forEach(button => button.classList.toggle('invisible', total < 2));
+    }
+    document.addEventListener('click', event => {
+        const dialog = $('imagens-revisao'), open = event.target.closest('[data-ver-imagem]'), step = event.target.closest('[data-passar-imagem]');
+        if (open) { showImage(Number(open.dataset.verImagem)); dialog.showModal(); }
+        else if (step) showImage(shownImage + Number(step.dataset.passarImagem));
+        else if (event.target === dialog || event.target.closest('[data-fechar-imagens]')) dialog.close();
+    });
+    $('imagens-revisao').addEventListener('keydown', event => {
+        if (event.key === 'ArrowLeft') showImage(shownImage - 1);
+        if (event.key === 'ArrowRight') showImage(shownImage + 1);
+    });
+
+    // ---------- Formulários de revisão e de ciência
+    function mountForm(detail, routeId) {
+        const slot = detail.querySelector('[data-espaco-formulario]');
+        if (!slot) return;
+        const kind = slot.dataset.espacoFormulario;
+        const form = $(kind === 'revisao' ? 'modelo-formulario-revisao' : 'modelo-formulario-ciencia').content.firstElementChild.cloneNode(true);
+        form.action = withId(kind === 'revisao' ? reviewUrlTemplate : ackUrlTemplate, routeId);
+        slot.replaceWith(form);
+        const submit = form.querySelector('[type="submit"]');
+        const note = form.querySelector('[data-observacao]');
+        if (note) {
+            note.id = `observacao-revisao-${routeId}`;
+            form.querySelector('[data-rotulo-observacao]').htmlFor = note.id;
+        }
+        const validate = () => {
+            if (form.getAttribute('aria-busy') === 'true') return;
+            const confirmed = form.querySelector('[type="checkbox"]').checked;
+            submit.disabled = !(confirmed && (!note || note.value.trim()));
+        };
+        form.addEventListener('input', validate);
+        form.addEventListener('change', validate);
+        if (note) note.addEventListener('input', () => { form.querySelector('[data-contador]').textContent = note.value.length; });
+        const input = form.querySelector('[data-imagens]');
+        if (input) {
+            // Cada escolha soma às anteriores; o servidor confere de novo, inclusive o conteúdo.
+            const choose = form.querySelector('[data-escolher-imagens]'), list = form.querySelector('[data-lista-imagens]'), error = form.querySelector('[data-erro-imagens]');
+            let chosen = [];
+            const same = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+            const render = () => {
+                const transfer = new DataTransfer();
+                chosen.forEach(file => transfer.items.add(file));
+                input.files = transfer.files;
+                list.replaceChildren(...chosen.map(file => {
+                    const pill = document.createElement('li');
+                    pill.className = 'inline-flex max-w-full items-center gap-1 rounded-full bg-blue-50 py-1 pl-3 pr-1 text-xs font-semibold text-blue-900';
+                    const name = document.createElement('span');
+                    name.className = 'truncate';
+                    name.textContent = file.name;
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-base leading-none hover:bg-blue-200';
+                    remove.setAttribute('aria-label', `Remover ${file.name}`);
+                    remove.textContent = '×';
+                    remove.addEventListener('click', () => { chosen = chosen.filter(entry => entry !== file); error.hidden = true; render(); choose.focus(); });
+                    pill.append(name, remove);
+                    return pill;
+                }));
+                choose.disabled = chosen.length >= 3;
+            };
+            choose.addEventListener('click', () => input.click());
+            input.addEventListener('change', () => {
+                const refused = [];
+                [...input.files].forEach(file => {
+                    if (chosen.some(entry => same(entry, file))) return;
+                    if (!/\.(png|jpe?g)$/i.test(file.name) || !['image/png', 'image/jpeg'].includes(file.type)) refused.push(`"${file.name}" não é uma imagem PNG ou JPG.`);
+                    else if (file.size > 3 * 1024 * 1024) refused.push(`"${file.name}" passa de 3 MB.`);
+                    else if (chosen.length >= 3) refused.push(`"${file.name}" ficou de fora: o máximo é de 3 imagens.`);
+                    else chosen.push(file);
+                });
+                error.textContent = refused.join(' ');
+                error.hidden = !refused.length;
+                render();
+            });
+        }
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (form.getAttribute('aria-busy') === 'true' || submit.disabled) return;
+            form.setAttribute('aria-busy', 'true');
+            const label = submit.innerHTML;
+            submit.disabled = true;
+            submit.innerHTML = '<span class="inline-flex items-center justify-center gap-2"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" opacity=".3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Registrando…</span>';
+            try {
+                const response = await fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}, credentials: 'same-origin'});
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.ok) throw new Error(result.mensagem || 'Não foi possível concluir a ação.');
+                window.showActionToast?.(result.mensagem, 'success');
+                // A viagem passa para o histórico, já aberta, para conferir o registro.
+                selected = String(routeId);
+                changeTab('historico', {keepSelection: true});
+                selectItem(routeId);
+            } catch (error) {
+                window.showActionToast?.(error.message, 'error');
+                form.removeAttribute('aria-busy');
+                submit.innerHTML = label;
+                validate();
+            }
+        });
+    }
+
+    // ---------- Início: cada parte carrega por conta própria
+    fillFields();
+    updateFilterCount();
+    changeTab(tab, {keepSelection: true});
+    if (selected) selectItem(selected);
+    // As pendências mudam sozinhas (novas interrupções); a lista é conferida de tempos em tempos.
+    setInterval(() => { if (!document.hidden) loadList({quiet: true}); }, 30000);
+});
+</script>
+{% endblock %}

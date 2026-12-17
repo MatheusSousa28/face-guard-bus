@@ -8,6 +8,7 @@ from transporte.models import Rota
 HIERARQUIA = {
     'home': ('Início', None),
     'mapa_unificado': ('Acompanhamento da frota', 'home'),
+    'revisoes_viagens': ('Revisões de viagens', 'mapa_unificado'),
     'painel_aprovacoes': ('Aprovações', 'home'),
     'editar_cadastro_pendente': ('Editar cadastro pendente', 'painel_aprovacoes'),
     'painel_usuarios': ('Usuários', 'home'),
@@ -35,6 +36,7 @@ HIERARQUIA = {
 GRUPOS = {
     'home': {'home'},
     'mapa_unificado': {'mapa_unificado'},
+    'revisoes_viagens': {'revisoes_viagens'},
     'painel_aprovacoes': {'painel_aprovacoes', 'editar_cadastro_pendente', 'analisar_aluno_pendente'},
     'painel_veiculos': {'painel_veiculos', 'novo_veiculo', 'editar_veiculo'},
     'painel_gestao_transporte': {
@@ -52,6 +54,7 @@ def _itens(usuario):
     if usuario.is_superuser or hasattr(usuario, 'instituicao'):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Mapa da frota', 'map'),
+            ('revisoes_viagens', 'Revisões', 'shield'),
             ('painel_aprovacoes', 'Aprovações', 'approve'), ('painel_veiculos', 'Frota', 'bus'),
             ('painel_gestao_transporte', 'Transporte', 'route'), ('painel_usuarios', 'Usuários', 'users'),
             ('editar_perfil', 'Meu perfil', 'user'),

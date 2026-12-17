@@ -13,9 +13,9 @@
     </header>
 
     {% if interrupcoes_pendentes %}
-    <a href="{% url 'mapa_unificado' %}" class="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-red-900 transition hover:bg-red-100 sm:flex-row sm:items-center sm:justify-between" aria-label="Ver {{ interrupcoes_pendentes }} interrupções que precisam de revisão">
+    <a href="{% url 'revisoes_viagens' %}" class="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-red-900 transition hover:bg-red-100 sm:flex-row sm:items-center sm:justify-between" aria-label="Ver {{ interrupcoes_pendentes }} interrupções que precisam de revisão">
         <span><strong>{{ interrupcoes_pendentes }} viage{{ interrupcoes_pendentes|pluralize:"m,ns" }} interrompida{{ interrupcoes_pendentes|pluralize:"s" }}</strong> aguardando revisão.</span>
-        <span class="font-bold">Revisar no monitoramento</span>
+        <span class="font-bold">Abrir revisões</span>
     </a>
     {% endif %}
 
