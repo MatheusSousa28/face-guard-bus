@@ -61,22 +61,22 @@ const clearStudentSearch=document.getElementById('clear-student-search');
 studentSearch.addEventListener('input',()=>{clearStudentSearch.classList.toggle('hidden',!studentSearch.value);clearTimeout(searchDelay);searchDelay=setTimeout(()=>{studentQuery=studentSearch.value.trim();loadStudents(true)},150)});
 clearStudentSearch.addEventListener('click',()=>{studentSearch.value='';studentSearch.dispatchEvent(new Event('input'));studentSearch.focus()});results.addEventListener('scroll',()=>{if(results.scrollTop+results.clientHeight>=results.scrollHeight-40)loadStudents()});selectedBox.addEventListener('click',event=>{const button=event.target.closest('[data-remove-student]');if(!button)return;selectedStudents.delete(button.dataset.removeStudent);renderSelected();results.querySelectorAll('input[type="checkbox"]').forEach(c=>{if(c.value===button.dataset.removeStudent)c.checked=false})});
 document.querySelector('form').addEventListener('submit',event=>{const limit=Number(document.querySelector('[name="capacidade"]').value);if(!Number.isInteger(limit)||limit<1){event.preventDefault();alert('Preencha a capacidade máxima informativa do veículo.');return}document.querySelectorAll('[data-student-hidden]').forEach(node=>node.remove());for(const id of selectedStudents.keys()){const input=document.createElement('input');input.type='hidden';input.name='alunos';input.value=id;input.dataset.studentHidden='1';document.querySelector('form').append(input)}});renderSelected();loadStudents();
-{% if veiculo %}
-// Na edição, o botão de salvar só é liberado quando algo difere do que está gravado.
+// Salvar só com os obrigatórios preenchidos; na edição, também só quando algo difere do que está gravado.
 const vehicleForm=document.getElementById('save-vehicle').form,saveVehicle=document.getElementById('save-vehicle');
 const vehicleState=()=>JSON.stringify([
     ...['modelo','placa','cor','capacidade'].map(name=>vehicleForm.elements[name].value.trim().toUpperCase()===vehicleForm.elements[name].defaultValue.trim().toUpperCase()?'':vehicleForm.elements[name].value),
-    vehicleForm.querySelector('input[type="checkbox"][name="ativo"]').checked,
+    vehicleForm.querySelector('input[type="checkbox"][name="ativo"]')?.checked,
     driverCheckboxes.filter(box=>box.checked).map(box=>box.value),
     [...selectedStudents.keys()].sort(),
     vehiclePhotoInput.files.length?vehiclePhotoInput.files[0].name:'',
-    removeVehiclePhoto.value,
+    removeVehiclePhoto?.value,
 ]);
-const savedVehicleState=vehicleState();
-const updateSaveVehicle=()=>{saveVehicle.disabled=vehicleState()===savedVehicleState};
-['input','change','click'].forEach(type=>vehicleForm.addEventListener(type,updateSaveVehicle));
-// Após um erro do servidor, o formulário volta com os dados gravados e o botão recomeça desativado.
+const vehicleRequiredOk=()=>[...vehicleForm.querySelectorAll('input[required],select[required],textarea[required]')]
+    .every(control=>control.value.trim()!==''&&control.checkValidity());
+const savedVehicleState={% if veiculo %}vehicleState(){% else %}null{% endif %};
+const updateSaveVehicle=()=>{saveVehicle.disabled=!vehicleRequiredOk()||vehicleState()===savedVehicleState};
+['input','change','click'].forEach(type=>vehicleForm.addEventListener(type,()=>setTimeout(updateSaveVehicle)));
+// Após um erro do servidor, o formulário volta com os dados gravados e o botão recomeça conforme o estado.
 updateSaveVehicle();
-{% endif %}
 </script>
 {% endblock %}

@@ -58,6 +58,11 @@
                 </article>
             {% endfor %}
         </div>
+        <div id="pending-pagination" class="hidden items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4">
+            <button id="pending-previous" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
+            <span id="pending-page-label" class="text-sm text-gray-600" aria-live="polite"></span>
+            <button id="pending-next" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Próxima</button>
+        </div>
     </section>
 </div>
 
@@ -84,16 +89,25 @@
     const empty = document.getElementById('pending-empty');
     const confirmModal = document.getElementById('pending-confirm-modal');
     let pendingForm = null;
+    // Paginação no navegador: a busca e as abas filtram todos os cadastros e só depois dividem em páginas.
+    const POR_PAGINA = 10;
+    let pagina = 1;
+    const paginacao = document.getElementById('pending-pagination');
     const openModal = modal => { modal.classList.remove('hidden'); modal.classList.add('flex'); };
     const closeModal = modal => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
     function updateList() {
         const query = search.value.trim().toLocaleLowerCase('pt-BR');
-        let visible = 0;
-        cards.forEach(card => {
-            const match = card.dataset.pendingCategory === category && card.dataset.search.toLocaleLowerCase('pt-BR').includes(query);
-            card.classList.toggle('hidden', !match);
-            if (match) visible++;
-        });
+        const encontrados = cards.filter(card => card.dataset.pendingCategory === category && card.dataset.search.toLocaleLowerCase('pt-BR').includes(query));
+        const visible = encontrados.length;
+        const paginas = Math.max(1, Math.ceil(visible / POR_PAGINA));
+        pagina = Math.min(Math.max(1, pagina), paginas);
+        const naPagina = new Set(encontrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA));
+        cards.forEach(card => card.classList.toggle('hidden', !naPagina.has(card)));
+        paginacao.classList.toggle('hidden', paginas < 2);
+        paginacao.classList.toggle('flex', paginas > 1);
+        document.getElementById('pending-page-label').textContent = `Página ${pagina} de ${paginas}`;
+        document.getElementById('pending-previous').disabled = pagina <= 1;
+        document.getElementById('pending-next').disabled = pagina >= paginas;
         document.getElementById('pending-list-title').textContent = `${labels[category]} pendentes`;
         document.getElementById('pending-total').textContent = `${visible} cadastro${visible === 1 ? '' : 's'}`;
         empty.classList.toggle('hidden', visible > 0);
@@ -111,10 +125,14 @@
             count.classList.toggle('bg-white/20', selected);
             count.classList.toggle('bg-gray-100', !selected);
         });
+        pagina = 1;
         updateList();
     }));
-    search.addEventListener('input', updateList);
-    clearSearch.addEventListener('click', () => { search.value = ''; updateList(); search.focus(); });
+    search.addEventListener('input', () => { pagina = 1; updateList(); });
+    clearSearch.addEventListener('click', () => { search.value = ''; pagina = 1; updateList(); search.focus(); });
+    const mudarPagina = passo => { pagina += passo; updateList(); document.getElementById('pending-list-title').scrollIntoView({block: 'nearest'}); };
+    document.getElementById('pending-previous').addEventListener('click', () => mudarPagina(-1));
+    document.getElementById('pending-next').addEventListener('click', () => mudarPagina(1));
     document.querySelectorAll('form[data-confirm-title]').forEach(form => form.addEventListener('submit', event => {
         event.preventDefault();
         pendingForm = form;
@@ -144,6 +162,9 @@
     if (foco && /^\d+$/.test(foco)) {
         const card = document.getElementById(`pending-aluno-${foco}`);
         if (card) {
+            // O cadastro em foco pode estar em outra página.
+            const daAba = cards.filter(item => item.dataset.pendingCategory === 'aluno');
+            if (category === 'aluno') { pagina = Math.floor(daAba.indexOf(card) / POR_PAGINA) + 1; updateList(); }
             card.scrollIntoView({behavior:'smooth',block:'start'});
             card.classList.add('bg-amber-50','ring-2','ring-inset','ring-amber-400');
             window.setTimeout(() => card.classList.remove('bg-amber-50','ring-2','ring-inset','ring-amber-400'), 3500);

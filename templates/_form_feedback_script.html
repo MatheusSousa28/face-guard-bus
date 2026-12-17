@@ -423,6 +423,18 @@
                 update();
                 control.addEventListener('input', update);
                 control.addEventListener('change', update);
+                // O "x" nativo da busca dispara 'search'; o reset só termina depois do evento.
+                control.addEventListener('search', update);
+                control.form?.addEventListener('reset', () => setTimeout(update));
+                // Botões de limpar e filtros mudam o valor por código, sem evento: o contador acompanha mesmo assim.
+                const nativo = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), 'value');
+                if (nativo?.set && !Object.prototype.hasOwnProperty.call(control, 'value')) {
+                    Object.defineProperty(control, 'value', {
+                        configurable: true,
+                        get() { return nativo.get.call(this); },
+                        set(valor) { nativo.set.call(this, valor); update(); },
+                    });
+                }
             };
 
             const initControl = control => {
@@ -510,26 +522,52 @@
                 if (form.dataset.feedbackReady === 'true' || form.dataset.skipLiveValidation === 'true') return;
                 form.dataset.feedbackReady = 'true';
                 form.noValidate = true;
-                const controls = [...form.querySelectorAll(controlSelector)].filter(control => !control.disabled);
-                controls.forEach(initControl);
-                const buttons = [...form.querySelectorAll('button[type="submit"], input[type="submit"]')];
-                const initialValues = new Map(controls.map(control => [control, control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value]));
-                const hasChanged = () => controls.some(control => {
-                    if (control.type === 'file') return Boolean(control.files?.length);
-                    return initialValues.get(control) !== (control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value);
-                });
+                // Os campos podem mudar depois do carregamento (linhas adicionadas ou removidas): sempre relê.
+                const controls = () => [...form.querySelectorAll(controlSelector)]
+                    .filter(control => !control.disabled && !control.closest('template'));
+                controls().forEach(initControl);
+                const buttons = () => [...form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]')];
+                // Grupos de caixas em que ao menos uma precisa estar marcada (ex.: dias de operação).
+                const groupsValid = () => [...form.querySelectorAll('[data-required-group]')]
+                    .every(group => group.querySelector('input:checked'));
+                // Estado completo do formulário: detecta edição em qualquer campo, inclusive os criados depois.
+                const state = () => JSON.stringify([...new FormData(form)]
+                    .filter(([name]) => name !== 'csrfmiddlewaretoken')
+                    .map(([name, value]) => [name, value instanceof File ? `${value.name}:${value.size}` : value]));
+                let initialState = state();
+                let touched = false;
+                const markTouched = event => { if (event.isTrusted) touched = true; };
+                ['pointerdown', 'keydown'].forEach(type => form.addEventListener(type, markTouched, true));
+                // Scripts da página podem preencher campos logo após carregar: o ponto de partida é o que o usuário viu.
+                window.addEventListener('load', () => setTimeout(() => { if (!touched) { initialState = state(); updateButtons(); } }, 300), {once: true});
+                const hasChanged = () => state() !== initialState;
+                const allValid = report => controls().every(control => control._faceguardValidate
+                    ? control._faceguardValidate(report) : control.checkValidity()) && groupsValid();
                 const updateButtons = () => {
                     if (form.dataset.asyncSubmit === 'true' || form.dataset.customSubmitValidation === 'true') return;
-                    const valid = controls.every(control => control._faceguardValidate ? control._faceguardValidate(false) : control.checkValidity());
-                    const enabled = valid && (!form.hasAttribute('data-require-change') || hasChanged());
-                    buttons.forEach(button => { button.disabled = !enabled; });
+                    const enabled = allValid(false) && (!form.hasAttribute('data-require-change') || hasChanged());
+                    buttons().forEach(button => { button.disabled = !enabled; });
+                };
+                let agendado = false;
+                const scheduleUpdate = () => {
+                    if (agendado) return;
+                    agendado = true;
+                    setTimeout(() => { agendado = false; controls().forEach(initControl); updateButtons(); });
                 };
                 form.addEventListener('input', updateButtons);
                 form.addEventListener('change', updateButtons);
+                form.addEventListener('click', scheduleUpdate);
+                form.addEventListener('reset', scheduleUpdate);
+                // Formulários salvos sem recarregar avisam que o estado atual passou a ser o gravado.
+                form.addEventListener('faceguard:salvo', () => { initialState = state(); updateButtons(); });
+                const temCampo = node => node.nodeType === 1 && (node.matches(controlSelector) || node.querySelector?.(controlSelector));
+                new MutationObserver(registros => {
+                    if (registros.some(r => [...r.addedNodes, ...r.removedNodes].some(temCampo))) scheduleUpdate();
+                }).observe(form, {childList: true, subtree: true});
                 form.addEventListener('submit', event => {
                     let firstInvalid = null;
                     let valid = true;
-                    controls.forEach(control => {
+                    controls().forEach(control => {
                         const currentValid = control._faceguardValidate
                             ? control._faceguardValidate(true)
                             : control.checkValidity();
@@ -538,6 +576,7 @@
                             if (!firstInvalid) firstInvalid = control;
                         }
                     });
+                    if (!groupsValid()) valid = false;
                     if (!valid || (form.hasAttribute('data-require-change') && !hasChanged())) {
                         event.preventDefault();
                         event.stopImmediatePropagation();

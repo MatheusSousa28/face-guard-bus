@@ -3,7 +3,7 @@
 <details class="rounded-xl border border-gray-200" {% if forloop.first %}open{% endif %}>
     <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-900">{{ vinculo.get_dia_semana_display }} · {{ vinculo.programacao.rota.get_sentido_display }} · {{ vinculo.programacao.horario_saida|time:'H:i' }}<span class="block text-xs font-normal text-gray-500">{{ vinculo.programacao.rota.nome }} · {{ vinculo.programacao.veiculo.placa }}</span></summary>
     <div class="space-y-3 border-t border-gray-100 p-4">
-        <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" class="space-y-3">
+        <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" data-require-change class="space-y-3">
             {% csrf_token %}
             <label class="block text-sm font-semibold text-gray-700">Programação
                 <select name="programacao" data-program class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for item in vinculo.opcoes %}<option value="{{ item.pk }}" data-route="{{ item.rota_id }}" {% if item.pk == vinculo.programacao_id %}selected{% endif %}>{{ item.rota.nome }} · {{ item.veiculo.placa }} · {{ item.horario_saida|time:'H:i' }}</option>{% endfor %}</select></label>

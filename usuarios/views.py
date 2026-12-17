@@ -422,14 +422,25 @@ def editar_aluno_pendente_instituicao(request, aluno_id):
     )
     nome = request.POST.get('nome', '').strip()
     data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
+    # Da tela de análise a edição é feita num pop-up, sem recarregar e sem perder o que foi montado.
+    em_json = 'application/json' in request.headers.get('Accept', '')
     if not 2 <= len(nome) <= 100 or data_nascimento is None:
-        messages.error(request, 'Informe um nome válido e uma data de nascimento anterior a hoje.')
+        erro = 'Informe um nome válido e uma data de nascimento anterior a hoje.'
+        if em_json:
+            return JsonResponse({'erro': erro}, status=400)
+        messages.error(request, erro)
         return redirect('editar_cadastro_pendente', tipo='aluno', obj_id=aluno.pk)
-    else:
-        aluno.nome = nome
-        aluno.data_nascimento = data_nascimento
-        aluno.save(update_fields=['nome', 'data_nascimento'])
-        messages.success(request, 'Dados do cadastro atualizados. O aluno continua pendente de aprovação.')
+    aluno.nome = nome
+    aluno.data_nascimento = data_nascimento
+    aluno.save(update_fields=['nome', 'data_nascimento'])
+    if em_json:
+        hoje = timezone.localdate()
+        idade = hoje.year - data_nascimento.year - ((hoje.month, hoje.day) < (data_nascimento.month, data_nascimento.day))
+        return JsonResponse({
+            'nome': aluno.nome, 'data_nascimento': data_nascimento.strftime('%d/%m/%Y'),
+            'data_iso': data_nascimento.isoformat(), 'idade': idade,
+        })
+    messages.success(request, 'Dados do cadastro atualizados. O aluno continua pendente de aprovação.')
     return redirect(f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
 
 

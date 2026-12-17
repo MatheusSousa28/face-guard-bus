@@ -9,8 +9,8 @@
     <div class="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside class="rounded-2xl border border-gray-200 bg-white p-5 text-center shadow-sm lg:sticky lg:top-24">
             <img src="{% if aluno.foto_perfil %}{{ aluno.foto_perfil.url }}{% else %}{% static 'img/icone_pessoa.png' %}{% endif %}" alt="Foto de {{ aluno.nome }}" class="mx-auto h-28 w-28 rounded-full bg-blue-700 object-cover">
-            <h2 class="mt-3 text-lg font-bold text-gray-900">{{ aluno.nome }}</h2>
-            <p class="text-sm text-gray-500">{{ idade }} ano{{ idade|pluralize }} · {{ aluno.data_nascimento|date:'d/m/Y' }}</p>
+            <h2 data-aluno-nome class="mt-3 text-lg font-bold text-gray-900">{{ aluno.nome }}</h2>
+            <p data-aluno-idade class="text-sm text-gray-500">{{ idade }} ano{{ idade|pluralize }} · {{ aluno.data_nascimento|date:'d/m/Y' }}</p>
             <dl class="mt-4 border-t border-gray-100 pt-4 text-left text-sm">
                 <dt class="text-xs font-bold uppercase tracking-wide text-gray-500">Responsável</dt>
                 <dd class="font-semibold text-gray-900">{{ aluno.responsavel.usuario.get_full_name }}</dd>
@@ -18,7 +18,7 @@
             </dl>
             {% if pedido %}<p class="mt-4 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">O responsável informou o turno, os dias e o ponto.</p>
             {% else %}<p class="mt-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Sem pedido de transporte. Preencha o turno e o ponto.</p>{% endif %}
-            <a href="{% url 'editar_cadastro_pendente' 'aluno' aluno.id %}" class="mt-3 inline-flex w-full justify-center rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Editar dados do aluno</a>
+            <button type="button" data-editar-aluno class="mt-3 inline-flex w-full justify-center rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Editar dados do aluno</button>
         </aside>
 
         <form method="post" action="{% url 'aprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-custom-submit-validation="true" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
@@ -38,6 +38,20 @@
     </div>
 </div>
 
+<dialog id="editar-aluno" class="m-auto w-[min(28rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="editar-aluno-titulo">
+    <h2 id="editar-aluno-titulo" class="text-lg font-bold text-gray-900">Editar dados do aluno</h2>
+    <p class="mt-1 text-sm text-gray-600">O cadastro continua pendente. O que você montou nesta tela é mantido.</p>
+    <form method="post" action="{% url 'editar_aluno_pendente_instituicao' aluno.id %}" data-require-change class="mt-4 space-y-4">
+        {% csrf_token %}
+        <label class="block text-sm font-semibold text-gray-700">Nome do aluno <span class="text-red-600" aria-hidden="true">*</span><input name="nome" value="{{ aluno.nome }}" minlength="2" maxlength="100" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
+        <label class="block text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span><input name="data_nascimento" type="date" max="{% now 'Y-m-d' %}" value="{{ aluno.data_nascimento|date:'Y-m-d' }}" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></label>
+        <p data-erro-edicao class="hidden rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert"></p>
+        <div class="flex justify-end gap-3 pt-1">
+            <button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button>
+            <button type="submit" class="rounded-lg bg-blue-600 px-5 py-2 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Salvar</button>
+        </div>
+    </form>
+</dialog>
 <dialog id="reprovar" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="reprovar-titulo">
     <h2 id="reprovar-titulo" class="text-lg font-bold text-gray-900">Reprovar cadastro?</h2>
     <p class="mt-2 text-sm text-gray-600">O cadastro de {{ aluno.nome }} será removido do sistema.</p>
@@ -50,6 +64,33 @@
 <script>
 (() => {
     const dialogo = document.getElementById('reprovar');
+    // Edição no próprio pop-up: salva sem sair da análise e atualiza o cartão.
+    const edicao = document.getElementById('editar-aluno'), formEdicao = edicao.querySelector('form');
+    const erroEdicao = edicao.querySelector('[data-erro-edicao]');
+    document.querySelector('[data-editar-aluno]').addEventListener('click', () => { erroEdicao.classList.add('hidden'); edicao.showModal(); });
+    edicao.querySelector('[data-fechar]').addEventListener('click', () => { formEdicao.reset(); edicao.close(); });
+    formEdicao.addEventListener('submit', async event => {
+        event.preventDefault();
+        const salvar = formEdicao.querySelector('[type="submit"]');
+        salvar.disabled = true;
+        try {
+            const resposta = await fetch(formEdicao.action, {method: 'POST', body: new FormData(formEdicao), headers: {Accept: 'application/json'}});
+            const dados = await resposta.json();
+            if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível salvar.');
+            document.querySelector('[data-aluno-nome]').textContent = dados.nome;
+            document.querySelector('[data-aluno-idade]').textContent = `${dados.idade} ano${dados.idade === 1 ? '' : 's'} · ${dados.data_nascimento}`;
+            // O que foi salvo vira o novo ponto de partida do formulário.
+            formEdicao.elements.nome.defaultValue = formEdicao.elements.nome.value;
+            formEdicao.elements.data_nascimento.defaultValue = formEdicao.elements.data_nascimento.value;
+            formEdicao.dispatchEvent(new Event('faceguard:salvo'));
+            edicao.close();
+            window.showActionToast?.('Dados do aluno atualizados.', 'success');
+        } catch (erro) {
+            erroEdicao.textContent = erro.message;
+            erroEdicao.classList.remove('hidden');
+            salvar.disabled = false;
+        }
+    });
     document.querySelector('[data-reprovar]').addEventListener('click', () => dialogo.showModal());
     dialogo.querySelector('[data-fechar]').addEventListener('click', () => dialogo.close());
     // Aprovar só libera com turno, dias, ponto e linha resolvidos.

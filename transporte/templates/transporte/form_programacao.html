@@ -13,7 +13,7 @@
             <label class="text-sm font-semibold text-gray-700">Horário previsto de saída<input type="time" name="horario_saida" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
             <label class="text-sm font-semibold text-gray-700">Duração prevista em minutos<input type="number" name="duracao_minutos" min="1" max="1440" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
         </div>
-        <fieldset><legend class="mb-2 text-sm font-semibold text-gray-700">Dias de operação</legend><div class="grid grid-cols-2 gap-2 sm:grid-cols-4">{% for value,label in dias_semana %}<label class="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" name="dias_semana" value="{{ value }}" class="rounded"> {{ label }}</label>{% endfor %}</div></fieldset>
+        <fieldset data-required-group><legend class="mb-2 text-sm font-semibold text-gray-700">Dias de operação <span class="text-red-600" aria-hidden="true">*</span></legend><div class="grid grid-cols-2 gap-2 sm:grid-cols-4">{% for value,label in dias_semana %}<label class="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" name="dias_semana" value="{{ value }}" class="rounded"> {{ label }}</label>{% endfor %}</div></fieldset>
         <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar programação</button></div>
     </form>
 </div>

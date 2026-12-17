@@ -185,3 +185,16 @@ class PedidoDeTransporteTests(TestCase):
         for caso, valores in invalidos.items():
             with self.subTest(caso), self.assertRaises(ValidationError):
                 self.pedido(ponto_ida=str(self.casa.pk), **valores)
+
+    def test_edicao_pela_analise_responde_sem_recarregar(self):
+        self.client.force_login(self.instituicao)
+        url = reverse('editar_aluno_pendente_instituicao', args=(self.aluno.pk,))
+
+        resposta = self.client.post(url, {'nome': 'Aluno Corrigido', 'data_nascimento': '2017-05-04'}, HTTP_ACCEPT='application/json')
+        invalida = self.client.post(url, {'nome': 'A', 'data_nascimento': '2017-05-04'}, HTTP_ACCEPT='application/json')
+
+        self.assertEqual(resposta.json()['nome'], 'Aluno Corrigido')
+        self.assertEqual(resposta.json()['data_nascimento'], '04/05/2017')
+        self.assertEqual(invalida.status_code, 400)
+        self.aluno.refresh_from_db()
+        self.assertEqual(self.aluno.nome, 'Aluno Corrigido')
