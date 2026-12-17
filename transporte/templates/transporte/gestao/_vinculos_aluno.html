@@ -1,7 +1,9 @@
-{{ paradas|json_script:"paradas-do-aluno" }}
 {% for vinculo in vinculos %}
-<details class="rounded-xl border border-gray-200" {% if forloop.first %}open{% endif %}>
-    <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-900">{{ vinculo.get_dia_semana_display }} · {{ vinculo.programacao.rota.get_sentido_display }} · {{ vinculo.programacao.horario_saida|time:'H:i' }}<span class="block text-xs font-normal text-gray-500">{{ vinculo.programacao.rota.nome }} · {{ vinculo.programacao.veiculo.placa }}</span></summary>
+<details class="overflow-hidden rounded-xl border border-gray-200 open:shadow-sm" {% if forloop.first %}open{% endif %}>
+    <summary class="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-gray-50">
+        <span class="flex h-11 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-blue-50 text-blue-800"><span class="text-xs font-bold leading-tight">{{ vinculo.get_dia_semana_display|slice:':3' }}</span><span class="text-[11px] font-semibold leading-tight">{{ vinculo.programacao.horario_saida|time:'H:i' }}</span></span>
+        <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-gray-900">{{ vinculo.programacao.rota.nome }} · {{ vinculo.programacao.rota.get_sentido_display }}</span><span class="block truncate text-xs text-gray-500">{{ vinculo.ponto_embarque.nome }} até {{ vinculo.ponto_desembarque.nome }} · <span class="font-mono">{{ vinculo.programacao.veiculo.placa }}</span></span></span>
+    </summary>
     <div class="space-y-3 border-t border-gray-100 p-4">
         <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" data-require-change class="space-y-3">
             {% csrf_token %}
@@ -11,11 +13,12 @@
                 <select name="ponto_embarque" data-stop-select required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for parada in vinculo.paradas %}<option value="{{ parada.id }}" {% if parada.id == vinculo.ponto_embarque_id %}selected{% endif %}>{{ parada.nome }}</option>{% endfor %}</select></label>
             <label class="block text-sm font-semibold text-gray-700">Desembarque
                 <select name="ponto_desembarque" data-stop-select required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">{% for parada in vinculo.paradas %}<option value="{{ parada.id }}" {% if parada.id == vinculo.ponto_desembarque_id %}selected{% endif %}>{{ parada.nome }}</option>{% endfor %}</select></label>
-            <button type="submit" class="w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Salvar</button>
+            <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Salvar alterações</button>
         </form>
         <form method="post" action="{% url 'alterar_vinculo_transporte' vinculo.pk %}" data-confirm-title="Remover reserva do aluno?" data-confirm-message="A vaga deixará de ficar reservada para {{ aluno.nome }}.">
-            {% csrf_token %}<input type="hidden" name="acao" value="remover"><button type="submit" class="w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Remover reserva</button>
+            {% csrf_token %}<input type="hidden" name="acao" value="remover"><button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-trash"/></svg>Remover reserva</button>
         </form>
     </div>
 </details>
-{% empty %}<p class="text-sm text-gray-600">Este aluno não tem reservas ativas.</p>{% endfor %}
+{% empty %}<p class="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Este aluno não tem reservas ativas.</p>{% endfor %}
+{{ paradas|json_script:"paradas-do-aluno" }}

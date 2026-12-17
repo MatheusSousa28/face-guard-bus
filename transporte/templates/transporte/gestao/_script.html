@@ -60,18 +60,20 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    corpo.addEventListener('submit', async event => {
+    // Confirma ações da gaveta e da própria página, como marcar todas as ocorrências.
+    document.addEventListener('submit', async event => {
         const form = event.target;
-        if (form.dataset.confirmTitle === undefined) return;
+        if (form.dataset.confirmTitle === undefined || form.dataset.confirmado) return;
         event.preventDefault();
         const confirmado = window.Swal
             ? (await window.Swal.fire({
                 title: form.dataset.confirmTitle, text: form.dataset.confirmMessage, icon: 'warning',
-                showCancelButton: true, confirmButtonColor: '#b91c1c', confirmButtonText: 'Confirmar', cancelButtonText: 'Voltar',
-                target: gaveta,
+                showCancelButton: true, confirmButtonColor: form.dataset.confirmLabel ? '#16a34a' : '#b91c1c',
+                confirmButtonText: form.dataset.confirmLabel || 'Confirmar', cancelButtonText: 'Voltar',
+                ...(gaveta.contains(form) ? {target: gaveta} : {}),
             })).isConfirmed
             : window.confirm(`${form.dataset.confirmTitle}\n${form.dataset.confirmMessage}`);
-        if (confirmado) form.submit();
+        if (confirmado) { form.dataset.confirmado = '1'; form.submit(); }
     });
 });
 </script>

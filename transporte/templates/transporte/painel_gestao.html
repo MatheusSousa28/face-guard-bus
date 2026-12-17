@@ -1,43 +1,81 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="mx-auto max-w-6xl">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="font-display text-2xl font-bold text-gray-900">Gestão do transporte</h1>
-        {% with classe='rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800' %}
-        {% if aba == 'viagens' %}<a href="{% url 'viagem_extra_nova' %}" class="{{ classe }}">Viagem extra</a>
-        {% elif aba == 'alunos' %}<a href="{% url 'vincular_aluno_transporte' %}" class="{{ classe }}">Vincular aluno</a>
-        {% elif aba == 'programacoes' %}<a href="{% url 'nova_programacao_transporte' %}" class="{{ classe }}">Nova programação</a>
-        {% elif aba == 'trajetos' %}<a href="{% url 'nova_rota_planejada' %}" class="{{ classe }}">Novo trajeto</a>
+<div class="mx-auto max-w-7xl">
+    <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Gestão do transporte</h1>
+            <p class="mt-1 text-sm text-gray-600">Viagens do dia, ocorrências, reservas dos alunos e cadastros da operação.</p>
+        </div>
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        {% if aba != 'viagens' %}<a href="{% url 'viagem_extra_nova' %}" class="inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2.5 font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Viagem extra</a>{% endif %}
+        {% with classe='inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white shadow-sm transition hover:bg-blue-700' %}
+        {% if aba == 'viagens' %}<a href="{% url 'viagem_extra_nova' %}" class="{{ classe }}"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Viagem extra</a>
+        {% elif aba == 'alunos' %}<a href="{% url 'vincular_aluno_transporte' %}" class="{{ classe }}"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Vincular aluno</a>
+        {% elif aba == 'programacoes' %}<a href="{% url 'nova_programacao_transporte' %}" class="{{ classe }}"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Nova programação</a>
+        {% elif aba == 'trajetos' %}<a href="{% url 'nova_rota_planejada' %}" class="{{ classe }}"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Novo trajeto</a>
+        {% elif aba == 'ocorrencias' and ocorrencias_pendentes %}
+        <form method="post" action="{% url 'marcar_ocorrencias_transporte_vistas' %}" data-confirm-title="Marcar todas como vistas?" data-confirm-message="{{ ocorrencias_pendentes }} ocorrência{{ ocorrencias_pendentes|pluralize }} pendente{{ ocorrencias_pendentes|pluralize }} dos últimos 30 dias {{ ocorrencias_pendentes|pluralize:'sairá,sairão' }} da lista de alertas." data-confirm-label="Marcar como vistas" class="flex">
+            {% csrf_token %}<button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-5 py-2.5 font-bold text-white shadow-sm transition hover:bg-green-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-check"/></svg>Marcar todas como vistas</button>
+        </form>
         {% endif %}
         {% endwith %}
+        </div>
     </header>
 
-    {% if ocorrencias_pendentes or alunos_sem_vinculo_transporte %}
-    <div class="mt-4 flex flex-wrap gap-2">
-        {% if ocorrencias_pendentes %}<a href="?aba=ocorrencias" class="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-50">{{ ocorrencias_pendentes }} ocorrência{{ ocorrencias_pendentes|pluralize:"s" }} para analisar</a>{% endif %}
-        {% if alunos_sem_vinculo_transporte %}<a href="?aba=alunos&amp;filtro=sem_vinculo" class="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-50">{{ alunos_sem_vinculo_transporte }} aluno{{ alunos_sem_vinculo_transporte|pluralize:"s" }} sem vínculo</a>{% endif %}
+    {# Resumo do dia: cada cartão leva direto à lista que resolve o que ele mostra. #}
+    <div class="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
+        <a href="?aba=viagens&amp;filtro=hoje" class="group flex items-center gap-4 rounded-2xl border p-3 sm:p-4 border-gray-200 bg-white shadow-sm transition hover:border-blue-300 hover:shadow">
+            <span class="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:flex bg-blue-50 text-blue-700"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-bus"/></svg></span>
+            <span class="min-w-0">
+                <span class="block text-[11px] font-semibold uppercase tracking-wide text-gray-500 sm:text-xs">Viagens hoje<span class="hidden sm:inline"> · {{ hoje|date:'d/m' }}</span></span>
+                <span class="block text-2xl font-bold text-gray-900">{{ resumo_hoje.total }}</span>
+                <span class="hidden truncate text-xs text-gray-600 sm:block">{{ resumo_hoje.detalhe|default:'Nenhuma viagem para hoje' }}</span>
+            </span>
+        </a>
+        <a href="?aba=ocorrencias&amp;filtro=pendentes" class="group flex items-center gap-4 rounded-2xl border p-3 sm:p-4 bg-white shadow-sm transition hover:shadow {% if ocorrencias_pendentes %}border-amber-300 hover:border-amber-400{% else %}border-gray-200 hover:border-blue-300{% endif %}">
+            <span class="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:flex {% if ocorrencias_pendentes %}bg-amber-50 text-amber-700{% else %}bg-green-50 text-green-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencias_pendentes %}i-alert{% else %}i-check-circle{% endif %}"/></svg></span>
+            <span class="min-w-0">
+                <span class="block text-[11px] font-semibold uppercase tracking-wide text-gray-500 sm:text-xs">Ocorrências<span class="hidden sm:inline"> para analisar</span></span>
+                <span class="block text-2xl font-bold text-gray-900">{{ ocorrencias_pendentes }}</span>
+                <span class="hidden truncate text-xs text-gray-600 sm:block">{% if ocorrencias_pendentes %}Revise e marque como vistas{% else %}Nenhuma pendente nos últimos 30 dias{% endif %}</span>
+            </span>
+        </a>
+        <a href="?aba=alunos&amp;filtro=sem_vinculo" class="group flex items-center gap-4 rounded-2xl border p-3 sm:p-4 bg-white shadow-sm transition hover:shadow {% if alunos_sem_vinculo_transporte %}border-amber-300 hover:border-amber-400{% else %}border-gray-200 hover:border-blue-300{% endif %}">
+            <span class="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:flex {% if alunos_sem_vinculo_transporte %}bg-amber-50 text-amber-700{% else %}bg-green-50 text-green-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if alunos_sem_vinculo_transporte %}i-child{% else %}i-check-circle{% endif %}"/></svg></span>
+            <span class="min-w-0">
+                <span class="block text-[11px] font-semibold uppercase tracking-wide text-gray-500 sm:text-xs"><span class="hidden sm:inline">Alunos </span>sem vínculo</span>
+                <span class="block text-2xl font-bold text-gray-900">{{ alunos_sem_vinculo_transporte }}</span>
+                <span class="hidden truncate text-xs text-gray-600 sm:block">{% if alunos_sem_vinculo_transporte %}Aprovados sem viagem reservada{% else %}Todos os aprovados têm reserva{% endif %}</span>
+            </span>
+        </a>
     </div>
-    {% endif %}
 
-    <nav data-acoes aria-label="Seções do transporte" class="mt-5 flex gap-1 overflow-x-auto border-b border-gray-200">
-        {% for chave, titulo, total in abas %}
-        <a href="?aba={{ chave }}" {% if chave == aba %}aria-current="page"{% endif %} class="whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold {% if chave == aba %}border-blue-700 text-blue-800{% else %}border-transparent text-gray-500 hover:text-gray-800{% endif %}">{{ titulo }} <span class="ml-1 rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600">{{ total }}</span></a>
+    <nav data-acoes aria-label="Seções do transporte" class="mt-6 flex items-end gap-1 overflow-x-auto border-b border-gray-200">
+        {% for item in abas %}
+        {% ifchanged item.grupo %}{% if not forloop.first %}<span class="mx-2 mb-2.5 hidden h-6 w-px shrink-0 bg-gray-300 sm:block" aria-hidden="true"></span>{% endif %}{% endifchanged %}
+        <a href="?aba={{ item.chave }}" {% if item.chave == aba %}aria-current="page"{% endif %} class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition sm:px-4 {% if item.chave == aba %}border-blue-700 text-blue-800{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800{% endif %}"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-{{ item.icone }}"/></svg>{{ item.titulo }} <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if item.chave == 'ocorrencias' and item.total %}bg-amber-100 text-amber-900{% elif item.chave == aba %}bg-blue-100 text-blue-800{% else %}bg-gray-100 text-gray-600{% endif %}">{{ item.total }}</span></a>
         {% endfor %}
     </nav>
 
     <section class="mt-4 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div class="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
-            <form method="get" data-skip-live-validation role="search" class="flex min-w-[240px] flex-1 gap-2">
+        <div class="flex flex-col gap-3 border-b border-gray-100 p-3 sm:p-4 lg:flex-row lg:items-center">
+            <form method="get" data-skip-live-validation role="search" class="flex min-w-0 flex-1 gap-2">
                 <input type="hidden" name="aba" value="{{ aba }}"><input type="hidden" name="filtro" value="{{ filtro }}">
-                <input type="search" name="q" value="{{ termo }}" maxlength="100" data-no-counter="true" placeholder="{{ busca_placeholder }}" aria-label="{{ busca_placeholder }}" class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <button type="submit" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Buscar</button>
+                <div class="relative min-w-0 flex-1">
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input id="busca-gestao" type="search" name="q" value="{{ termo }}" maxlength="100" data-no-counter="true" placeholder="{{ busca_placeholder }}" aria-label="{{ busca_placeholder }}" class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-10 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600">
+                    {% if termo %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}" title="Limpar busca" aria-label="Limpar busca" class="campo-limpar"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></a>{% endif %}
+                </div>
+                <button type="submit" class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Buscar</button>
             </form>
-            <div class="flex flex-wrap gap-1">
+            <div class="flex gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-gray-100 p-1 lg:flex-wrap" role="group" aria-label="Filtrar {{ aba }}">
                 {% for valor, rotulo in filtros %}
-                <a href="?aba={{ aba }}&amp;filtro={{ valor }}{% if termo %}&amp;q={{ termo|urlencode }}{% endif %}" {% if valor == filtro %}aria-current="true"{% endif %} class="rounded-full px-3 py-1.5 text-sm font-semibold {% if valor == filtro %}bg-blue-700 text-white{% else %}bg-gray-100 text-gray-600 hover:bg-gray-200{% endif %}">{{ rotulo }}</a>
+                <a href="?aba={{ aba }}&amp;filtro={{ valor }}{% if termo %}&amp;q={{ termo|urlencode }}{% endif %}" {% if valor == filtro %}aria-current="true"{% endif %} class="rounded-lg px-3 py-1.5 text-sm font-semibold transition {% if valor == filtro %}bg-white text-blue-800 shadow-sm{% else %}text-gray-600 hover:text-gray-900{% endif %}">{{ rotulo }}</a>
                 {% endfor %}
             </div>
         </div>
+
+        {% if termo %}<p class="border-b border-gray-100 bg-blue-50/60 px-4 py-2 text-sm text-gray-700" aria-live="polite">{{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize }} para <strong>“{{ termo }}”</strong></p>{% endif %}
 
         <ul class="divide-y divide-gray-100">
             {% for item in pagina %}
@@ -47,28 +85,51 @@
                 {% elif aba == 'trajetos' %}{% include 'transporte/gestao/_trajeto.html' with trajeto=item %}
                 {% else %}{% include 'transporte/gestao/_ocorrencia.html' with ocorrencia=item %}{% endif %}
             {% empty %}
-            <li class="p-10 text-center text-sm text-gray-500">{% if termo %}Nada encontrado para “{{ termo }}”.{% else %}Nada por aqui.{% endif %}</li>
+            <li class="flex flex-col items-center px-6 py-12 text-center">
+                <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-400"><svg class="h-7 w-7" aria-hidden="true"><use href="#{% if termo %}i-search{% elif aba == 'ocorrencias' %}i-check-circle{% else %}i-{{ icone_aba }}{% endif %}"/></svg></span>
+                <p class="mt-3 font-semibold text-gray-900">
+                    {% if termo %}Nada encontrado para “{{ termo }}”
+                    {% elif aba == 'viagens' %}Nenhuma viagem neste período
+                    {% elif aba == 'ocorrencias' %}Nenhuma ocorrência {% if filtro == 'pendentes' %}pendente{% else %}nos últimos 30 dias{% endif %}
+                    {% elif aba == 'alunos' %}{% if filtro == 'sem_vinculo' %}Todos os alunos aprovados têm reserva{% else %}Nenhum aluno aprovado para reservar{% endif %}
+                    {% elif aba == 'programacoes' %}Nenhuma programação {% if filtro == 'ativas' %}ativa{% elif filtro == 'inativas' %}inativa{% else %}cadastrada{% endif %}
+                    {% else %}Nenhum trajeto {% if filtro == 'ativos' %}ativo{% elif filtro == 'inativos' %}inativo{% else %}cadastrado{% endif %}{% endif %}
+                </p>
+                <p class="mt-1 text-sm text-gray-500">
+                    {% if termo %}Confira a grafia ou limpe a busca para ver todos.
+                    {% elif aba == 'viagens' %}As viagens regulares são criadas a partir das programações ativas.
+                    {% elif aba == 'programacoes' %}Uma programação define ônibus, motorista, horário e dias de um trajeto.
+                    {% elif aba == 'trajetos' %}O trajeto reúne o percurso e as paradas usados nas programações.
+                    {% endif %}
+                </p>
+                {% if termo %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}" class="mt-4 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpar busca</a>{% endif %}
+            </li>
             {% endfor %}
         </ul>
 
-        <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 p-3 text-sm text-gray-500">
-            <span>{{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize:"s" }}</span>
+        {% if pagina.paginator.count %}
+        <footer class="flex flex-wrap items-center justify-between gap-3 border-t bg-gray-50 px-4 py-3 text-sm text-gray-600 sm:px-5">
+            <span>{% if pagina.has_other_pages %}{{ pagina.start_index }} a {{ pagina.end_index }} de {% endif %}{{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize }}</span>
             {% if pagina.has_other_pages %}
             <div class="flex items-center gap-2">
-                {% if pagina.has_previous %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}&amp;q={{ termo|urlencode }}&amp;pagina={{ pagina.previous_page_number }}" class="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50">Anterior</a>{% endif %}
-                <span>{{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-                {% if pagina.has_next %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}&amp;q={{ termo|urlencode }}&amp;pagina={{ pagina.next_page_number }}" class="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50">Próxima</a>{% endif %}
+                {% if pagina.has_previous %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}&amp;q={{ termo|urlencode }}&amp;pagina={{ pagina.previous_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold text-gray-700 hover:bg-gray-50">Anterior</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold text-gray-700 opacity-40" aria-disabled="true">Anterior</span>{% endif %}
+                <span aria-current="page">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+                {% if pagina.has_next %}<a href="?aba={{ aba }}&amp;filtro={{ filtro }}&amp;q={{ termo|urlencode }}&amp;pagina={{ pagina.next_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold text-gray-700 hover:bg-gray-50">Próxima</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold text-gray-700 opacity-40" aria-disabled="true">Próxima</span>{% endif %}
             </div>
             {% endif %}
         </footer>
+        {% endif %}
     </section>
 </div>
 
 <div id="gaveta" class="fixed inset-0 z-[115] hidden bg-slate-950/40" role="dialog" aria-modal="true" aria-labelledby="gaveta-titulo">
     <aside class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-white shadow-2xl">
         <div class="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
-            <div class="min-w-0"><h2 id="gaveta-titulo" class="text-lg font-bold text-gray-900"></h2><p id="gaveta-sub" class="text-sm text-gray-500"></p></div>
-            <button type="button" data-fechar-gaveta aria-label="Fechar" class="text-2xl leading-none text-gray-500 hover:text-gray-900">&times;</button>
+            <div class="flex min-w-0 items-start gap-3">
+                <span id="gaveta-icone" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-{{ icone_aba }}"/></svg></span>
+                <div class="min-w-0"><h2 id="gaveta-titulo" class="text-lg font-bold text-gray-900"></h2><p id="gaveta-sub" class="text-sm text-gray-500"></p></div>
+            </div>
+            <button type="button" data-fechar-gaveta title="Fechar" aria-label="Fechar" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-800"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
         <div id="gaveta-corpo" class="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5"></div>
     </aside>

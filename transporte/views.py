@@ -40,7 +40,7 @@ from alunos.models import Aluno
 from django.contrib import messages
 from django.db import transaction
 from django.core.exceptions import ValidationError
-from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Case, Count, Exists, OuterRef, Prefetch, Q, Subquery, When
 from monitoramento.models import Evento, OcorrenciaTransporte
 import base64
 from pathlib import Path
@@ -1489,27 +1489,33 @@ def deletar_veiculo(request, id):
 
 ITENS_POR_PAGINA = 10
 
+# Operação do dia primeiro; os cadastros que a sustentam vêm depois, separados na barra.
 ABAS_GESTAO = {
     'viagens': {
         'titulo': 'Viagens', 'busca': 'Buscar trajeto, ônibus ou motorista',
+        'icone': 'bus', 'grupo': 'operacao',
         'filtros': (('hoje', 'Hoje'), ('proximas', 'Próximos 7 dias'),
                     ('anteriores', 'Anteriores'), ('canceladas', 'Canceladas')),
     },
+    'ocorrencias': {
+        'titulo': 'Ocorrências', 'busca': 'Buscar ônibus ou aluno',
+        'icone': 'alert', 'grupo': 'operacao',
+        'filtros': (('pendentes', 'Pendentes'), ('todas', 'Últimos 30 dias')),
+    },
     'alunos': {
-        'titulo': 'Alunos', 'busca': 'Buscar aluno',
+        'titulo': 'Reservas', 'busca': 'Buscar aluno, responsável, trajeto ou placa',
+        'icone': 'ticket', 'grupo': 'cadastro',
         'filtros': (('todos', 'Todos'), ('sem_vinculo', 'Sem vínculo')),
     },
     'programacoes': {
         'titulo': 'Programações', 'busca': 'Buscar trajeto, ônibus ou motorista',
-        'filtros': (('todas', 'Todas'), ('ativas', 'Ativas'), ('inativas', 'Inativas')),
+        'icone': 'calendar', 'grupo': 'cadastro',
+        'filtros': (('ativas', 'Ativas'), ('inativas', 'Inativas'), ('todas', 'Todas')),
     },
     'trajetos': {
         'titulo': 'Trajetos', 'busca': 'Buscar trajeto',
-        'filtros': (('todos', 'Todos'), ('ativos', 'Ativos'), ('inativos', 'Inativos')),
-    },
-    'ocorrencias': {
-        'titulo': 'Ocorrências', 'busca': 'Buscar ônibus ou aluno',
-        'filtros': (('pendentes', 'Pendentes'), ('todas', 'Últimos 30 dias')),
+        'icone': 'route', 'grupo': 'cadastro',
+        'filtros': (('ativos', 'Ativos'), ('inativos', 'Inativos'), ('todos', 'Todos')),
     },
 }
 
@@ -1535,6 +1541,11 @@ def _alunos_sem_vinculo():
     )
 
 
+def _viagens_do_painel():
+    # Viagens contínuas de demonstração já encerradas ficam só no histórico do mapa.
+    return Viagem.objects.exclude(motivo_extra=MARCA_DEMO, status=Viagem.STATUS_CONCLUIDA)
+
+
 def _ocorrencias_recentes(hoje):
     return OcorrenciaTransporte.objects.filter(viagem__data__gte=hoje - timedelta(days=30))
 
@@ -1551,11 +1562,10 @@ def _busca_programacao(termo, prefixo=''):
 def _itens_gestao(aba, filtro, termo, hoje):
     """Consulta somente a aba aberta; a paginação é aplicada por quem chama."""
     if aba == 'viagens':
-        itens = Viagem.objects.select_related(
+        itens = _viagens_do_painel().select_related(
             'programacao__veiculo', 'programacao__rota', 'programacao__motorista__usuario',
+            'execucao',
         )
-        # Viagens contínuas de demonstração já encerradas ficam só no histórico do mapa.
-        itens = itens.exclude(motivo_extra=MARCA_DEMO, status=Viagem.STATUS_CONCLUIDA)
         if filtro == 'proximas':
             itens = itens.filter(data__gt=hoje, data__lte=hoje + timedelta(days=7))
         elif filtro == 'anteriores':
@@ -1565,12 +1575,29 @@ def _itens_gestao(aba, filtro, termo, hoje):
         elif filtro == 'canceladas':
             itens = itens.filter(status=Viagem.STATUS_CANCELADA, data__gte=hoje - timedelta(days=30))
         else:
-            itens = itens.filter(data=hoje)
+            # O que pede atenção agora vem antes; o que já terminou, por último.
+            itens = itens.filter(data=hoje).order_by(
+                Case(
+                    When(status=Viagem.STATUS_EM_ANDAMENTO, then=0),
+                    When(status=Viagem.STATUS_PROGRAMADA, then=1),
+                    When(status=Viagem.STATUS_CONCLUIDA, then=2),
+                    default=3,
+                ),
+                'horario_saida', 'pk',
+            )
         return itens.filter(_busca_programacao(termo, 'programacao__')) if termo else itens
     if aba == 'alunos':
         itens = _alunos_sem_vinculo() if filtro == 'sem_vinculo' else _alunos_aprovados()
         if termo:
-            itens = itens.filter(nome__icontains=termo)
+            reservas = VinculoTransporte.objects.filter(ativo=True).filter(
+                _busca_programacao(termo, 'programacao__'),
+            )
+            itens = itens.filter(
+                Q(nome__icontains=termo)
+                | Q(responsavel__usuario__first_name__icontains=termo)
+                | Q(responsavel__usuario__last_name__icontains=termo)
+                | Q(pk__in=reservas.values('aluno_id'))
+            )
         return itens.order_by('nome', 'pk').prefetch_related(Prefetch(
             'vinculos_transporte',
             queryset=VinculoTransporte.objects.filter(ativo=True).select_related(
@@ -1591,7 +1618,7 @@ def _itens_gestao(aba, filtro, termo, hoje):
             itens = itens.filter(ativa=filtro == 'ativos')
         return itens.filter(nome__icontains=termo) if termo else itens
     itens = _ocorrencias_recentes(hoje).select_related(
-        'viagem__programacao__veiculo', 'viagem__programacao__rota', 'aluno',
+        'viagem__programacao__veiculo', 'viagem__programacao__rota', 'viagem__execucao', 'aluno',
         'parada_prevista', 'parada_detectada',
     ).order_by('-criada_em', '-pk')
     if filtro == 'pendentes':
@@ -1602,6 +1629,50 @@ def _itens_gestao(aba, filtro, termo, hoje):
             | Q(aluno__nome__icontains=termo)
         )
     return itens
+
+
+def _anotar_lotacao(viagens):
+    """Alunos com reserva no dia de cada viagem, para comparar com a capacidade do ônibus."""
+    if not viagens:
+        return
+    reservas = defaultdict(int)
+    for programacao_id, dia, total in VinculoTransporte.objects.filter(
+        programacao_id__in={viagem.programacao_id for viagem in viagens}, ativo=True,
+        aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+    ).values_list('programacao_id', 'dia_semana').annotate(total=Count('pk')).order_by():
+        reservas[programacao_id, dia] = total
+    for viagem in viagens:
+        viagem.reservados = reservas[viagem.programacao_id, viagem.data.weekday()]
+        capacidade = viagem.programacao.veiculo.capacidade
+        viagem.lotacao_percentual = min(100, round(100 * viagem.reservados / capacidade)) if capacidade else 0
+
+
+def _anotar_impacto(itens, campo, hoje):
+    """O que acontece ao desativar: viagens futuras canceladas e alunos que impedem a ação."""
+    if not itens:
+        return
+    ids = [item.pk for item in itens]
+    # Trajetos agem por meio das suas programações ativas.
+    filtro_programacao = {'pk__in': ids} if campo == 'programacao' else {'rota_id__in': ids, 'ativa': True}
+    dono = {
+        pk: (pk if campo == 'programacao' else rota_id)
+        for pk, rota_id in ProgramacaoTransporte.objects.filter(
+            **filtro_programacao,
+        ).values_list('pk', 'rota_id')
+    }
+    viagens = defaultdict(int)
+    for programacao_id, total in Viagem.objects.filter(
+        programacao_id__in=dono, data__gte=hoje, status=Viagem.STATUS_PROGRAMADA,
+    ).values_list('programacao_id').annotate(total=Count('pk')).order_by():
+        viagens[dono[programacao_id]] += total
+    alunos = defaultdict(set)
+    for programacao_id, aluno_id in VinculoTransporte.objects.filter(
+        programacao_id__in=dono, ativo=True,
+    ).values_list('programacao_id', 'aluno_id'):
+        alunos[dono[programacao_id]].add(aluno_id)
+    for item in itens:
+        item.viagens_futuras = viagens[item.pk]
+        item.alunos_reservados = len(alunos[item.pk])
 
 
 @login_required(login_url='login')
@@ -1626,13 +1697,18 @@ def painel_gestao_transporte(request):
     pendentes = _ocorrencias_recentes(hoje).filter(
         alerta_instituicao=True, instituicao_vista=False,
     ).count()
+    # Cada contador mostra o mesmo que o filtro inicial da aba lista.
+    viagens_hoje = _viagens_do_painel().filter(data=hoje)
     totais = {
-        'viagens': Viagem.objects.filter(data=hoje).count(),
+        'viagens': viagens_hoje.count(),
         'alunos': _alunos_aprovados().count(),
-        'programacoes': ProgramacaoTransporte.objects.count(),
-        'trajetos': RotaPlanejada.objects.count(),
+        'programacoes': ProgramacaoTransporte.objects.filter(ativa=True).count(),
+        'trajetos': RotaPlanejada.objects.filter(ativa=True).count(),
         'ocorrencias': pendentes,
     }
+    situacao_hoje = dict(
+        viagens_hoje.values_list('status').annotate(total=Count('pk')).order_by()
+    )
     contexto = {
         'aba': aba,
         'filtro': filtro,
@@ -1640,10 +1716,34 @@ def painel_gestao_transporte(request):
         'pagina': pagina,
         'busca_placeholder': configuracao['busca'],
         'filtros': configuracao['filtros'],
-        'abas': [(chave, dados['titulo'], totais[chave]) for chave, dados in ABAS_GESTAO.items()],
+        'abas': [
+            {'chave': chave, 'total': totais[chave], **dados} for chave, dados in ABAS_GESTAO.items()
+        ],
+        'icone_aba': configuracao['icone'],
+        'hoje': hoje,
+        'resumo_hoje': {
+            'total': totais['viagens'],
+            # Só as situações presentes, para o resumo caber numa linha.
+            'detalhe': ' · '.join(
+                f'{situacao_hoje[status]} {rotulo if situacao_hoje[status] == 1 else plural}'
+                for status, rotulo, plural in (
+                    (Viagem.STATUS_EM_ANDAMENTO, 'em andamento', 'em andamento'),
+                    (Viagem.STATUS_PROGRAMADA, 'programada', 'programadas'),
+                    (Viagem.STATUS_CONCLUIDA, 'concluída', 'concluídas'),
+                    (Viagem.STATUS_CANCELADA, 'cancelada', 'canceladas'),
+                )
+                if situacao_hoje.get(status)
+            ),
+        },
         'ocorrencias_pendentes': pendentes,
         'alunos_sem_vinculo_transporte': _alunos_sem_vinculo().count(),
     }
+    itens_da_pagina = list(pagina.object_list)
+    if aba == 'viagens':
+        _anotar_lotacao(itens_da_pagina)
+    elif aba in ('programacoes', 'trajetos'):
+        _anotar_impacto(itens_da_pagina, 'programacao' if aba == 'programacoes' else 'rota', hoje)
+    pagina.object_list = itens_da_pagina
     if aba == 'programacoes':
         contexto['veiculos_ativos'] = list(Veiculo.objects.filter(ativo=True).order_by('modelo', 'placa'))
     if aba == 'viagens':
@@ -2168,6 +2268,25 @@ def marcar_ocorrencia_transporte_vista(request, ocorrencia_id):
     if not atualizada:
         return JsonResponse({'erro': 'Alerta não encontrado.'}, status=404)
     return JsonResponse({'ok': True})
+
+
+@login_required(login_url='login')
+def marcar_ocorrencias_transporte_vistas(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return redirect('home')
+    # Só as que o painel mostra como pendentes; as mais antigas continuam como estão.
+    total = _ocorrencias_recentes(timezone.localdate()).filter(
+        alerta_instituicao=True, instituicao_vista=False,
+    ).update(instituicao_vista=True)
+    if total:
+        messages.success(
+            request, f'{total} ocorrência{"s" if total != 1 else ""} marcada{"s" if total != 1 else ""} como vista{"s" if total != 1 else ""}.',
+        )
+    else:
+        messages.info(request, 'Não havia ocorrências pendentes.')
+    return _voltar_painel(request)
 
 
 @login_required(login_url='login')

@@ -34,6 +34,7 @@ urlpatterns = [
     path('painel/gestao/viagens/extra/', views.criar_viagem_extra, name='criar_viagem_extra'),
     path('painel/gestao/viagens/extra/nova/', views.nova_viagem_extra, name='viagem_extra_nova'),
     path('painel/gestao/viagens/<int:viagem_id>/cancelar/', views.cancelar_viagem, name='cancelar_viagem'),
+    path('painel/gestao/ocorrencias/vistas/', views.marcar_ocorrencias_transporte_vistas, name='marcar_ocorrencias_transporte_vistas'),
     path('painel/gestao/ocorrencias/<int:ocorrencia_id>/vista/', views.marcar_ocorrencia_transporte_vista, name='marcar_ocorrencia_transporte_vista'),
     path('painel/gestao/vinculos/<int:vinculo_id>/', views.alterar_vinculo_transporte, name='alterar_vinculo_transporte'),
     path('ocorrencias/<int:ocorrencia_id>/justificar/', views.justificar_ocorrencia_transporte, name='justificar_ocorrencia_transporte'),

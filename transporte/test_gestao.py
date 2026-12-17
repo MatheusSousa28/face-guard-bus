@@ -466,6 +466,118 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.client.force_login(self.motorista_usuario)
         self.assertEqual(self.client.get(url).status_code, 403)
 
+    def test_contador_de_viagens_ignora_as_demonstracoes_encerradas_como_a_lista(self):
+        from transporte.simulacao import MARCA
+
+        hoje = timezone.localdate()
+        Viagem.objects.filter(programacao=self.programacao, data=hoje).delete()
+        Viagem.objects.create(
+            programacao=self.programacao, data=hoje, horario_saida=time(6, 0), extra=True,
+            motivo_extra=MARCA, status=Viagem.STATUS_CONCLUIDA,
+        )
+        self.client.force_login(self.instituicao)
+
+        response = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'viagens'})
+
+        totais = {aba['chave']: aba['total'] for aba in response.context['abas']}
+        self.assertEqual(totais['viagens'], response.context['pagina'].paginator.count)
+        self.assertEqual(response.context['resumo_hoje']['total'], totais['viagens'])
+
+    def test_viagens_de_hoje_mostram_primeiro_as_em_andamento(self):
+        hoje = timezone.localdate()
+        Viagem.objects.filter(data=hoje).delete()
+        concluida = Viagem.objects.create(
+            programacao=self.programacao, data=hoje, horario_saida=time(6, 0),
+            extra=True, motivo_extra='Teste', status=Viagem.STATUS_CONCLUIDA,
+        )
+        programada = Viagem.objects.create(
+            programacao=self.programacao, data=hoje, horario_saida=time(7, 0),
+        )
+        andamento = Viagem.objects.create(
+            programacao=self.programacao, data=hoje, horario_saida=time(8, 0),
+            extra=True, motivo_extra='Teste', status=Viagem.STATUS_EM_ANDAMENTO,
+        )
+        self.client.force_login(self.instituicao)
+
+        response = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'viagens'})
+
+        self.assertEqual(list(response.context['pagina']), [andamento, programada, concluida])
+
+    def test_viagem_mostra_alunos_reservados_no_dia(self):
+        hoje = timezone.localdate()
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=hoje.weekday())
+        Viagem.objects.filter(data=hoje).delete()
+        Viagem.objects.create(programacao=self.programacao, data=hoje, horario_saida=time(7, 0))
+        self.client.force_login(self.instituicao)
+
+        response = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'viagens'})
+
+        viagem = response.context['pagina'][0]
+        self.assertEqual(viagem.reservados, 1)
+        self.assertContains(response, f'1/{self.programacao.veiculo.capacidade}')
+
+    def test_busca_de_reservas_encontra_por_placa_e_responsavel(self):
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=0)
+        self.client.force_login(self.instituicao)
+        url = reverse('painel_gestao_transporte')
+
+        por_placa = self.client.get(url, {'aba': 'alunos', 'q': self.programacao.veiculo.placa})
+        por_responsavel = self.client.get(
+            url, {'aba': 'alunos', 'q': self.aluno_b.responsavel.usuario.first_name},
+        )
+
+        self.assertEqual(list(por_placa.context['pagina']), [self.aluno_a])
+        self.assertIn(self.aluno_b, list(por_responsavel.context['pagina']))
+
+    def test_desativar_mostra_o_impacto_e_bloqueia_com_alunos_reservados(self):
+        hoje = timezone.localdate()
+        self.client.force_login(self.instituicao)
+        url = reverse('painel_gestao_transporte')
+
+        # O painel gera as viagens da semana antes de contar.
+        livre = self.client.get(url, {'aba': 'programacoes'})
+        futuras = Viagem.objects.filter(
+            programacao=self.programacao, data__gte=hoje, status=Viagem.STATUS_PROGRAMADA,
+        ).count()
+        item = next(p for p in livre.context['pagina'] if p.pk == self.programacao.pk)
+        self.assertGreater(futuras, 0)
+        self.assertEqual((item.viagens_futuras, item.alunos_reservados), (futuras, 0))
+        self.assertContains(livre, f'{futuras} viagens programadas a partir de hoje serão canceladas.')
+
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=0)
+        bloqueada = self.client.get(url, {'aba': 'trajetos'})
+        trajeto = next(r for r in bloqueada.context['pagina'] if r.pk == self.programacao.rota_id)
+        self.assertEqual(trajeto.alunos_reservados, 1)
+        self.assertContains(bloqueada, 'Não é possível desativar agora')
+
+    def test_marcar_todas_as_ocorrencias_como_vistas(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=timezone.localdate(), horario_saida=time(7, 0),
+            extra=True, motivo_extra='Teste',
+        )
+        for _ in range(2):
+            OcorrenciaTransporte.objects.create(
+                viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO, alerta_instituicao=True,
+            )
+        url = reverse('marcar_ocorrencias_transporte_vistas')
+
+        self.client.force_login(self.motorista_usuario)
+        self.client.post(url)
+        self.assertEqual(OcorrenciaTransporte.objects.filter(instituicao_vista=False).count(), 2)
+
+        self.client.force_login(self.instituicao)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        response = self.client.post(url)
+
+        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertFalse(OcorrenciaTransporte.objects.filter(instituicao_vista=False).exists())
+
+    def test_dias_da_programacao_sao_resumidos(self):
+        self.programacao.dias_semana = [0, 1, 2, 3, 4]
+        self.assertEqual(self.programacao.dias_resumo, 'Seg a Sex')
+        self.programacao.dias_semana = [5, 0, 2]
+        self.assertEqual(self.programacao.dias_resumo, 'Seg, Qua, Sáb')
+
     def test_acao_volta_para_a_aba_de_origem(self):
         viagem = Viagem.objects.create(
             programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),

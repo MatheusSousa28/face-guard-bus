@@ -1,12 +1,29 @@
-<li class="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-gray-50">
-    <span class="min-w-0 flex-1 basis-48"><strong class="block truncate text-sm text-gray-900">{{ trajeto.nome }}</strong><span class="block truncate text-xs text-gray-500">{{ trajeto.get_sentido_display }} · {{ trajeto.paradas.all|length }} parada{{ trajeto.paradas.all|length|pluralize:"s" }}</span></span>
-    {% if not trajeto.ativa %}<span class="rounded-full px-2.5 py-1 text-xs font-bold bg-gray-200 text-gray-700">Inativo</span>{% endif %}
-    <button type="button" data-abrir  data-titulo="{{ trajeto.nome }}" data-sub="{{ trajeto.get_sentido_display }} · {{ trajeto.paradas.all|length }} parada{{ trajeto.paradas.all|length|pluralize:"s" }}" class="w-28 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">Paradas</button>
+{% with total=trajeto.paradas.all|length %}
+<li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5{% if not trajeto.ativa %} opacity-70{% endif %}">
+    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if not trajeto.ativa %}bg-gray-100 text-gray-500{% elif trajeto.sentido == 'ida' %}bg-blue-50 text-blue-700{% else %}bg-indigo-50 text-indigo-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-route"/></svg></span>
+    <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 class="truncate font-bold text-gray-900">{{ trajeto.nome }}</h2>
+            <span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">{{ trajeto.get_sentido_display }}</span>
+            {% if not trajeto.ativa %}<span class="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-bold text-gray-700">Inativo</span>{% endif %}
+        </div>
+        <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-pin"/></svg>{{ total }} parada{{ total|pluralize }}</span>
+            {% if total %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-flag"/></svg><span class="truncate">{% for parada in trajeto.paradas.all %}{% if forloop.first %}{{ parada.nome }}{% elif forloop.last %} até {{ parada.nome }}{% endif %}{% endfor %}</span></span>{% endif %}
+        </p>
+    </div>
+    <a href="{% url 'editar_rota_planejada' trajeto.pk %}" title="Editar trajeto" aria-label="Editar trajeto {{ trajeto.nome }}" class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50 sm:flex"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
+    <button type="button" data-abrir data-titulo="{{ trajeto.nome }}" data-sub="{{ trajeto.get_sentido_display }} · {{ total }} parada{{ total|pluralize }}" title="Ver paradas" aria-label="Ver paradas do trajeto {{ trajeto.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <template data-gaveta>
-        <ol class="space-y-2 text-sm">{% for parada in trajeto.paradas.all %}<li class="flex gap-3 rounded-lg bg-gray-50 p-3"><b class="text-blue-700">{{ parada.ordem }}</b>{{ parada.nome }}</li>{% endfor %}</ol>
-        <a href="{% url 'editar_rota_planejada' trajeto.pk %}" class="block text-center w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Editar trajeto</a>
-        <form method="post" action="{% url 'alterar_status_rota_planejada' trajeto.pk %}" {% if trajeto.ativa %}data-confirm-title="Desativar trajeto?" data-confirm-message="As programações e viagens futuras serão desativadas."{% endif %}>
-            {% csrf_token %}<button type="submit" class="{% if trajeto.ativa %}w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50{% else %}w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800{% endif %}">{% if trajeto.ativa %}Desativar{% else %}Reativar{% endif %}</button>
-        </form>
+        {% if total %}
+        <ol class="relative space-y-3 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-0.5 before:bg-blue-100">
+            {% for parada in trajeto.paradas.all %}
+            <li class="relative flex items-center gap-3"><span class="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold shadow-sm {% if forloop.first or forloop.last %}bg-blue-600 text-white{% else %}bg-blue-100 text-blue-800{% endif %}">{{ forloop.counter }}</span><span class="min-w-0 flex-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-800">{{ parada.nome }}</span></li>
+            {% endfor %}
+        </ol>
+        {% else %}<p class="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Este trajeto ainda não tem paradas cadastradas.</p>{% endif %}
+        <a href="{% url 'editar_rota_planejada' trajeto.pk %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Editar trajeto</a>
+        {% url 'alterar_status_rota_planejada' trajeto.pk as url_status %}{% include 'transporte/gestao/_desativar.html' with item=trajeto tipo='trajeto' url=url_status ativo=trajeto.ativa busca=trajeto.nome %}
     </template>
 </li>
+{% endwith %}

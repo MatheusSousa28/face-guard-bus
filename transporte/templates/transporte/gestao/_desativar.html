@@ -1,0 +1,21 @@
+{# Desativar ou reativar uma programação ou um trajeto, mostrando antes o que a ação afeta. #}
+{% if ativo %}
+    {% if item.alunos_reservados %}
+    <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <p class="flex items-center gap-2 font-semibold"><svg class="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true"><use href="#i-alert"/></svg>Não é possível desativar agora</p>
+        <p class="mt-1">{{ item.alunos_reservados }} aluno{{ item.alunos_reservados|pluralize }} {{ item.alunos_reservados|pluralize:"tem,têm" }} reserva {% if tipo == 'trajeto' %}nas programações deste trajeto{% else %}nesta programação{% endif %}. Transfira ou remova essas reservas antes.</p>
+        <a href="?aba=alunos&amp;q={{ busca|urlencode }}" class="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 transition hover:bg-amber-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-ticket"/></svg>Ver reservas</a>
+    </div>
+    <button type="button" disabled class="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-400"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pause"/></svg>Desativar {{ tipo }}</button>
+    {% else %}
+    <form method="post" action="{{ url }}" data-confirm-title="Desativar {{ tipo }}?" data-confirm-message="{% if item.viagens_futuras %}{{ item.viagens_futuras }} viage{{ item.viagens_futuras|pluralize:'m,ns' }} programada{{ item.viagens_futuras|pluralize }} a partir de hoje {{ item.viagens_futuras|pluralize:'será cancelada,serão canceladas' }}.{% else %}Não há viagens programadas a partir de hoje.{% endif %}{% if tipo == 'trajeto' %} As programações deste trajeto também serão desativadas.{% endif %}" class="space-y-2">
+        {% csrf_token %}
+        <p class="text-xs text-gray-500">{% if item.viagens_futuras %}Ao desativar, {{ item.viagens_futuras }} viage{{ item.viagens_futuras|pluralize:'m,ns' }} programada{{ item.viagens_futuras|pluralize }} a partir de hoje {{ item.viagens_futuras|pluralize:'será cancelada,serão canceladas' }}.{% else %}Nenhuma viagem programada será afetada.{% endif %}</p>
+        <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pause"/></svg>Desativar {{ tipo }}</button>
+    </form>
+    {% endif %}
+{% else %}
+    <form method="post" action="{{ url }}">
+        {% csrf_token %}<button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-restore"/></svg>Reativar {{ tipo }}</button>
+    </form>
+{% endif %}

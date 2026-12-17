@@ -128,6 +128,17 @@ class ProgramacaoTransporte(models.Model):
             if not self.veiculo.motoristas_autorizados.filter(pk=self.motorista_id).exists():
                 raise ValidationError({'motorista': 'O motorista não está autorizado para este veículo.'})
 
+    @property
+    def dias_resumo(self):
+        """Dias de operação abreviados: 'Seg a Sex' para a semana útil completa."""
+        dias = sorted(set(self.dias_semana or []))
+        if dias == [0, 1, 2, 3, 4]:
+            return 'Seg a Sex'
+        if dias == list(range(7)):
+            return 'Todos os dias'
+        nomes = ('Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom')
+        return ', '.join(nomes[dia] for dia in dias if dia in range(7))
+
     def __str__(self):
         return f'{self.rota} · {self.veiculo} · {self.get_turno_display()}'
 
