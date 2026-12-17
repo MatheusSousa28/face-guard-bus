@@ -33,7 +33,7 @@ from .services import (
 from .previsao import calcular_previsao, prever_pontos
 from usuarios.models import Motorista
 from usuarios.monitoramento import obter_contexto_monitoramento
-from .pedidos import montar_opcoes
+from .pedidos import ler_vinculos, montar_opcoes
 from alunos.models import Aluno
 from django.contrib import messages
 from django.db import transaction
@@ -1748,47 +1748,7 @@ def vincular_aluno_transporte(request):
             messages.error(request, 'Selecione o turno de estudo do aluno.')
             return redirect(request.path)
         try:
-            dados = json.loads(request.POST.get('vinculos_transporte', ''))
-            if not isinstance(dados, list) or not dados:
-                raise ValidationError('Selecione ao menos um dia com viagem de ida ou de volta.')
-            atribuicoes = {}
-            turnos_esperados = {
-                'manha': {'ida': 'manha', 'volta': 'manha'},
-                'tarde': {'ida': 'tarde', 'volta': 'tarde'},
-                'noite': {'ida': 'noite', 'volta': 'noite'},
-                'integral_manha_tarde': {'ida': 'manha', 'volta': 'tarde'},
-                'integral_tarde_noite': {'ida': 'tarde', 'volta': 'noite'},
-            }
-            for item in dados:
-                dia = int(item['dia_semana'])
-                programacao = ProgramacaoTransporte.objects.select_related(
-                    'rota', 'veiculo',
-                ).get(
-                    pk=int(item['programacao_id']),
-                    ativa=True,
-                    rota__ativa=True,
-                    veiculo__ativo=True,
-                )
-                sentido = programacao.rota.sentido
-                if sentido not in {'ida', 'volta'}:
-                    raise ValidationError('O sentido da programação é inválido.')
-                if dia not in programacao.dias_semana:
-                    raise ValidationError('Uma programação selecionada não opera no dia indicado.')
-                if programacao.turno != turnos_esperados[turno_estudo][sentido]:
-                    raise ValidationError(
-                        f'O turno da programação de {sentido} não corresponde ao turno do aluno.'
-                    )
-                chave = (dia, sentido)
-                if chave in atribuicoes:
-                    raise ValidationError('Selecione uma programação por sentido em cada dia.')
-                atribuicoes[chave] = (
-                    programacao,
-                    int(item['ponto_embarque_id']),
-                    int(item['ponto_desembarque_id']),
-                )
-            if len(atribuicoes) != len(dados):
-                raise ValidationError('Há programações repetidas na seleção.')
-
+            atribuicoes = ler_vinculos(request.POST.get('vinculos_transporte'), turno_estudo)
             with transaction.atomic():
                 aluno = Aluno.objects.select_for_update().get(
                     pk=aluno.pk, is_aprovado=True, deleted_at__isnull=True,
@@ -1799,8 +1759,8 @@ def vincular_aluno_transporte(request):
                         'O turno do aluno não pode ser alterado enquanto houver outras reservas ativas.'
                     )
                 veiculos_reservados = set(aluno.veiculos.values_list('pk', flat=True))
-                for (dia, _), (programacao, embarque_id, desembarque_id) in sorted(
-                    atribuicoes.items(),
+                for (dia, _), (programacao, embarque, desembarque) in sorted(
+                    atribuicoes.items(), key=lambda par: par[0],
                 ):
                     if vinculos_existentes.filter(
                         dia_semana=dia,
@@ -1809,10 +1769,6 @@ def vincular_aluno_transporte(request):
                         raise ValidationError(
                             'O aluno já possui uma reserva neste sentido e dia. Use a transferência no painel.'
                         )
-                    embarque = programacao.rota.paradas.filter(pk=embarque_id).first()
-                    desembarque = programacao.rota.paradas.filter(pk=desembarque_id).first()
-                    if not embarque or not desembarque:
-                        raise ValidationError('Escolha paradas pertencentes ao trajeto selecionado.')
                     criar_vinculo_transporte(
                         aluno=aluno,
                         programacao=programacao,

@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from alunos.models import Aluno
 from transporte.models import ParadaRota, ProgramacaoTransporte, RotaPlanejada, Veiculo
-from transporte.pedidos import ler_pedido, montar_opcoes
+from transporte.pedidos import ler_pedido, ler_vinculos, montar_opcoes
 from usuarios.models import Instituicao, Motorista, Responsavel, Usuario
 
 
@@ -54,7 +54,8 @@ class PedidoDeTransporteTests(TestCase):
         trajeto = opcoes['trajetos'][programacao['trajeto']]
         self.assertEqual(len(trajeto['caminho']), len(programacao['paradas']))
         self.assertTrue(all('lat' in parada and 'lng' in parada for parada in programacao['paradas']))
-        self.assertNotIn('saida', programacao)
+        self.assertNotIn('veiculo', programacao)
+        self.assertNotIn('ocupacao', programacao)
 
     def test_pedido_so_de_ida_guarda_o_local(self):
         turno, pedido = self.pedido(ponto_ida=str(self.casa.pk))
@@ -94,3 +95,93 @@ class PedidoDeTransporteTests(TestCase):
         })
 
         self.assertRedirects(resposta, reverse('analisar_aluno_pendente', args=(self.aluno.pk,)))
+
+    def test_pedido_recusa_a_escola_como_ponto(self):
+        with self.assertRaises(ValidationError):
+            self.pedido(ponto_ida=str(self.escola.pk))
+
+    def viagem(self, programacao=None, embarque=None, desembarque=None, dia=0):
+        return {
+            'dia_semana': dia, 'programacao_id': (programacao or self.programacao).pk,
+            'ponto_embarque_id': (embarque or self.casa).pk, 'ponto_desembarque_id': (desembarque or self.escola).pk,
+        }
+
+    def volta(self, saida):
+        rota = RotaPlanejada.objects.create(nome='Linha volta', sentido='volta')
+        escola = ParadaRota.objects.create(rota=rota, nome='Escola', ordem=1, latitude=-15.80, longitude=-47.90)
+        casa = ParadaRota.objects.create(rota=rota, nome='Praça', ordem=2, latitude=-15.70, longitude=-47.80)
+        programacao = ProgramacaoTransporte.objects.create(
+            veiculo=self.programacao.veiculo, rota=rota, motorista=self.programacao.motorista, turno='manha',
+            horario_saida=saida, duracao_minutos=40, dias_semana=[0],
+        )
+        return programacao, escola, casa
+
+    def test_vinculos_validos_trazem_os_pontos(self):
+        escolhas = ler_vinculos(json.dumps([self.viagem()]), 'manha')
+
+        self.assertEqual(escolhas[0, 'ida'], (self.programacao, self.casa, self.escola))
+
+    def test_vinculos_recusam_dados_incoerentes(self):
+        volta, escola_volta, casa_volta = self.volta(time(12, 0))
+        invalidos = {
+            'texto quebrado': '{',
+            'lista vazia': '[]',
+            'item que não é objeto': json.dumps([1]),
+            'campo booleano': json.dumps([{**self.viagem(), 'dia_semana': True}]),
+            'dia em que a linha não roda': json.dumps([self.viagem(dia=1)]),
+            'linha inexistente': json.dumps([{**self.viagem(), 'programacao_id': 999999}]),
+            'escola como ponto da ida': json.dumps([self.viagem(embarque=self.escola)]),
+            'desembarque antes do embarque': json.dumps([self.viagem(embarque=self.escola, desembarque=self.casa)]),
+            'escola como ponto da volta': json.dumps([self.viagem(volta, escola_volta, escola_volta)]),
+            'parada de outro trajeto': json.dumps([self.viagem(desembarque=casa_volta)]),
+            'duas linhas no mesmo sentido e dia': json.dumps([self.viagem(), self.viagem()]),
+        }
+        for caso, texto in invalidos.items():
+            with self.subTest(caso), self.assertRaises(ValidationError):
+                ler_vinculos(texto, 'manha')
+        with self.assertRaises(ValidationError):
+            ler_vinculos(json.dumps([self.viagem()]), 'tarde')
+
+    def test_volta_nao_pode_sair_antes_de_a_ida_chegar(self):
+        cedo, escola, casa = self.volta(time(7, 20))
+        with self.assertRaisesMessage(ValidationError, 'antes de a linha de ida chegar'):
+            ler_vinculos(json.dumps([self.viagem(), self.viagem(cedo, escola, casa)]), 'manha')
+
+        tarde, escola, casa = self.volta(time(12, 0))
+        self.assertEqual(len(ler_vinculos(json.dumps([self.viagem(), self.viagem(tarde, escola, casa)]), 'manha')), 2)
+
+    def test_linha_com_onibus_inativo_nao_pode_ser_reservada(self):
+        Veiculo.objects.filter(pk=self.programacao.veiculo_id).update(ativo=False)
+
+        with self.assertRaisesMessage(ValidationError, 'não está mais disponível'):
+            ler_vinculos(json.dumps([self.viagem()]), 'manha')
+
+    def test_pedido_recusa_dia_sem_linha_no_ponto(self):
+        dados = QueryDict(mutable=True)
+        dados.update({'turno_estudo': 'manha', 'ponto_ida': str(self.casa.pk)})
+        dados.setlist('dias', ['0', '2'])
+
+        with self.assertRaisesMessage(ValidationError, 'quarta'):
+            ler_pedido(dados)
+
+    def test_pedido_guarda_a_linha_e_as_mudancas_do_dia(self):
+        _, pedido = self.pedido(
+            ponto_ida=str(self.casa.pk), linha_ida=str(self.programacao.pk),
+            excecoes=json.dumps({'0-ida': self.casa.pk}),
+        )
+
+        self.assertEqual(pedido['linhas'], {'ida': self.programacao.pk})
+        self.assertEqual(pedido['excecoes']['0-ida']['nome'], 'Praça')
+
+    def test_pedido_recusa_linha_ou_mudanca_incoerente(self):
+        invalidos = {
+            'linha que não existe': {'linha_ida': '999999'},
+            'mudança em dia não marcado': {'excecoes': json.dumps({'3-ida': 'nao'})},
+            'mudança em sentido não usado': {'excecoes': json.dumps({'0-volta': 'nao'})},
+            'mudança para a escola': {'excecoes': json.dumps({'0-ida': self.escola.pk})},
+            'mudanças que não são objeto': {'excecoes': '[1]'},
+            'nenhum dia com transporte': {'excecoes': json.dumps({'0-ida': 'nao'})},
+        }
+        for caso, valores in invalidos.items():
+            with self.subTest(caso), self.assertRaises(ValidationError):
+                self.pedido(ponto_ida=str(self.casa.pk), **valores)

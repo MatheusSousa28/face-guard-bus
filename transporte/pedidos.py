@@ -3,6 +3,7 @@
 A escola não é cadastrada: é a última parada da ida e a primeira da volta.
 """
 
+import json
 from collections import defaultdict
 from math import cos, hypot, radians
 
@@ -19,6 +20,7 @@ TURNOS_POR_ESTUDO = {
     'integral_manha_tarde': {'ida': 'manha', 'volta': 'tarde'},
     'integral_tarde_noite': {'ida': 'tarde', 'volta': 'noite'},
 }
+NOMES_DIAS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
 # Paradas de trajetos diferentes a esta distância são o mesmo ponto para a família.
 MESMO_PONTO_METROS = 150
 
@@ -92,9 +94,13 @@ def montar_opcoes(com_vagas=True):
             'id': programacao.pk, 'sentido': sentido, 'turno': programacao.turno,
             'dias': programacao.dias_semana, 'paradas': itens, 'trajeto': programacao.rota.pk,
         }
+        # Nome, horário e duração ajudam a família a escolher; ônibus e lotação ficam com a escola.
+        item.update(
+            rota=programacao.rota.nome, saida=programacao.horario_saida.strftime('%H:%M'),
+            duracao=programacao.duracao_minutos,
+        )
         if com_vagas:
             item.update(
-                rota=programacao.rota.nome, saida=programacao.horario_saida.strftime('%H:%M'),
                 veiculo=programacao.veiculo.placa, capacidade=programacao.veiculo.capacidade,
                 ocupacao=ocupacao[programacao.pk],
             )
@@ -102,8 +108,31 @@ def montar_opcoes(com_vagas=True):
     return {'programacoes': dados, 'pontos': pontos, 'trajetos': trajetos}
 
 
+def _pontos_do_aluno(programacao):
+    """Paradas em que o aluno pode subir ou descer: todas menos a escola."""
+    paradas = list(programacao.rota.paradas.all())
+    return paradas[:-1] if programacao.rota.sentido == 'ida' else paradas[1:]
+
+
+def _local(parada):
+    return {'nome': parada.nome, 'lat': float(parada.latitude), 'lng': float(parada.longitude)}
+
+
+def _passa_perto(programacao, parada):
+    posicao = (float(parada.latitude), float(parada.longitude))
+    return any(
+        _distancia(posicao, (float(p.latitude), float(p.longitude))) <= MESMO_PONTO_METROS
+        for p in _pontos_do_aluno(programacao)
+    )
+
+
 def ler_pedido(dados):
-    """Valida o pedido enviado pelo responsável. Devolve (turno de estudo, pedido)."""
+    """Valida o pedido enviado pelo responsável. Devolve (turno de estudo, pedido).
+
+    Além do ponto de cada sentido, o pedido guarda a linha preferida (`linhas`) e as
+    mudanças de dias específicos (`excecoes`): 'nao' quando o aluno não usa o ônibus
+    naquele dia e sentido, ou o local do outro ponto.
+    """
     turno = dados.get('turno_estudo', '')
     if turno not in dict(Aluno.TURNOS_ESTUDO):
         raise ValidationError('Selecione o turno de estudo do aluno.')
@@ -113,23 +142,138 @@ def ler_pedido(dados):
         dias = []
     if not dias or any(dia not in range(7) for dia in dias):
         raise ValidationError('Marque os dias em que o aluno vai usar o transporte.')
-    pedido = {'dias': dias, 'ida': None, 'volta': None}
+    linhas = {
+        sentido: list(programacoes_disponiveis().filter(
+            turno=TURNOS_POR_ESTUDO[turno][sentido], rota__sentido=sentido,
+        ))
+        for sentido in ('ida', 'volta')
+    }
+
+    def parada_escolhida(sentido, escolhido):
+        return next((
+            parada for programacao in linhas[sentido] for parada in _pontos_do_aluno(programacao)
+            if str(parada.pk) == str(escolhido)
+        ), None)
+
+    pedido = {'dias': dias, 'ida': None, 'volta': None, 'linhas': {}, 'excecoes': {}}
+    paradas = {}
     for sentido in ('ida', 'volta'):
         escolhido = dados.get(f'ponto_{sentido}', '')
         if not escolhido:
             continue
-        parada = next((
-            parada
-            for programacao in programacoes_disponiveis().filter(
-                turno=TURNOS_POR_ESTUDO[turno][sentido], rota__sentido=sentido,
-            )
-            for parada in programacao.rota.paradas.all() if str(parada.pk) == escolhido
-        ), None)
-        if parada is None:
+        paradas[sentido] = parada_escolhida(sentido, escolhido)
+        if paradas[sentido] is None:
             raise ValidationError('Escolha um ponto que atenda o turno do aluno.')
-        pedido[sentido] = {
-            'nome': parada.nome, 'lat': float(parada.latitude), 'lng': float(parada.longitude),
-        }
-    if not pedido['ida'] and not pedido['volta']:
+        pedido[sentido] = _local(paradas[sentido])
+    if not paradas:
         raise ValidationError('Escolha o ponto do aluno para a ida, para a volta ou para as duas.')
+
+    try:
+        excecoes = json.loads(dados.get('excecoes') or '{}')
+    except ValueError:
+        excecoes = None
+    if not isinstance(excecoes, dict):
+        raise ValidationError('As mudanças de dias específicos são inválidas.')
+    paradas_do_dia = {}
+    for chave, valor in excecoes.items():
+        dia, _, sentido = str(chave).partition('-')
+        if not dia.isdigit() or int(dia) not in dias or sentido not in paradas:
+            raise ValidationError('Há uma mudança para um dia ou sentido que não foi marcado.')
+        if valor == 'nao':
+            pedido['excecoes'][f'{int(dia)}-{sentido}'] = 'nao'
+            continue
+        parada = parada_escolhida(sentido, valor)
+        if parada is None:
+            raise ValidationError('Escolha um ponto que atenda o turno do aluno no dia alterado.')
+        paradas_do_dia[int(dia), sentido] = parada
+        pedido['excecoes'][f'{int(dia)}-{sentido}'] = _local(parada)
+
+    # Cada dia e sentido usado precisa de uma linha que rode no dia e passe no ponto daquele dia.
+    usados = 0
+    for sentido, parada in paradas.items():
+        faltam = []
+        for dia in dias:
+            if pedido['excecoes'].get(f'{dia}-{sentido}') == 'nao':
+                continue
+            ponto = paradas_do_dia.get((dia, sentido), parada)
+            if any(dia in p.dias_semana and _passa_perto(p, ponto) for p in linhas[sentido]):
+                usados += 1
+            else:
+                faltam.append(NOMES_DIAS[dia])
+        if faltam:
+            raise ValidationError(
+                f'Nenhuma linha de {sentido} passa no ponto escolhido em: {", ".join(faltam)}. '
+                'Desmarque esses dias ou escolha outro ponto.'
+            )
+    if not usados:
+        raise ValidationError('Nenhum dia ficou com transporte.')
+
+    for sentido, parada in paradas.items():
+        escolhida = dados.get(f'linha_{sentido}', '')
+        if not escolhida:
+            continue
+        programacao = next((p for p in linhas[sentido] if str(p.pk) == str(escolhida)), None)
+        if programacao is None or not _passa_perto(programacao, parada):
+            raise ValidationError(f'A linha de {sentido} escolhida não passa no ponto do aluno.')
+        pedido['linhas'][sentido] = programacao.pk
     return turno, pedido
+
+
+def ler_vinculos(texto, turno):
+    """Valida as viagens montadas pela instituição.
+
+    Devolve {(dia, sentido): (programação, embarque, desembarque)}.
+    """
+    try:
+        itens = json.loads(texto or '')
+    except ValueError:
+        raise ValidationError('Os dados das viagens são inválidos.')
+    if not isinstance(itens, list) or not itens:
+        raise ValidationError('Defina ao menos uma viagem de ida ou de volta.')
+    if turno not in TURNOS_POR_ESTUDO:
+        raise ValidationError('Selecione o turno de estudo do aluno.')
+    disponiveis = {p.pk: p for p in programacoes_disponiveis()}
+    escolhas = {}
+    for item in itens:
+        try:
+            if not isinstance(item, dict) or any(isinstance(item.get(c), bool) for c in item):
+                raise TypeError
+            dia = int(item['dia_semana'])
+            programacao_id = int(item['programacao_id'])
+            embarque_id = int(item['ponto_embarque_id'])
+            desembarque_id = int(item['ponto_desembarque_id'])
+        except (KeyError, TypeError, ValueError):
+            raise ValidationError('Os dados das viagens são inválidos.')
+        programacao = disponiveis.get(programacao_id)
+        if programacao is None:
+            raise ValidationError('Uma linha selecionada não está mais disponível.')
+        sentido = programacao.rota.sentido
+        if sentido not in TURNOS_POR_ESTUDO[turno]:
+            raise ValidationError('O sentido da linha selecionada é inválido.')
+        if dia not in programacao.dias_semana:
+            raise ValidationError('Uma linha selecionada não roda no dia informado.')
+        if programacao.turno != TURNOS_POR_ESTUDO[turno][sentido]:
+            raise ValidationError(f'A linha de {sentido} não corresponde ao turno de estudo do aluno.')
+        if (dia, sentido) in escolhas:
+            raise ValidationError('Escolha apenas uma linha por sentido em cada dia.')
+        paradas = list(programacao.rota.paradas.all())
+        por_id = {parada.pk: parada for parada in paradas}
+        embarque, desembarque = por_id.get(embarque_id), por_id.get(desembarque_id)
+        if not embarque or not desembarque:
+            raise ValidationError('Escolha pontos que pertençam ao trajeto da linha selecionada.')
+        if embarque.ordem >= desembarque.ordem:
+            raise ValidationError('O desembarque precisa vir depois do embarque no trajeto.')
+        # A escola é o fim da ida e o começo da volta: não serve de ponto do aluno.
+        if (embarque if sentido == 'ida' else desembarque) == (paradas[-1] if sentido == 'ida' else paradas[0]):
+            raise ValidationError('O ponto do aluno não pode ser a escola.')
+        escolhas[dia, sentido] = (programacao, embarque, desembarque)
+    # Com ida e volta no mesmo dia, a volta não pode sair antes de a ida chegar.
+    for (dia, sentido), (volta, _, _) in escolhas.items():
+        ida = escolhas.get((dia, 'ida'))
+        if sentido != 'volta' or not ida:
+            continue
+        inicio = ida[0].horario_saida
+        chegada = inicio.hour * 60 + inicio.minute + ida[0].duracao_minutos
+        if volta.horario_saida.hour * 60 + volta.horario_saida.minute < chegada:
+            raise ValidationError('A linha de volta sai antes de a linha de ida chegar à escola.')
+    return escolhas

@@ -39,14 +39,14 @@
 
     <dialog data-dialogo-mapa aria-labelledby="mapa-ponto-titulo" class="m-auto w-[min(76rem,96vw)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/70">
         <div class="flex max-h-[94vh] flex-col lg:h-[min(50rem,94vh)]">
-            <header class="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
+            <header class="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-5 sm:py-4">
                 <div class="min-w-0">
-                    <h2 id="mapa-ponto-titulo" data-titulo-mapa class="font-display text-lg font-bold text-gray-900">Escolha o ponto</h2>
-                    <p data-subtitulo-mapa class="text-sm text-gray-600">Toque em um ponto para ver os trajetos que passam por ele.</p>
+                    <h2 id="mapa-ponto-titulo" data-titulo-mapa class="font-display text-base font-bold leading-snug text-gray-900 sm:text-lg">Escolha o ponto</h2>
+                    <p data-subtitulo-mapa class="mt-0.5 text-xs text-gray-600 sm:text-sm">Toque em um ponto para ver os trajetos que passam por ele.</p>
                 </div>
-                <button type="button" data-fechar-mapa aria-label="Fechar" title="Fechar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-300 text-2xl leading-none text-gray-700 transition hover:bg-gray-100">×</button>
+                <button type="button" data-fechar-mapa aria-label="Fechar" title="Fechar" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-300 text-2xl leading-none text-gray-700 transition hover:bg-gray-100">×</button>
             </header>
-            <div data-corpo-mapa class="mapa-corpo min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div data-corpo-mapa class="mapa-corpo min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5">
                 <div class="mapa-area relative">
                     <div data-mapa class="relative z-0 h-[45vh] min-h-[18rem] w-full rounded-xl border border-gray-200"></div>
                     <button type="button" data-expandir-mapa aria-pressed="false" class="absolute bottom-3 left-3 z-[500] hidden items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 shadow-md transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 lg:inline-flex"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg><span data-rotulo-expandir>Expandir mapa</span></button>
@@ -56,25 +56,23 @@
                     <div data-legenda class="mt-3 rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-600"></div>
                 </div>
             </div>
-            <footer class="flex flex-col-reverse gap-2 border-t border-gray-100 px-5 py-3 sm:flex-row sm:justify-end">
-                <button type="button" data-fechar-mapa class="rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button>
-                <button type="button" data-usar-ponto disabled class="rounded-lg bg-blue-700 px-5 py-2.5 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">Usar este ponto</button>
+            <footer class="grid grid-cols-2 gap-2 border-t border-gray-100 px-4 py-3 sm:flex sm:justify-end sm:px-5">
+                <button type="button" data-fechar-mapa class="rounded-lg bg-gray-100 px-3 py-2.5 text-sm sm:px-5 sm:text-base font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button>
+                <button type="button" data-usar-ponto disabled class="rounded-lg bg-blue-700 px-3 py-2.5 text-sm sm:px-5 sm:text-base font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">Usar este ponto</button>
             </footer>
         </div>
     </dialog>
 
-    {% if modo == 'vinculo' %}
     <section data-area-linhas hidden>
         <h2 class="font-display text-lg font-bold text-gray-900">Linhas</h2>
-        <p class="mt-1 text-sm text-gray-600">Já vem sugerida a linha que atende mais dias e tem mais vagas.</p>
+        <p class="mt-1 text-sm text-gray-600">{% if modo == 'vinculo' %}Já vem sugerida a linha que atende mais dias e tem mais vagas.{% else %}Já vem sugerida a linha que atende mais dias. A escola confirma a vaga ao aprovar o cadastro.{% endif %}</p>
         <div data-linhas class="mt-3 grid gap-3 sm:grid-cols-2"></div>
-        <details class="group mt-4 rounded-xl border border-gray-200 p-4">
-            <summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-calendar"/></svg></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-gray-900">Algum dia é diferente</span><span class="block text-xs text-gray-500">Troque o ponto de um dia sem mudar os outros.</span></span><span data-dias-alterados class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 empty:hidden"></span><span class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary>
+        <details class="group mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
+            <summary class="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-calendar"/></svg></span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-gray-900">Algum dia é diferente</span><span class="block text-xs text-gray-500">Troque o ponto de um dia sem mudar os outros.</span><span data-dias-alterados class="mt-1.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 empty:hidden"></span></span><span class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary>
             <div data-excecoes class="mt-4 space-y-2"></div>
         </details>
-        <div data-resumo class="mt-4 rounded-xl bg-slate-50 p-4" aria-live="polite"></div>
+        <div data-resumo class="mt-4 rounded-xl bg-slate-50 p-3 sm:p-4" aria-live="polite"></div>
     </section>
-    {% endif %}
     <p data-erro class="rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert" hidden></p>
     <div data-saida></div>
 </div>
@@ -139,12 +137,17 @@
     const linhasDoTurno = sentido => programacoes.filter(p => p.sentido === sentido && p.turno === TURNOS[estado.turno]?.[sentido]);
     const pontosDe = sentido => [...new Set(linhasDoTurno(sentido).flatMap(p => p.paradas.map(x => x.ponto)).filter(x => x !== null))];
     const sentidosUsados = () => SENTIDOS.filter(s => estado.usa[s]);
-    const pontoDe = sentido => estado.outro || !estado.usa.ida ? estado.ponto[sentido] : estado.ponto.ida;
+    // O ponto escolhido fica guardado ao trocar o turno, mas só vale se alguma linha do turno passar nele.
+    const pontoDe = sentido => {
+        const ponto = estado.outro || !estado.usa.ida ? estado.ponto[sentido] : estado.ponto.ida;
+        return ponto !== null && pontosDe(sentido).includes(ponto) ? ponto : null;
+    };
     const paradaEm = (programacao, ponto) => programacao.paradas.find(x => x.ponto !== null && x.ponto === ponto);
     // Na ida o aluno desce na escola (última parada); na volta embarca nela (primeira).
     const trecho = (programacao, parada) => programacao.sentido === 'ida'
         ? [parada, programacao.paradas.at(-1)] : [programacao.paradas[0], parada];
     function vagas(programacao, parada, dia) {
+        if (programacao.capacidade === undefined) return Infinity;
         const [de, ate] = trecho(programacao, parada);
         const usados = (programacao.ocupacao?.[dia] || []).filter((_, i) =>
             programacao.paradas[i].ordem >= de.ordem && programacao.paradas[i + 1].ordem <= ate.ordem);
@@ -159,6 +162,7 @@
             return {programacao, parada, dias, livres: dias.length ? Math.min(...dias.map(dia => vagas(programacao, parada, dia))) : 0};
         }).filter(Boolean).sort((a, b) => b.dias.length - a.dias.length || b.livres - a.livres);
     }
+    const minutos = hora => { const [h, m] = String(hora || '0:0').split(':').map(Number); return h * 60 + m; };
     /* Linha de um dia: parte do ponto do dia (o padrão ou o trocado) e prefere a linha escolhida no cartão.
        Com pontoForcado, simula a troca sem gravar, para avisar antes que a linha vai mudar. */
     function linhaDoDia(dia, sentido, pontoForcado) {
@@ -169,9 +173,13 @@
         }
         const padrao = pontoDe(sentido);
         const ponto = pontoForcado !== undefined ? pontoForcado : troca?.ponto ?? padrao;
+        // A volta só serve se sair depois de a ida do mesmo dia chegar à escola.
+        const ida = sentido === 'volta' && estado.usa.ida ? linhaDoDia(dia, 'ida') : null;
+        const chegada = ida?.programacao ? minutos(ida.programacao.saida) + (ida.programacao.duracao || 0) : null;
         const opcoes = ponto === null ? [] : linhasDoTurno(sentido)
             .map(programacao => ({programacao, parada: paradaEm(programacao, ponto)}))
             .filter(o => o.parada && atende(o.programacao, o.parada, dia))
+            .filter(o => chegada === null || !o.programacao.saida || minutos(o.programacao.saida) >= chegada)
             .sort((a, b) => vagas(b.programacao, b.parada, dia) - vagas(a.programacao, a.parada, dia));
         const escolhida = opcoes.find(o => o.programacao.id === estado.linha[sentido]) || opcoes[0];
         return {dia, sentido, ponto, trocado: ponto !== padrao, programacao: escolhida?.programacao, parada: escolhida?.parada || null};
@@ -417,10 +425,11 @@
     const nomeLinha = programacao => programacao.rota;
     // Duas linhas do mesmo trajeto só se distinguem pelo ônibus.
     const nomeEntre = (programacao, outras) => outras.some(o => o && o.id !== programacao.id && o.rota === programacao.rota)
-        ? `${programacao.rota} (ônibus ${programacao.veiculo})` : programacao.rota;
+        ? `${programacao.rota} (${programacao.veiculo ? `ônibus ${programacao.veiculo}` : `saída ${programacao.saida}`})` : programacao.rota;
     function detalheLinha(linha) {
-        if (!linha.dias.length) return {texto: 'Sem vaga ou sem viagem nos dias marcados', ok: false};
+        if (!linha.dias.length) return {texto: vinculo ? 'Sem vaga ou sem viagem nos dias marcados' : 'Não roda nos dias marcados', ok: false};
         const faltam = [...estado.dias].sort().filter(dia => !linha.dias.includes(dia)).map(dia => NOMES[dia]);
+        if (!vinculo) return {texto: faltam.length ? `Não atende ${faltam.join(', ')}` : 'Atende todos os dias marcados', ok: !faltam.length};
         return {texto: `Ônibus ${linha.programacao.veiculo} · ${linha.livres} ${linha.livres === 1 ? 'vaga' : 'vagas'}${faltam.length ? ` · não atende ${faltam.join(', ')}` : ''}`, ok: !faltam.length};
     }
     function desenharMapaLinhas(enquadrar) {
@@ -455,7 +464,7 @@
     function desenharInfoLinhas(linhas, foco) {
         q('[data-info-ponto]').innerHTML = `<p class="text-xs font-bold uppercase tracking-wide text-slate-400">Linhas que passam no ponto</p><ul class="lista-linhas mt-2 grid gap-2 sm:grid-cols-2">${linhas.map((linha, i) => {
             const ativa = linha === foco, {texto, ok} = detalheLinha(linha);
-            return `<li><button type="button" data-linha-mapa="${linha.programacao.id}" aria-pressed="${ativa}" class="flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${ativa ? 'border-blue-600 bg-white ring-1 ring-blue-600' : 'border-gray-200 bg-white opacity-70 hover:border-blue-400 hover:opacity-100'}"><i class="h-1.5 w-7 shrink-0 rounded" style="background:${corDaLinha(linha.programacao.sentido, linha.programacao.id)}"></i><span class="min-w-0 flex-1"><b class="block truncate text-slate-900">${seguro(nomeEntre(linha.programacao, linhas.map(l => l.programacao)))}</b><span class="block text-xs text-slate-500">Saída ${seguro(linha.programacao.saida)}</span><span class="block text-xs font-semibold ${ok ? 'text-emerald-700' : 'text-amber-700'}">${seguro(texto)}</span></span>${ativa ? ico('check-circle', 'h-5 w-5 shrink-0 text-blue-700') : ''}</button></li>`;
+            return `<li><button type="button" data-linha-mapa="${linha.programacao.id}" aria-pressed="${ativa}" class="flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${ativa ? 'border-blue-600 bg-white ring-1 ring-blue-600' : 'border-gray-200 bg-white opacity-70 hover:border-blue-400 hover:opacity-100'}"><i class="h-1.5 w-7 shrink-0 rounded" style="background:${corDaLinha(linha.programacao.sentido, linha.programacao.id)}"></i><span class="min-w-0 flex-1"><b class="block truncate text-slate-900">${seguro(vinculo ? nomeEntre(linha.programacao, linhas.map(l => l.programacao)) : nomeLinha(linha.programacao))}</b><span class="block text-xs text-slate-500">Saída ${seguro(linha.programacao.saida)}</span><span class="block text-xs font-semibold ${ok ? 'text-emerald-700' : 'text-amber-700'}">${seguro(texto)}</span></span>${ativa ? ico('check-circle', 'h-5 w-5 shrink-0 text-blue-700') : ''}</button></li>`;
         }).join('')}</ul>`;
     }
     function abrirLinhas(sentido) {
@@ -534,7 +543,7 @@
             // Sem pontos separados, trocar num sentido troca os dois, como no campo principal.
             const campo = ambos && !estado.outro ? 'ida' : sentido;
             const trocar = `<button type="button" data-trocar-dia="${dia}:${campo}" aria-label="Trocar o ponto de ${tipo === 'board' ? 'embarque' : 'desembarque'} de ${NOMES_LONGOS[dia].toLowerCase()}" class="group/trocar flex w-full items-center gap-2 rounded-lg text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">${colunaIcone(pinoHtml(tipo))}<span class="min-w-0 flex-1"><span class="block text-[11px] font-semibold uppercase tracking-wide text-gray-400">${tipo === 'board' ? 'Embarque' : 'Desembarque'}</span><span class="block truncate font-semibold text-gray-900">${r.ponto === null ? 'Escolher no mapa' : seguro(pontos[r.ponto].nome)}</span></span><span class="shrink-0 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 transition group-hover/trocar:bg-blue-50">Trocar</span></button>`;
-            if (!r.programacao) return `<div class="rounded-lg bg-slate-50 p-3">${cabecalho}<p class="mt-2 text-sm font-semibold text-red-700">Nenhuma linha com vaga neste dia passa no ponto.</p><div class="mt-3">${trocar}</div></div>`;
+            if (!r.programacao) return `<div class="rounded-lg bg-slate-50 p-3">${cabecalho}<p class="mt-2 text-sm font-semibold text-red-700">${vinculo ? 'Nenhuma linha com vaga neste dia passa no ponto.' : 'Nenhuma linha deste dia passa no ponto.'}</p><div class="mt-3">${trocar}</div></div>`;
             const escola = escolaDe(r.programacao, sentido);
             const naEscola = localHtml('escola', sentido === 'ida' ? 'Desembarque' : 'Embarque', escola.nome);
             return `<div class="rounded-lg bg-slate-50 p-3">${cabecalho}<div class="mt-2">${linhaHtml(sentido, r.programacao)}</div>${selo}<div class="mt-3 grid gap-2">${sentido === 'ida' ? trocar + naEscola : naEscola + trocar}</div></div>`;
@@ -551,7 +560,7 @@
         const aberto = diasAbertos.has(dia);
         const cartao = el('div', `overflow-hidden rounded-xl border bg-white text-sm ${aberto ? 'border-blue-300' : 'border-gray-200'}`);
         cartao.innerHTML = `<button type="button" data-abrir-dia="${dia}" aria-expanded="${aberto}" class="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"><span class="min-w-0 flex-1"><span class="block font-bold text-gray-900">${NOMES_LONGOS[dia]}</span><span class="block truncate text-xs ${resumo ? 'font-semibold text-amber-700' : 'text-gray-500'}">${resumo || 'Igual ao padrão'}</span></span><svg class="h-5 w-5 shrink-0 text-gray-500 transition-transform ${aberto ? 'rotate-90' : ''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`
-            + (aberto ? `<div class="border-t border-gray-100 p-4">${diferente ? `<div class="mb-3 flex justify-end"><button type="button" data-restaurar-dia="${dia}" class="text-xs font-semibold text-blue-700 hover:underline">Voltar ao padrão</button></div>` : ''}<div class="grid gap-3 ${ambos ? 'sm:grid-cols-2' : ''}">${linhas}</div></div>` : '');
+            + (aberto ? `<div class="border-t border-gray-100 p-2.5 sm:p-4">${diferente ? `<div class="mb-3 flex justify-end"><button type="button" data-restaurar-dia="${dia}" class="text-xs font-semibold text-blue-700 hover:underline">Voltar ao padrão</button></div>` : ''}<div class="grid gap-3 ${ambos ? 'sm:grid-cols-2' : ''}">${linhas}</div></div>` : '');
         return cartao;
     }
     function desenharLinhas() {
@@ -593,13 +602,13 @@
             const padrao = linhaDoDia(r.dia, r.sentido, pontoDe(r.sentido));
             const diferente = r.trocado || padrao.programacao?.id !== r.programacao.id;
             const ponto = r.ponto === null ? r.parada.nome : pontos[r.ponto].nome;
-            return `<div class="${base} ${diferente ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}" title="${seguro(`${r.programacao.rota} · saída ${r.programacao.saida} · ${ponto}`)}"><i class="h-1.5 w-5 shrink-0 rounded" style="background:${corDaLinha(r.sentido, r.programacao.id)}"></i><span class="min-w-0"><span class="block truncate text-xs font-semibold text-gray-900">${seguro(r.programacao.rota)}</span><span class="block truncate text-[11px] text-gray-500">${seguro(ponto)}</span></span></div>`;
+            return `<div class="${base} ${diferente ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}" title="${seguro(`${r.programacao.rota} · saída ${r.programacao.saida} · ${ponto}`)}"><i class="h-1.5 w-5 shrink-0 rounded" style="background:${corDaLinha(r.sentido, r.programacao.id)}"></i><span class="min-w-0"><span class="block break-words text-xs font-semibold leading-tight text-gray-900">${seguro(r.programacao.rota)}</span><span class="block truncate text-[11px] text-gray-500">${seguro(ponto)}</span></span></div>`;
         };
-        const colunas = `3rem${' minmax(0,1fr)'.repeat(usados.length)}`;
+        const n = usados.length;
         q('[data-resumo]').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm font-bold text-gray-900">Resumo da semana</p>`
             + `<p class="flex items-center gap-1.5 text-[11px] text-gray-500"><i class="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-50"></i>Diferente do padrão</p></div>`
-            + `<div class="mt-3 grid items-center gap-x-2 gap-y-1.5" style="grid-template-columns:${colunas}"><span></span>${usados.map(s => `<span class="text-[11px] font-bold uppercase tracking-wide text-gray-400">${NOME_SENTIDO[s]}</span>`).join('')}`
-            + [...estado.dias].sort().map(dia => `<span class="text-sm font-bold text-gray-700">${NOMES[dia]}</span>${lista.filter(r => r.dia === dia).map(celula).join('')}`).join('')
+            + `<div class="mt-3 grid items-stretch gap-x-2 gap-y-1.5 ${n === 2 ? 'grid-cols-2 sm:grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-1 sm:grid-cols-[3rem_minmax(0,1fr)]'}"><span class="hidden sm:block"></span>${usados.map(s => `<span class="text-[11px] font-bold uppercase tracking-wide text-gray-400">${NOME_SENTIDO[s]}</span>`).join('')}`
+            + [...estado.dias].sort().map(dia => `<span class="col-span-full mt-1.5 self-center text-sm font-bold text-gray-700 sm:col-span-1 sm:mt-0">${NOMES[dia]}</span>${lista.filter(r => r.dia === dia).map(celula).join('')}`).join('')
             + '</div>';
     }
     /* O que ainda falta para enviar. Vazio quando tudo o que é obrigatório está preenchido. */
@@ -613,12 +622,10 @@
         const falta = sentidosUsados().find(s => pontoDe(s) === null);
         if (falta) return sentidosUsados().length === 2 && !estado.outro ? 'Escolha o ponto do aluno no mapa.'
             : `Escolha no mapa o ponto de ${falta === 'ida' ? 'embarque' : 'desembarque'}.`;
-        if (vinculo) {
-            const lista = reservas().filter(r => !r.fora);
-            const semLinha = lista.find(r => !r.parada);
-            if (semLinha) return `Não há linha com vaga para ${NOMES[semLinha.dia]} na ${semLinha.sentido}. Ajuste o ponto, o dia ou a linha.`;
-            if (!lista.length) return 'Nenhum dia ficou com transporte.';
-        }
+        const lista = reservas().filter(r => !r.fora);
+        const diaSemLinha = lista.find(r => !r.parada);
+        if (diaSemLinha) return `Não há linha${vinculo ? ' com vaga' : ''} para ${NOMES_LONGOS[diaSemLinha.dia].toLowerCase()} na ${diaSemLinha.sentido}. Ajuste o ponto, o dia ou a linha.`;
+        if (!lista.length) return 'Nenhum dia ficou com transporte.';
         return '';
     }
     function desenharCampos() {
@@ -651,8 +658,6 @@
         raiz.querySelectorAll('[data-turno]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.turno === estado.turno)));
         raiz.querySelectorAll('[data-sentido]').forEach(b => b.setAttribute('aria-pressed', String(estado.usa[b.dataset.sentido])));
         q('[data-dias]').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(estado.dias.has(Number(b.dataset.dia)))));
-        // Ponto que não atende o turno atual deixa de valer.
-        SENTIDOS.forEach(s => { if (estado.ponto[s] !== null && !pontosDe(s).includes(estado.ponto[s])) estado.ponto[s] = null; });
         Object.entries(estado.excecoes).forEach(([chave, troca]) => {
             const s = chave.split('-')[1];
             if (troca?.ponto !== undefined && (troca.ponto === pontoDe(s) || !pontosDe(s).includes(troca.ponto))) delete estado.excecoes[chave];
@@ -667,12 +672,12 @@
         q('[data-opcao-outro]').hidden = !ambos;
         q('[data-outro]').setAttribute('aria-checked', String(estado.outro));
         // Se a volta não passa no ponto da ida, o segundo campo aparece sozinho.
-        if (ambos && !estado.outro && estado.ponto.ida !== null && pontosDe('volta').length && !pontosDe('volta').includes(estado.ponto.ida)) {
+        if (ambos && !estado.outro && pontoDe('ida') !== null && pontosDe('volta').length && !pontosDe('volta').includes(pontoDe('ida'))) {
             estado.outro = true;
             return atualizar();
         }
         desenharCampos();
-        if (vinculo) desenharLinhas();
+        desenharLinhas();
         form.dispatchEvent(new CustomEvent('montador:mudou', {detail: {pendencia: pendencia()}}));
     }
     const maisPerto = local => {
@@ -687,8 +692,12 @@
             turno, dias: new Set(pedido?.dias || [0,1,2,3,4]),
             usa: {ida: !pedido || Boolean(pedido.ida), volta: !pedido || Boolean(pedido.volta)},
             ponto: {ida, volta: volta ?? ida}, outro: ida !== null && volta !== null && ida !== volta,
-            linha: {}, excecoes: {}, reservados: new Set(reservados),
+            linha: {...(pedido?.linhas || {})}, excecoes: {}, reservados: new Set(reservados),
         };
+        Object.entries(pedido?.excecoes || {}).forEach(([chave, troca]) => {
+            if (troca === 'nao') estado.excecoes[chave] = 'nao';
+            else { const ponto = maisPerto(troca); if (ponto !== null) estado.excecoes[chave] = {ponto}; }
+        });
         atualizar();
     }
 
@@ -755,7 +764,18 @@
             })));
         } else {
             estado.dias.forEach(dia => campo('dias', dia));
-            sentidosUsados().forEach(s => campo(`ponto_${s}`, linhasDoTurno(s).map(p => paradaEm(p, pontoDe(s))).find(Boolean).id));
+            sentidosUsados().forEach(s => {
+                campo(`ponto_${s}`, linhasDoTurno(s).map(p => paradaEm(p, pontoDe(s))).find(Boolean).id);
+                if (estado.linha[s]) campo(`linha_${s}`, estado.linha[s]);
+            });
+            // Mudanças de dias marcados: 'nao' ou a parada do outro ponto naquele dia.
+            const excecoes = {};
+            reservas().forEach(r => {
+                const troca = estado.excecoes[`${r.dia}-${r.sentido}`];
+                if (troca === 'nao') excecoes[`${r.dia}-${r.sentido}`] = 'nao';
+                else if (troca?.ponto !== undefined && r.parada) excecoes[`${r.dia}-${r.sentido}`] = r.parada.id;
+            });
+            campo('excecoes', JSON.stringify(excecoes));
         }
     }, true);
     window.montadorTransporte = {definir, pendencia: () => pendencia()};

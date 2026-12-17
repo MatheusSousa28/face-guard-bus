@@ -20,7 +20,7 @@ import secrets
 from django.core.paginator import Paginator, EmptyPage
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
-from transporte.pedidos import montar_opcoes
+from transporte.pedidos import ler_vinculos, montar_opcoes
 from alunos.validators import parse_data_nascimento
 from transporte.models import (
     ProgramacaoTransporte, Rota, Veiculo, Viagem,
@@ -551,55 +551,14 @@ def aprovar_cadastro(request, tipo, obj_id):
             messages.error(request, 'Selecione o turno de estudo do aluno antes de aprovar.')
             return redirect(url_painel)
         try:
-            vinculos = json.loads(request.POST.get('vinculos_transporte', ''))
-            if not isinstance(vinculos, list) or not vinculos:
-                raise ValidationError('Defina ao menos uma viagem de ida ou de volta.')
-            dias_selecionados = {}
-            for item in vinculos:
-                if not isinstance(item, dict):
-                    raise ValidationError('Os dados das programações são inválidos.')
-                dia = int(item['dia_semana'])
-                programacao = ProgramacaoTransporte.objects.select_related(
-                    'rota', 'veiculo',
-                ).get(pk=int(item['programacao_id']), ativa=True, rota__ativa=True)
-                if dia not in programacao.dias_semana:
-                    raise ValidationError('Uma programação selecionada não opera no dia informado.')
-                sentido = programacao.rota.sentido
-                if sentido not in {'ida', 'volta'}:
-                    raise ValidationError('O sentido da programação selecionada é inválido.')
-                esperados = {
-                    'manha': {'ida': 'manha', 'volta': 'manha'},
-                    'tarde': {'ida': 'tarde', 'volta': 'tarde'},
-                    'noite': {'ida': 'noite', 'volta': 'noite'},
-                    'integral_manha_tarde': {'ida': 'manha', 'volta': 'tarde'},
-                    'integral_tarde_noite': {'ida': 'tarde', 'volta': 'noite'},
-                }
-                if programacao.turno != esperados[turno_estudo][sentido]:
-                    raise ValidationError(
-                        f'O turno da programação de {sentido} não corresponde ao turno de estudo.'
-                    )
-                chave = (dia, sentido)
-                if chave in dias_selecionados:
-                    raise ValidationError('Escolha apenas uma programação por sentido em cada dia.')
-                dias_selecionados[chave] = (
-                    programacao,
-                    int(item['ponto_embarque_id']),
-                    int(item['ponto_desembarque_id']),
-                )
-            if len(dias_selecionados) != len(vinculos):
-                raise ValidationError('Há programações repetidas na seleção.')
-
+            dias_selecionados = ler_vinculos(request.POST.get('vinculos_transporte'), turno_estudo)
             with transaction.atomic():
                 obj = Aluno.objects.select_for_update().get(pk=obj.pk, is_aprovado=False)
                 obj.turno_estudo = turno_estudo
                 veiculos_vinculados = set()
-                for (dia, _), (programacao, embarque_id, desembarque_id) in sorted(
-                    dias_selecionados.items(),
+                for (dia, _), (programacao, embarque, desembarque) in sorted(
+                    dias_selecionados.items(), key=lambda par: par[0],
                 ):
-                    embarque = programacao.rota.paradas.filter(pk=embarque_id).first()
-                    desembarque = programacao.rota.paradas.filter(pk=desembarque_id).first()
-                    if not embarque or not desembarque:
-                        raise ValidationError('Escolha pontos de embarque e desembarque do trajeto selecionado.')
                     criar_vinculo_transporte(
                         aluno=obj,
                         programacao=programacao,
