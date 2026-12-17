@@ -48,6 +48,7 @@ class Instituicao(models.Model):
     #oneToOneField liga este perfil diretamente ao usuário base de login
     usuario = models.OneToOneField(Usuario, on_delete=models.CASCADE)
     foto_perfil = models.ImageField(upload_to=renomear_foto_instituicao, null=True, blank=True)
+    foto_perfil_mini = models.ImageField(upload_to='miniaturas/instituicoes/', null=True, blank=True)
     cor_avatar = models.CharField(max_length=7, choices=CORES_AVATAR, default='#334155')
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
     
@@ -62,6 +63,7 @@ class Responsavel(models.Model):
     usuario = models.OneToOneField(Usuario, on_delete=models.CASCADE)
     cpf = models.CharField(max_length=11, unique=True)
     foto_perfil = models.ImageField(upload_to=renomear_foto_responsavel, null=True, blank=True)
+    foto_perfil_mini = models.ImageField(upload_to='miniaturas/responsaveis/', null=True, blank=True)
     cor_avatar = models.CharField(max_length=7, choices=CORES_AVATAR, default='#1d4ed8')
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
@@ -75,6 +77,7 @@ class Motorista(models.Model):
     usuario = models.OneToOneField(Usuario, on_delete=models.CASCADE)
     cpf = models.CharField(max_length=11, unique=True)
     foto_perfil = models.ImageField(upload_to=renomear_foto_motorista, null=True, blank=True)
+    foto_perfil_mini = models.ImageField(upload_to='miniaturas/motoristas/', null=True, blank=True)
     cor_avatar = models.CharField(max_length=7, choices=CORES_AVATAR, default='#334155')
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
 

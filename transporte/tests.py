@@ -1,3 +1,4 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 import json
 import base64
 from datetime import timedelta
@@ -749,6 +750,18 @@ class TransporteFluxosTests(TestCase):
         veiculo = Veiculo.objects.get(placa='DEF5678')
         self.assertFalse(veiculo.motoristas_autorizados.exists())
         self.assertFalse(veiculo.alunos_autorizados.exists())
+
+    def test_cadastro_de_veiculo_recusa_arquivo_que_nao_e_foto_e_mantem_o_digitado(self):
+        self.client.force_login(self.instituicao_usuario)
+
+        response = self.client.post(reverse('novo_veiculo'), {
+            'modelo': 'Van escolar', 'capacidade': '15', 'placa': 'TXT1A23', 'cor': 'Branca',
+            'foto': SimpleUploadedFile('foto.txt', b'nao sou imagem', content_type='text/plain'),
+        })
+
+        self.assertContains(response, 'PNG ou JPG')
+        self.assertContains(response, 'value="Van escolar"')
+        self.assertFalse(Veiculo.objects.filter(placa='TXT1A23').exists())
 
     def test_veiculo_rejeita_placa_duplicada_sem_alterar_o_existente(self):
         self.client.force_login(self.instituicao_usuario)

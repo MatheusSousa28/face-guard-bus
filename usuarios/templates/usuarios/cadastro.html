@@ -83,8 +83,8 @@
                         <button type="button" id="add-photo" class="rounded-lg bg-blue-50 px-5 py-2 font-semibold text-blue-700 hover:bg-blue-100">Adicionar foto</button>
                         <button type="button" id="remove-photo" class="hidden rounded-lg border border-gray-300 px-4 py-2 font-semibold text-gray-600 hover:bg-gray-50">Remover foto</button>
                     </div>
-                    <input id="photo-input" type="file" name="foto_perfil" required data-no-validation-message accept="image/jpeg,image/png,image/webp" class="hidden">
-                    <span id="photo-name" class="text-xs text-gray-500">Foto obrigatória · JPEG, PNG ou WebP até 5 MB</span>
+                    <input id="photo-input" type="file" name="foto_perfil" data-foto-perfil required data-no-validation-message accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
+                    <span id="photo-name" class="text-xs text-gray-500">Foto obrigatória · PNG ou JPG até 3 MB</span>
                 </div>
                 <fieldset id="avatar-color-options" class="mt-4 text-center">
                         <legend class="mb-2 text-sm font-medium text-gray-700">Cor do avatar das iniciais</legend>
@@ -210,7 +210,7 @@
         removePhoto.addEventListener('click', () => {
             photoInput.value = '';
             avatarColorOptions.classList.remove('hidden');
-            photoName.textContent = 'Foto obrigatória · JPEG, PNG ou WebP até 5 MB';
+            photoName.textContent = 'Foto obrigatória · PNG ou JPG até 3 MB';
             removePhoto.classList.add('hidden');
             updateAvatarPreview();
             updateRegistrationButton();

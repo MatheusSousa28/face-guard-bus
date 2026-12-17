@@ -18,6 +18,7 @@ class Veiculo(models.Model):
     cor = models.CharField(max_length=30)
     cor_avatar = models.CharField(max_length=7, choices=CORES_AVATAR, default='#1d4ed8')
     foto = models.ImageField(upload_to='fotos_veiculos/', null=True, blank=True)
+    foto_mini = models.ImageField(upload_to='miniaturas/veiculos/', null=True, blank=True)
     ativo = models.BooleanField(default=True)
         
     # Muitos-para-Muitos: Cria a tabela intermediária automaticamente

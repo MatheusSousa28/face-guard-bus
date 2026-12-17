@@ -21,24 +21,24 @@
                         <button type="button" id="change-vehicle-photo" class="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-camera"/></svg><span>{% if veiculo.foto %}Alterar foto{% else %}Adicionar foto{% endif %}</span></button>
                         <button type="button" id="use-vehicle-icon" class="{% if not veiculo.foto %}hidden {% endif %}rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Usar ícone</button>
                     </div>
-                    <input type="file" id="vehicle-photo-input" name="foto" accept="image/jpeg,image/png,image/webp" class="hidden">
+                    <input type="file" id="vehicle-photo-input" name="foto" data-foto-perfil accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
                     <input type="hidden" name="remover_foto" id="remove-vehicle-photo" value="0">
-                    <p id="vehicle-photo-name" class="max-w-full truncate text-xs text-gray-500">{% if veiculo.foto %}Foto do veículo{% else %}Foto opcional, até 5 MB{% endif %}</p>
+                    <p id="vehicle-photo-name" class="max-w-full truncate text-xs text-gray-500">{% if veiculo.foto %}Foto do veículo{% else %}Foto opcional · PNG ou JPG até 3 MB{% endif %}</p>
                 </div>
 
                 <div class="grid content-start gap-4 sm:grid-cols-2">
                     <label class="block text-sm font-semibold text-gray-700">Modelo <span class="text-red-600" aria-hidden="true">*</span>
-                        <input name="modelo" maxlength="100" required value="{{ veiculo.modelo|default:'' }}" placeholder="Ex.: Marcopolo Volare" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                        <input name="modelo" maxlength="100" required value="{% if request.method == 'POST' %}{{ request.POST.modelo }}{% else %}{{ veiculo.modelo|default:'' }}{% endif %}" placeholder="Ex.: Marcopolo Volare" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
                     </label>
                     <label class="block text-sm font-semibold text-gray-700">Placa <span class="text-red-600" aria-hidden="true">*</span>
-                        <input name="placa" maxlength="10" required value="{{ veiculo.placa|default:'' }}" placeholder="ABC1D23" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono font-normal uppercase">
+                        <input name="placa" maxlength="10" required value="{% if request.method == 'POST' %}{{ request.POST.placa }}{% else %}{{ veiculo.placa|default:'' }}{% endif %}" placeholder="ABC1D23" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono font-normal uppercase">
                     </label>
                     <label class="block text-sm font-semibold text-gray-700">Cor <span class="text-red-600" aria-hidden="true">*</span>
-                        <input name="cor" maxlength="30" required value="{{ veiculo.cor|default:'' }}" placeholder="Ex.: Amarelo" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                        <input name="cor" maxlength="30" required value="{% if request.method == 'POST' %}{{ request.POST.cor }}{% else %}{{ veiculo.cor|default:'' }}{% endif %}" placeholder="Ex.: Amarelo" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
                     </label>
                     <label class="block text-sm font-semibold text-gray-700">Capacidade <span class="text-red-600" aria-hidden="true">*</span>
                         <span class="relative mt-1 block">
-                            <input type="number" name="capacidade" min="1" max="100" required value="{{ veiculo.capacidade|default:'' }}" placeholder="Ex.: 30" class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-20 font-normal">
+                            <input type="number" name="capacidade" min="1" max="100" required value="{% if request.method == 'POST' %}{{ request.POST.capacidade }}{% else %}{{ veiculo.capacidade|default:'' }}{% endif %}" placeholder="Ex.: 30" class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-20 font-normal">
                             <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-normal text-gray-500">lugares</span>
                         </span>
                         <small class="mt-1 block font-normal text-gray-500">Usada para calcular as vagas das programações.</small>
@@ -55,7 +55,7 @@
                         {% else %}
                             <input type="hidden" name="ativo" value="0">
                             <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-4 hover:bg-gray-50">
-                                <input type="checkbox" name="ativo" value="1" {% if not veiculo or veiculo.ativo %}checked{% endif %} class="peer sr-only">
+                                <input type="checkbox" name="ativo" value="1" {% if request.method == 'POST' %}{% if request.POST.ativo == '1' %}checked{% endif %}{% elif not veiculo or veiculo.ativo %}checked{% endif %} class="peer sr-only">
                                 <span class="relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-gray-300 transition peer-checked:bg-green-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 after:absolute after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5"></span>
                                 <span class="text-sm"><span class="block font-semibold text-gray-900">Veículo ativo</span><span class="block text-gray-600">Disponível para novas programações de transporte.</span></span>
                             </label>
@@ -97,7 +97,7 @@
                     <input type="checkbox" name="motoristas" value="{{ motorista.id }}" class="peer sr-only" {% if motorista.id in autorizados or motorista.id in motoristas_em_uso %}checked{% endif %}{% if motorista.id in motoristas_em_uso %} disabled data-travado{% endif %}>
                     {% if motorista.id in motoristas_em_uso %}<input type="hidden" name="motoristas" value="{{ motorista.id }}">{% endif %}
                     <span class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">
-                        {{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}
+                        {{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}
                     </span>
                     <span class="min-w-0 flex-1">
                         <span class="block truncate font-semibold text-gray-900">{{ nome }}</span>
@@ -172,8 +172,23 @@
         const total = driverBoxes.filter(box => box.checked).length;
         document.getElementById('driver-count').textContent = `${total} de ${driverBoxes.length} selecionado${total === 1 ? '' : 's'}`;
     };
+    // Sem busca, os selecionados vêm primeiro; buscando, a ordem é a alfabética.
+    // Só reordena ao abrir e ao entrar ou sair da busca, para os cartões não pularem durante os cliques.
+    const lista = document.getElementById('driver-list');
+    let buscandoAntes = null;
+    const ordenar = buscando => {
+        if (!lista || buscando === buscandoAntes) return;
+        buscandoAntes = buscando;
+        const ordem = buscando ? driverItems : [
+            ...driverItems.filter((_, indice) => driverBoxes[indice].checked),
+            ...driverItems.filter((_, indice) => !driverBoxes[indice].checked),
+        ];
+        lista.append(...ordem);
+        lista.scrollTop = 0;
+    };
     const filtrar = () => {
         const busca = (driverSearch?.value || '').trim().toLocaleLowerCase('pt-BR');
+        ordenar(Boolean(busca));
         let visiveis = 0;
         driverItems.forEach((item, indice) => {
             const mostra = item.dataset.searchItem.toLocaleLowerCase('pt-BR').includes(busca) && (filtro === 'todos' || driverBoxes[indice].checked);
@@ -202,6 +217,7 @@
     document.getElementById('select-all-drivers')?.addEventListener('click', () => marcarExibidos(true));
     document.getElementById('clear-all-drivers')?.addEventListener('click', () => marcarExibidos(false));
     contar();
+    filtrar();
 
     // Salvar só com os obrigatórios preenchidos; na edição, também só quando algo difere do que está gravado.
     const campos = ['modelo', 'placa', 'cor', 'capacidade'];

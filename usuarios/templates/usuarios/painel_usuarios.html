@@ -417,16 +417,16 @@
                 <p class="mt-2 text-xs text-gray-500">As cores aparecem quando o avatar usa iniciais.</p>
             </fieldset>` : '';
         const canUseInitials = supportsAvatarColor && !photoRequired();
-        const accepted = isNew ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png';
+        const accepted = 'image/png,image/jpeg,.png,.jpg,.jpeg';
         return `<section class="mb-6 flex flex-col items-center gap-3 text-center">
             <div id="profile-photo-preview" data-has-photo="${hasPhoto}" class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 text-2xl font-bold text-white" style="background-color:${avatarColor}">${avatar}</div>
-            ${!isNew ? '<p class="mt-2 text-xs text-gray-500">Somente imagens PNG ou JPEG, com no máximo 2 MB.</p>' : ''}
+            <p class="mt-2 text-xs text-gray-500">PNG ou JPG, até 3 MB.</p>
             <div class="flex flex-wrap justify-center gap-2">
                 <button id="view-profile-photo" type="button" ${hasPhoto ? '' : 'disabled'} class="rounded-lg border px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-40">Visualizar</button>
                 <button id="change-profile-photo" type="button" class="rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">${isNew ? 'Adicionar foto' : 'Alterar foto'}</button>
                 ${canUseInitials ? `<button id="use-profile-initials" type="button" ${hasPhoto && !disabledControl ? '' : 'disabled'} class="${hasPhoto ? '' : 'hidden '}rounded-lg border px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40">Usar iniciais</button>` : ''}
             </div>
-            <input id="profile-photo-input" name="foto_perfil" type="file" accept="${accepted}" class="hidden">
+            <input id="profile-photo-input" name="foto_perfil" type="file" data-foto-perfil accept="${accepted}" class="hidden">
             <input id="remove-profile-photo" type="hidden" name="remover_foto" value="0">
             ${colorOptions}
             <p id="profile-photo-name" class="text-xs text-gray-500">${hasPhoto ? 'Foto de perfil' : 'Usando iniciais'}</p>
@@ -955,11 +955,11 @@
             return;
         }
         const file = event.target.files[0];
-        const maxBytes = creating ? 5 * 1024 * 1024 : 2 * 1024 * 1024;
-        const allowed = creating ? ['image/jpeg', 'image/png', 'image/webp'] : ['image/jpeg', 'image/png'];
+        const maxBytes = 3 * 1024 * 1024;
+        const allowed = ['image/jpeg', 'image/png'];
         const error = modalContent.querySelector('#profile-photo-error');
         if (!allowed.includes(file.type) || file.size > maxBytes) {
-            error.textContent = creating ? 'Envie uma imagem JPEG, PNG ou WebP com até 5 MB.' : 'Envie uma imagem PNG ou JPEG com no máximo 2 MB.';
+            error.textContent = 'Envie uma foto PNG ou JPG com até 3 MB.';
             error.classList.remove('hidden'); event.target.value = ''; return;
         }
         error.classList.add('hidden');

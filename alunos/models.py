@@ -21,6 +21,8 @@ class Aluno(models.Model):
     dados_faciais = models.TextField(blank=True, null=True) 
     #campo para a foto visual que aparecerá no painel
     foto_perfil = models.ImageField(upload_to='perfil_alunos/', null=False, blank=False)
+    # Versão pequena da foto para avatares e listas.
+    foto_perfil_mini = models.ImageField(upload_to='miniaturas/alunos/', null=True, blank=True)
     #campo de aprovação de cadastro pela instituição
     is_aprovado = models.BooleanField(default=False)
     instituicao_notificacao_vista = models.BooleanField(default=False, db_index=True)

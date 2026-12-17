@@ -607,6 +607,27 @@
             };
             const toastKind = kind => (kind === 'success' || kind === 'error') ? kind : 'info';
 
+            // Fotos de perfil: só PNG ou JPG de até 3 MB. Roda antes das pré-visualizações de cada tela,
+            // que nem chegam a ver um arquivo recusado.
+            // O navegador dispara "input" e depois "change": os dois são barrados, e depois de limpar o campo
+            // um novo "change" (já sem arquivo) deixa a tela e o botão de salvar como estavam.
+            const barrarFotoInvalida = event => {
+                const input = event.target;
+                if (!(input instanceof HTMLInputElement) || input.type !== 'file' || !input.hasAttribute('data-foto-perfil')) return;
+                const arquivo = input.files?.[0];
+                if (!arquivo) return;
+                const tipoOk = ['image/png', 'image/jpeg'].includes(arquivo.type) && /\.(png|jpe?g)$/i.test(arquivo.name);
+                const tamanhoOk = arquivo.size <= 3 * 1024 * 1024;
+                if (tipoOk && tamanhoOk) return;
+                event.stopImmediatePropagation();
+                if (event.type !== 'change') return;
+                input.value = '';
+                window.showActionToast?.(tipoOk ? 'A foto deve ter até 3 MB.' : 'Envie a foto em PNG ou JPG.', 'error');
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+            };
+            document.addEventListener('input', barrarFotoInvalida, true);
+            document.addEventListener('change', barrarFotoInvalida, true);
+
             window.showActionToast = (message, kind = 'success') => {
                 const variant = toastKind(kind);
                 const style = toastStyles[variant];

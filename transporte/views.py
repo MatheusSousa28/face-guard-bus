@@ -18,6 +18,7 @@ from .models import (
     Veiculo, Viagem, VinculoTransporte,
 )
 from .simulacao import MARCA as MARCA_DEMO
+from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_perfil, url_miniatura
 from .services import (
     TOLERANCIA_DESVIO_METROS,
     contar_alunos_a_bordo,
@@ -616,10 +617,8 @@ def _posicoes_no_mapa(rotas, agora):
     )
 
     def url_imagem(campo):
-        try:
-            return campo.url if campo else ''
-        except (ValueError, AttributeError):
-            return ''
+        # Avatares pequenos no mapa e nas listas usam a miniatura.
+        return url_miniatura(campo)
 
     posicoes = []
     for rota in rotas:
@@ -851,10 +850,8 @@ def api_frota_mapa_unificada(request):
         return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
 
     def url_imagem(campo):
-        try:
-            return campo.url if campo else ''
-        except (ValueError, AttributeError):
-            return ''
+        # Avatares pequenos no mapa e nas listas usam a miniatura.
+        return url_miniatura(campo)
 
     def rotulo_rota(item):
         if item.interrompida:
@@ -1342,7 +1339,10 @@ def tela_mapa_unificado(request):
 def painel_veiculos(request):
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
-    veiculos = Veiculo.objects.all()
+    # Motoristas vêm junto para a busca por nome sem uma consulta por veículo.
+    veiculos = Veiculo.objects.prefetch_related(
+        Prefetch('motoristas_autorizados', queryset=Motorista.objects.select_related('usuario').order_by('usuario__first_name')),
+    ).order_by('modelo', 'placa')
     return render(request, 'transporte/painel_veiculos.html', {'veiculos': veiculos})
 
 
@@ -1364,7 +1364,12 @@ def gerenciar_veiculo(request, id=None):
     def tela(**extra):
         return render(request, 'transporte/form_veiculo.html', {
             'veiculo': veiculo, 'motoristas': motoristas, 'motoristas_em_uso': motoristas_em_uso,
-            'autorizados': set(veiculo.motoristas_autorizados.values_list('id', flat=True)) if veiculo else set(),
+            # Depois de um erro, a tela volta com o que foi enviado, não com o que está gravado.
+            'autorizados': (
+                {int(valor) for valor in request.POST.getlist('motoristas') if valor.isdigit()}
+                if request.method == 'POST'
+                else set(veiculo.motoristas_autorizados.values_list('id', flat=True)) if veiculo else set()
+            ),
             **extra,
         })
 
@@ -1386,6 +1391,9 @@ def gerenciar_veiculo(request, id=None):
             return tela()
         if len(modelo) > 100 or len(cor) > 30 or len(placa) > 10:
             messages.error(request, 'Modelo, cor ou placa excede o limite de caracteres permitido.')
+            return tela()
+        if not all(re.fullmatch(r"[\w\s.,()/'’-]+", texto) for texto in (modelo, cor)):
+            messages.error(request, 'Modelo e cor aceitam letras, números, espaços e . , ( ) / \' -.')
             return tela()
         placa = re.sub(r'[\s-]', '', placa)
         if (not veiculo or placa != veiculo.placa) and not re.fullmatch(r'[A-Z]{3}\d[A-Z0-9]\d{2}', placa):
@@ -1421,23 +1429,9 @@ def gerenciar_veiculo(request, id=None):
             messages.error(request, 'Já existe um veículo cadastrado com esta placa.')
             return tela()
 
-        if foto:
-            if foto.size > 5 * 1024 * 1024:
-                messages.error(request, 'A foto deve ter até 5 MB.')
-                return tela()
-            imagem_valida = True
-            try:
-                foto.seek(0)
-                imagem = Image.open(foto)
-                imagem.verify()
-                imagem_valida = imagem_valida and imagem.format in {'JPEG', 'PNG', 'WEBP'}
-                foto.seek(0)
-            except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-                imagem_valida = False
-                foto.seek(0)
-            if not imagem_valida:
-                messages.error(request, 'A foto deve ser JPEG, PNG ou WebP válida e ter até 5 MB.')
-                return tela()
+        if foto and erro_foto(foto):
+            messages.error(request, erro_foto(foto))
+            return tela()
 
         try:
             with transaction.atomic():
@@ -1457,13 +1451,11 @@ def gerenciar_veiculo(request, id=None):
                     veiculo.save()
 
                 if foto:
-                    veiculo.foto = foto
-                    veiculo.save(update_fields=['foto'])
+                    definir_foto(veiculo, 'foto', foto)
+                    veiculo.save(update_fields=['foto', 'foto_mini'])
                 elif remover_foto and veiculo.foto:
-                    foto_antiga = veiculo.foto
-                    veiculo.foto = None
-                    veiculo.save(update_fields=['foto'])
-                    foto_antiga.delete(save=False)
+                    remover_foto_perfil(veiculo, 'foto', apagar_arquivos=True)
+                    veiculo.save(update_fields=['foto', 'foto_mini'])
 
                 veiculo.motoristas_autorizados.set(motoristas.filter(id__in=motoristas_ids))
         except Exception:

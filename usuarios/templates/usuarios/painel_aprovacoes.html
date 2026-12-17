@@ -31,7 +31,7 @@
                     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                         <div class="flex min-w-0 items-center gap-3">
                             <span class="w-11 shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ aluno.id }}</span>
-                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:#1d4ed8" aria-hidden="true">{{ aluno.nome|iniciais }}{% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:#1d4ed8" aria-hidden="true">{{ aluno.nome|iniciais }}{% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }} · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
                         </div>
                         <div data-acoes class="flex shrink-0 items-center justify-end gap-2">
@@ -46,7 +46,7 @@
                 <article data-pending-category="responsavel" data-search="{{ responsavel.id }} {{ responsavel.usuario.get_full_name }} {{ responsavel.usuario.email }} {{ responsavel.cpf }}" class="pending-card hidden p-4 sm:px-6">
                     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                         <div class="flex min-w-0 items-center gap-3"><span class="w-11 shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ responsavel.id }}</span>
-                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:{{ responsavel.cor_avatar|default:"#1d4ed8" }}" aria-hidden="true">{{ responsavel.usuario.get_full_name|iniciais }}{% if responsavel.foto_perfil %}<img src="{{ responsavel.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:{{ responsavel.cor_avatar|default:"#1d4ed8" }}" aria-hidden="true">{{ responsavel.usuario.get_full_name|iniciais }}{% if responsavel.foto_perfil %}<img src="{{ responsavel.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ responsavel.usuario.get_full_name }}</p><p class="truncate text-sm text-gray-500">{{ responsavel.usuario.email }} · CPF: {{ responsavel.cpf }}</p></div>
                         </div>
                         <div data-acoes class="flex shrink-0 items-center justify-end gap-2">

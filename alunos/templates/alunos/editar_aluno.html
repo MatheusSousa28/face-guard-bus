@@ -17,9 +17,9 @@
                 <button id="change-student-photo" type="button" class="rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">{% if aluno.foto_perfil %}Alterar foto{% else %}Adicionar foto{% endif %}</button>
                 <button id="view-student-photo" type="button" {% if not aluno.foto_perfil %}disabled{% endif %} class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Visualizar</button>
             </div>
-            <input id="student-photo-input" type="file" name="foto_perfil" accept="image/jpeg,image/png" class="sr-only">
+            <input id="student-photo-input" type="file" name="foto_perfil" data-foto-perfil accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="sr-only">
             <input type="hidden" name="remover_foto" value="0">
-            <p id="student-photo-name" class="text-xs text-gray-500">PNG ou JPEG · Até 2 MB{% if aluno.foto_perfil %} · A foto atual será mantida se nenhuma nova for escolhida{% endif %}</p>
+            <p id="student-photo-name" class="text-xs text-gray-500">PNG ou JPG · Até 3 MB{% if aluno.foto_perfil %} · A foto atual será mantida se nenhuma nova for escolhida{% endif %}</p>
             <p id="student-photo-error" class="hidden text-sm text-red-700" role="alert"></p>
         </section>
         <div class="grid gap-4 sm:grid-cols-2">
@@ -74,8 +74,8 @@
     photoInput.addEventListener('change', () => {
         const file = photoInput.files[0];
         if (!file) return;
-        if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 2 * 1024 * 1024) {
-            photoError.textContent = 'Envie uma imagem PNG ou JPEG com no máximo 2 MB.';
+        if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+            photoError.textContent = 'Envie uma foto PNG ou JPG com até 3 MB.';
             photoError.classList.remove('hidden');
             photoInput.value = '';
             updateSubmit();

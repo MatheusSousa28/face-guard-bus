@@ -206,7 +206,8 @@ class FluxosCadastroTests(TestCase):
 
         self.assertRedirects(response, reverse('home'))
         self.instituicao.refresh_from_db()
-        self.assertTrue(self.instituicao.foto_perfil.name.endswith('.png'))
+        self.assertTrue(self.instituicao.foto_perfil.name.startswith('perfil_instituicoes/'))
+        self.assertTrue(self.instituicao.foto_perfil_mini.name.startswith('miniaturas/instituicoes/'))
 
     def test_usuario_altera_senha_validando_senha_atual_e_repeticao(self):
         self.client.force_login(self.responsavel_usuario)
@@ -720,7 +721,8 @@ class FluxosCadastroTests(TestCase):
         self.assertTrue(aluno.termo_consentimento)
         self.assertFalse(aluno.is_aprovado)
         self.assertEqual(len(json.loads(aluno.dados_faciais)), 128)
-        self.assertTrue(aluno.foto_perfil.name.endswith('perfil-crianca.png'))
+        self.assertTrue(aluno.foto_perfil.name.startswith('perfil_alunos/'))
+        self.assertTrue(aluno.foto_perfil_mini)
         load_image.assert_called_once()
 
 
@@ -1108,7 +1110,8 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertTrue(aluno.is_aprovado)
         self.assertTrue(aluno.termo_consentimento)
         codificar.assert_called_once()
-        self.assertTrue(aluno.foto_perfil.name.endswith('.png'))
+        self.assertTrue(aluno.foto_perfil.name.startswith('perfil_alunos/'))
+        self.assertTrue(aluno.foto_perfil_mini)
 
     def test_instituicao_redefine_senha_de_motorista_com_hash(self):
         motorista_usuario = Usuario.objects.create_user(
@@ -1133,7 +1136,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self.responsavel_usuario.refresh_from_db()
         self.assertTrue(self.responsavel_usuario.check_password('SenhaForte123!'))
 
-    def test_edicao_rejeita_foto_acima_de_dois_megabytes(self):
+    def test_edicao_rejeita_foto_acima_de_tres_megabytes(self):
         motorista_usuario = Usuario.objects.create_user(
             username='foto.limite@test.local', email='foto.limite@test.local',
             password='SenhaForte123!', first_name='Foto', last_name='Limite', is_aprovado=True,
@@ -1141,13 +1144,13 @@ class GerenciamentoUsuariosTests(TestCase):
         motorista = Motorista.objects.create(
             usuario=motorista_usuario, cpf='33344455566', foto_perfil='fotos/atual.png',
         )
-        grande = SimpleUploadedFile('grande.png', b'x' * (2 * 1024 * 1024 + 1), content_type='image/png')
+        grande = SimpleUploadedFile('grande.png', b'x' * (3 * 1024 * 1024 + 1), content_type='image/png')
         response = self.client.post(self.api('motorista', motorista.pk), {
             'first_name': 'Foto', 'last_name': 'Limite', 'email': 'foto.limite@test.local',
             'cpf': '33344455566', 'foto_perfil': grande,
         })
         self.assertEqual(response.status_code, 400)
-        self.assertIn('2 MB', response.json()['erro'])
+        self.assertIn('3 MB', response.json()['erro'])
 
 
 class PaginasDeFormularioTests(TestCase):

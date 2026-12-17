@@ -3,6 +3,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.views.decorators.cache import never_cache
+from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_perfil, url_miniatura
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -39,35 +40,6 @@ from PIL import Image, UnidentifiedImageError
 
 def _senha_valida(senha):
     return bool(re.match(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$', senha or ''))
-
-
-def _imagem_valida(arquivo, limite_bytes=5 * 1024 * 1024):
-    if not arquivo or arquivo.size > limite_bytes:
-        return False
-    try:
-        arquivo.seek(0)
-        imagem = Image.open(arquivo)
-        imagem.verify()
-        arquivo.seek(0)
-        return imagem.format in {'JPEG', 'PNG', 'WEBP'}
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        arquivo.seek(0)
-        return False
-
-
-def _imagem_perfil_edicao_valida(arquivo, limite_bytes=2 * 1024 * 1024):
-    """Valida fotos de perfil alteradas pela gestão: JPEG/PNG até 2 MB."""
-    if not arquivo or arquivo.size > limite_bytes:
-        return False
-    try:
-        arquivo.seek(0)
-        imagem = Image.open(arquivo)
-        imagem.verify()
-        arquivo.seek(0)
-        return imagem.format in {'JPEG', 'PNG'}
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        arquivo.seek(0)
-        return False
 
 
 def login_view(request):
@@ -145,8 +117,8 @@ def editar_perfil(request):
                     messages.error(request, 'O CPF deve conter 11 números e não pode estar em uso por outra conta.')
                 elif Usuario.objects.filter(email=email).exclude(pk=usuario.pk).exists():
                     messages.error(request, 'Este e-mail já está cadastrado.')
-                elif foto and not _imagem_valida(foto):
-                    messages.error(request, 'Envie uma foto válida em JPEG, PNG ou WebP com até 5 MB.')
+                elif foto and erro_foto(foto):
+                    messages.error(request, erro_foto(foto))
                 elif tipo_perfil == 'Responsável' and not foto and (remover_foto or not perfil.foto_perfil):
                     messages.error(request, 'A foto de perfil é obrigatória para responsáveis.')
                 else:
@@ -164,10 +136,9 @@ def editar_perfil(request):
                         if perfil and hasattr(perfil, 'cpf'):
                             perfil.cpf = cpf
                         if perfil and foto:
-                            perfil.foto_perfil = foto
+                            definir_foto(perfil, 'foto_perfil', foto)
                         elif perfil and remover_foto and perfil.foto_perfil:
-                            perfil.foto_perfil.delete(save=False)
-                            perfil.foto_perfil = None
+                            remover_foto_perfil(perfil, 'foto_perfil', apagar_arquivos=True)
                         if perfil and hasattr(perfil, 'cor_avatar'):
                             perfil.cor_avatar = cor_avatar
                         if perfil:
@@ -337,8 +308,8 @@ def cadastro_responsavel(request):
             messages.error(request, 'A foto de perfil é obrigatória.')
             return render(request, 'usuarios/cadastro.html')
 
-        if not _imagem_valida(foto):
-            messages.error(request, 'Envie uma foto válida em JPEG, PNG ou WebP com até 5 MB.')
+        if erro_foto(foto):
+            messages.error(request, erro_foto(foto))
             return render(request, 'usuarios/cadastro.html')
 
         cores_validas = {cor for cor, _ in Responsavel.CORES_AVATAR}
@@ -357,7 +328,9 @@ def cadastro_responsavel(request):
                 )
                 
                 #cria o perfil e amarra ao login
-                Responsavel.objects.create(usuario=novo_usuario, cpf=cpf_limpo, foto_perfil=foto, cor_avatar=cor_avatar)
+                responsavel = Responsavel(usuario=novo_usuario, cpf=cpf_limpo, cor_avatar=cor_avatar)
+                definir_foto(responsavel, 'foto_perfil', foto)
+                responsavel.save()
 
             messages.success(request, 'Cadastro realizado com sucesso!')
             messages.success(request, 'Sua conta aguarda aprovação da instituição.', extra_tags='pending')
@@ -690,7 +663,7 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
                  'responsavel': str(obj.responsavel.usuario.get_full_name()),
                  'responsavel_id': obj.responsavel_id,
                  'email': obj.responsavel.usuario.email,
-                 'foto': foto.url if foto else '', 'aprovado': obj.is_aprovado,
+                 'foto': url_miniatura(foto), 'aprovado': obj.is_aprovado,
                   'termo_consentimento': obj.termo_consentimento}
         if incluir_veiculos:
             dados['veiculos'] = [{'id': vehicle.pk} for vehicle in obj.veiculos.order_by('modelo', 'placa')]
@@ -699,7 +672,7 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
         foto = obj.foto_perfil
         dados = {'id': obj.pk, 'first_name': usuario.first_name,
                  'last_name': usuario.last_name, 'nome': usuario.get_full_name(),
-                 'email': usuario.email, 'foto': foto.url if foto else '',
+                 'email': usuario.email, 'foto': url_miniatura(foto),
                  'aprovado': usuario.is_aprovado,
                  'is_current_user': bool(request and usuario.pk == request.user.pk),
                  'cor_avatar': obj.cor_avatar}
@@ -709,7 +682,7 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
         dados = {'id': obj.pk, 'first_name': usuario.first_name,
                  'last_name': usuario.last_name, 'nome': usuario.get_full_name(),
                  'email': usuario.email, 'cpf': obj.cpf,
-                 'foto': foto.url if foto else '', 'aprovado': usuario.is_aprovado}
+                 'foto': url_miniatura(foto), 'aprovado': usuario.is_aprovado}
         if hasattr(obj, 'cor_avatar'):
             dados['cor_avatar'] = obj.cor_avatar
         if tipo == 'motorista' and incluir_veiculos:
@@ -720,7 +693,7 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
                 'placa': veiculo.placa,
                 'cor': veiculo.cor,
                 'capacidade': veiculo.capacidade,
-                'foto': veiculo.foto.url if veiculo.foto else '',
+                'foto': url_miniatura(veiculo.foto),
             } for veiculo in veiculos]
     dados['deleted_at'] = obj.deleted_at.isoformat() if obj.deleted_at else None
     return dados
@@ -811,9 +784,8 @@ def api_usuarios(request, tipo, obj_id=None):
     foto = request.FILES.get('foto_perfil')
     remover_foto = data.get('remover_foto') == '1'
     cor_avatar = data.get('cor_avatar', '')
-    if foto and not (_imagem_valida(foto) if criando else _imagem_perfil_edicao_valida(foto)):
-        mensagem = 'Envie uma imagem PNG ou JPEG válida com no máximo 2 MB.' if not criando else 'A foto deve ser JPEG, PNG ou WebP válida e ter até 5 MB.'
-        return JsonResponse({'erro': mensagem}, status=400)
+    if foto and erro_foto(foto):
+        return JsonResponse({'erro': erro_foto(foto)}, status=400)
     try:
         with transaction.atomic():
             if tipo == 'aluno':
@@ -845,7 +817,7 @@ def api_usuarios(request, tipo, obj_id=None):
                 else:
                     item.nome, item.data_nascimento = nome_aluno, data_nascimento
                 if foto:
-                    item.foto_perfil = foto
+                    definir_foto(item, 'foto_perfil', foto)
                 elif not criando and not item.foto_perfil:
                     return JsonResponse({'erro': 'A foto do aluno é obrigatória para identificação. Envie uma foto antes de salvar.'}, status=400)
                 item.save()
@@ -876,9 +848,9 @@ def api_usuarios(request, tipo, obj_id=None):
                         return JsonResponse({'erro': 'A senha não atende aos requisitos.'}, status=400)
                     usuario = Usuario.objects.create_user(username=email, email=email, password=senha,
                         first_name=nome, last_name=sobrenome, is_aprovado=True)
-                    item = (Instituicao(usuario=usuario, foto_perfil=foto)
+                    item = (Instituicao(usuario=usuario)
                             if tipo == 'instituicao'
-                            else model(usuario=usuario, cpf=cpf, foto_perfil=foto))
+                            else model(usuario=usuario, cpf=cpf))
                 else:
                     usuario = item.usuario
                     usuario.first_name, usuario.last_name, usuario.email, usuario.username = nome, sobrenome, email, email
@@ -886,10 +858,9 @@ def api_usuarios(request, tipo, obj_id=None):
                     if tipo != 'instituicao':
                         item.cpf = cpf
                 if foto:
-                    item.foto_perfil = foto
+                    definir_foto(item, 'foto_perfil', foto)
                 elif remover_foto and getattr(item, 'foto_perfil', None):
-                    item.foto_perfil.delete(save=False)
-                    item.foto_perfil = None
+                    remover_foto_perfil(item, 'foto_perfil', apagar_arquivos=True)
                 if hasattr(item, 'cor_avatar') and cor_avatar in {cor for cor, _ in CORES_AVATAR}:
                     item.cor_avatar = cor_avatar
                 item.save()
@@ -915,7 +886,7 @@ def api_veiculos_disponiveis(request):
         'placa': veiculo.placa,
         'cor': veiculo.cor,
         'capacidade': veiculo.capacidade,
-        'foto': veiculo.foto.url if veiculo.foto else '',
+        'foto': url_miniatura(veiculo.foto),
     } for veiculo in veiculos]})
 
 

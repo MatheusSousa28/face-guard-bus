@@ -1,4 +1,4 @@
-{% load static %}
+{% load static avatar %}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
@@ -182,11 +182,11 @@
                 <div class="relative">
                     <button id="profile-menu-button" type="button" aria-expanded="false" aria-controls="profile-menu" class="flex items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">
                         {% if user.instituicao.foto_perfil %}
-                            <img src="{{ user.instituicao.foto_perfil.url }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
+                            <img src="{{ user.instituicao.foto_perfil|miniatura }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
                         {% elif user.motorista.foto_perfil %}
-                            <img src="{{ user.motorista.foto_perfil.url }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
+                            <img src="{{ user.motorista.foto_perfil|miniatura }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
                         {% elif user.responsavel.foto_perfil %}
-                            <img src="{{ user.responsavel.foto_perfil.url }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
+                            <img src="{{ user.responsavel.foto_perfil|miniatura }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
                         {% else %}
                             <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-blue-100 text-sm font-bold text-white" style="background-color:{% if user.responsavel %}{{ user.responsavel.cor_avatar }}{% elif user.motorista %}{{ user.motorista.cor_avatar }}{% elif user.instituicao %}{{ user.instituicao.cor_avatar }}{% else %}#334155{% endif %}">
                                 {% if user.first_name and user.last_name %}{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}{% elif user.first_name %}{{ user.first_name|slice:":1"|upper }}{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="Perfil" class="h-6 w-6 object-contain brightness-0 invert">{% endif %}
