@@ -43,8 +43,11 @@
                 </button>
             </div>
         </div>
-        <div id="list-status" class="hidden p-8 text-center text-gray-600"></div>
-        <div id="user-list" class="divide-y divide-gray-100"></div>
+        {# Guarda a altura de uma página cheia: com poucos registros a paginação não sobe. #}
+        <div id="user-area" class="flex flex-col">
+            <div id="list-status" class="hidden flex-1 items-center justify-center p-8 text-center text-gray-600"></div>
+            <div id="user-list" class="divide-y divide-gray-100"></div>
+        </div>
         <div class="px-5 py-4 bg-gray-50 border-t flex items-center justify-between gap-3">
             <button id="previous-page" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
             <span id="page-label" class="text-sm text-gray-600"></span>
@@ -56,8 +59,10 @@
             <h2 class="text-xl font-bold text-gray-800">Histórico de ações</h2>
             <span id="audit-total-count" class="text-sm text-gray-500"></span>
         </div>
-        <div id="audit-status" class="hidden p-8 text-center text-gray-600"></div>
-        <div id="audit-list" class="divide-y divide-gray-100"></div>
+        <div id="audit-area" class="flex flex-col">
+            <div id="audit-status" class="hidden flex-1 items-center justify-center p-8 text-center text-gray-600"></div>
+            <div id="audit-list" class="divide-y divide-gray-100"></div>
+        </div>
         <div class="px-5 py-4 bg-gray-50 border-t flex items-center justify-between gap-3">
             <button id="audit-previous-page" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
             <span id="audit-page-label" class="text-sm text-gray-600"></span>
@@ -171,7 +176,7 @@
     }
     function setStatus(message, isError=false) {
         status.textContent = message;
-        status.className = `p-8 text-center ${isError ? 'text-red-700' : 'text-gray-600'}`;
+        status.className = `flex flex-1 items-center justify-center p-8 text-center ${isError ? 'text-red-700' : 'text-gray-600'}`;
     }
     function renderList(data, requestId, query) {
         if (requestId !== listRequest) return;
@@ -226,6 +231,7 @@
                     ${deleteButton}
                 </div></article>`;
         }).join('');
+        window.faceguardAlturaDaPagina?.(document.getElementById('user-area'), list, 8, `usuarios-${category}`);
     }
     async function loadAuditList() {
         const requestId = ++listRequest;
@@ -234,7 +240,7 @@
         const auditList = document.getElementById('audit-list');
         const auditStatus = document.getElementById('audit-status');
         auditList.innerHTML = '';
-        auditStatus.classList.remove('hidden');
+        auditStatus.className = 'flex flex-1 items-center justify-center p-8 text-center text-gray-600';
         auditStatus.textContent = 'Carregando histórico…';
         try {
             const data = await request(`/usuarios/painel/auditoria/api/?${params}`);
@@ -249,6 +255,7 @@
                 return;
             }
             auditStatus.classList.add('hidden');
+            window.faceguardAlturaDaPagina?.(document.getElementById('audit-area'), auditList, 20, 'auditoria');
             auditList.innerHTML = data.results.map(registro => {
                 const dataHora = new Date(registro.criado_em).toLocaleString('pt-BR');
                 const sucesso = registro.status_code < 400;
@@ -267,7 +274,7 @@
         } catch (error) {
             if (requestId !== listRequest) return;
             auditStatus.textContent = error.message;
-            auditStatus.className = 'p-8 text-center text-red-700';
+            auditStatus.className = 'flex flex-1 items-center justify-center p-8 text-center text-red-700';
         }
     }
     async function loadList({force=false}={}) {

@@ -56,11 +56,24 @@
     .surgir-lista > :nth-child(2) { animation-delay:.04s; } .surgir-lista > :nth-child(3) { animation-delay:.08s; }
     .surgir-lista > :nth-child(4) { animation-delay:.12s; } .surgir-lista > :nth-child(5) { animation-delay:.16s; }
     .surgir-lista > :nth-child(n+6) { animation-delay:.2s; }
-    /* Abas dentro dos cards: rolam na horizontal no celular, sem quebrar os rótulos. */
-    .abas-card { display:flex; gap:.5rem; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; padding:2px; }
-    .abas-card::-webkit-scrollbar { display:none; }
-    .abas-card > [role="tab"] { flex:none; scroll-snap-align:start; white-space:nowrap; }
+    /* Abas dentro dos cards: quebram em mais de uma linha, para nenhuma ficar escondida na borda. */
+    .abas-card { display:flex; flex-wrap:wrap; gap:.5rem; padding:2px; }
+    .abas-card > [role="tab"] { flex:none; white-space:nowrap; }
     .painel-aba[hidden] { display:none; }
+    /* Painel das abas com altura fixa: a lista rola por dentro e a paginação fica sempre no rodapé. */
+    .painel-fixo { display:flex; flex-direction:column; height:32rem; }
+    .painel-fixo[hidden] { display:none; }
+    .lista-aba { display:flex; flex:1 1 auto; min-height:0; flex-direction:column; }
+    .lista-aba-itens { flex:1 1 auto; min-height:0; padding:2px 4px 2px 2px; }
+    .lista-aba-vazia { display:flex; flex:1 1 auto; flex-direction:column; align-items:center; justify-content:center; gap:.6rem; border-radius:.75rem; background:#f8fafc; padding:1.5rem; text-align:center; color:#64748b; font-size:.875rem; }
+    .paginacao-aba { display:flex; flex:none; align-items:center; justify-content:space-between; gap:.5rem; margin-top:.75rem; border-top:1px solid #e5e7eb; padding-top:.75rem; }
+    .trechos-duas-colunas { display:none; }
+    @media (min-width:640px) { .painel-fixo { height:29.5rem; } }
+    /* Com espaço dos lados, a lotação por trecho vira duas colunas e dispensa a rolagem. */
+    @media (min-width:768px) {
+        .trechos-uma-coluna { display:none; }
+        .trechos-duas-colunas { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2rem; }
+    }
     @media (prefers-reduced-motion:reduce) {
         .esboco { animation:none; }
         .surgir, .surgir-lista > * { animation:none; }

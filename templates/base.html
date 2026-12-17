@@ -127,6 +127,51 @@
             }
         }
     </script>
+    <script>
+        // Listas paginadas guardam a altura de uma página cheia: com poucos registros, ou nenhum,
+        // o card não encolhe e a paginação continua no mesmo lugar.
+        (() => {
+            const areas = new Map();
+            // Com uma chave, a medida também fica salva no navegador: telas que recarregam a cada
+            // página (ou que abrem já sem resultados) usam a altura medida da última vez.
+            const lerSalva = (chave, largura) => {
+                try { return JSON.parse(localStorage.getItem(`faceguard-altura:${chave}:${largura}`)) || null; } catch (_) { return null; }
+            };
+            const medir = (area, lista, porPagina, chave) => {
+                const largura = Math.round(area.clientWidth);
+                if (!largura) return;
+                let guardada = areas.get(area);
+                if (!guardada || guardada.largura !== largura) guardada = {largura, passo: 0, ...(chave ? lerSalva(chave, largura) : null)};
+                const linhas = [...lista.children].filter(item => item.offsetParent !== null && !item.hasAttribute('data-sem-altura'));
+                const estilo = getComputedStyle(lista);
+                const espaco = parseFloat(estilo.rowGap) || 0;
+                if (linhas.length) {
+                    const topo = linhas[0].getBoundingClientRect().top;
+                    const fim = Math.max(...linhas.map(item => item.getBoundingClientRect().bottom));
+                    const colunas = Math.max(1, new Set(linhas.map(item => Math.round(item.getBoundingClientRect().left))).size);
+                    const fileiras = Math.ceil(linhas.length / colunas);
+                    guardada.passo = Math.max(guardada.passo, (fim - topo + espaco) / fileiras);
+                    guardada.colunas = colunas;
+                    if (chave) try { localStorage.setItem(`faceguard-altura:${chave}:${largura}`, JSON.stringify({passo: guardada.passo, colunas})); } catch (_) {}
+                }
+                areas.set(area, {...guardada, lista, porPagina, chave});
+                if (!guardada.passo) return;
+                const fileiras = Math.ceil(porPagina / (guardada.colunas || 1));
+                const bordas = parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom);
+                area.style.minHeight = `${Math.ceil(guardada.passo * fileiras - espaco + bordas)}px`;
+            };
+            window.faceguardAlturaDaPagina = (area, lista, porPagina, chave = '') => {
+                if (area && lista) requestAnimationFrame(() => medir(area, lista, porPagina, chave));
+            };
+            let espera = null;
+            addEventListener('resize', () => {
+                clearTimeout(espera);
+                espera = setTimeout(() => areas.forEach(({lista, porPagina, chave}, area) => {
+                    if (area.isConnected) medir(area, lista, porPagina, chave); else areas.delete(area);
+                }), 150);
+            });
+        })();
+    </script>
 </head>
 <body class="min-h-screen bg-slate-100 font-sans text-slate-800">
     {% include '_icones.html' %}

@@ -24,7 +24,9 @@
             <h2 id="pending-list-title" class="text-xl font-bold text-gray-800">Alunos pendentes</h2>
             <span id="pending-total" class="text-sm text-gray-500"></span>
         </div>
-        <div id="pending-empty" class="hidden p-8 text-center text-gray-600"></div>
+        {# Guarda a altura de uma página cheia: com poucos cadastros a paginação não sobe. #}
+        <div id="pending-area" class="flex flex-col">
+        <div id="pending-empty" class="hidden flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-gray-600"></div>
         <div id="pending-list" class="divide-y divide-gray-100">
             {% for aluno in alunos_pendentes %}
                 <article id="pending-aluno-{{ aluno.id }}" data-pending-category="aluno" data-search="{{ aluno.id }} {{ aluno.nome }} {{ aluno.responsavel.usuario.get_full_name }} {{ aluno.responsavel.usuario.email }}" class="pending-card p-4 transition-colors duration-700 sm:px-6">
@@ -58,7 +60,8 @@
                 </article>
             {% endfor %}
         </div>
-        <div id="pending-pagination" class="hidden items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4">
+        </div>
+        <div id="pending-pagination" class="flex items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4">
             <button id="pending-previous" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
             <span id="pending-page-label" class="text-sm text-gray-600" aria-live="polite"></span>
             <button id="pending-next" type="button" class="rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-40">Próxima</button>
@@ -92,7 +95,6 @@
     // Paginação no navegador: a busca e as abas filtram todos os cadastros e só depois dividem em páginas.
     const POR_PAGINA = 10;
     let pagina = 1;
-    const paginacao = document.getElementById('pending-pagination');
     const openModal = modal => { modal.classList.remove('hidden'); modal.classList.add('flex'); };
     const closeModal = modal => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
     function updateList() {
@@ -103,15 +105,15 @@
         pagina = Math.min(Math.max(1, pagina), paginas);
         const naPagina = new Set(encontrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA));
         cards.forEach(card => card.classList.toggle('hidden', !naPagina.has(card)));
-        paginacao.classList.toggle('hidden', paginas < 2);
-        paginacao.classList.toggle('flex', paginas > 1);
         document.getElementById('pending-page-label').textContent = `Página ${pagina} de ${paginas}`;
         document.getElementById('pending-previous').disabled = pagina <= 1;
         document.getElementById('pending-next').disabled = pagina >= paginas;
         document.getElementById('pending-list-title').textContent = `${labels[category]} pendentes`;
         document.getElementById('pending-total').textContent = `${visible} cadastro${visible === 1 ? '' : 's'}`;
         empty.classList.toggle('hidden', visible > 0);
-        empty.textContent = query ? 'Nenhum cadastro encontrado para essa pesquisa.' : `Nenhum cadastro de ${labels[category].toLowerCase()} aguardando aprovação.`;
+        empty.classList.toggle('flex', visible === 0);
+        empty.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-${query ? 'search' : 'check-circle'}"/></svg></span><p class="font-semibold">${query ? 'Nenhum cadastro encontrado para essa pesquisa.' : `Nenhum cadastro de ${labels[category].toLowerCase()} aguardando aprovação.`}</p>`;
+        window.faceguardAlturaDaPagina?.(document.getElementById('pending-area'), document.getElementById('pending-list'), POR_PAGINA, 'aprovacoes');
         clearSearch.classList.toggle('hidden', !query);
     }
     const tabs = [...document.querySelectorAll('.pending-tab')];

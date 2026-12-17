@@ -34,7 +34,10 @@
 
     {# Lista: padrão. Uma linha por veículo, com ações em ícones. #}
     <section data-exibicao="lista" class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <ul class="divide-y divide-gray-100">
+        {# Guarda a altura de uma página cheia: com poucos veículos a paginação não sobe. #}
+        <div id="frota-area" class="flex flex-col">
+        <div id="frota-lista-vazia" class="hidden flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-gray-500"><span class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-search"/></svg></span><p class="font-semibold">Nenhum veículo encontrado para essa busca.</p></div>
+        <ul id="frota-lista" class="divide-y divide-gray-100">
             {% for veiculo in veiculos %}
             <li data-veiculo-busca="{{ veiculo.modelo|lower }} {{ veiculo.placa|lower }} {{ veiculo.cor|lower }}{% for motorista in veiculo.motoristas_autorizados.all %} {{ motorista.usuario.get_full_name|lower }}{% endfor %}" class="flex flex-wrap items-center gap-4 px-4 py-4 sm:flex-nowrap sm:px-5">
                 <span class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-gray-200" style="background-color:{{ veiculo.tom_azul }}">
@@ -63,6 +66,7 @@
             </li>
             {% endfor %}
         </ul>
+        </div>
         <div id="frota-paginacao" class="hidden items-center justify-between gap-3 border-t bg-gray-50 px-4 py-3 sm:px-5">
             <button id="frota-anterior" type="button" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
             <span id="frota-pagina" class="text-sm text-gray-600" aria-live="polite"></span>
@@ -139,9 +143,12 @@
         linhas.forEach(item => item.classList.toggle('hidden', !naPagina.has(item)));
         cartoes.forEach(item => item.classList.toggle('hidden', !confere(item)));
         const nenhum = achadas.length === 0;
-        document.querySelectorAll('[data-exibicao]').forEach(secao => secao.classList.toggle('hidden', secao.dataset.exibicao !== modo || nenhum));
-        document.getElementById('frota-vazia').classList.toggle('hidden', !nenhum);
-        const mostrarPaginas = modo === 'lista' && paginas > 1;
+        // Na lista a mensagem fica no lugar das linhas; na grade, que não tem páginas, fica sozinha.
+        document.querySelectorAll('[data-exibicao]').forEach(secao => secao.classList.toggle('hidden', secao.dataset.exibicao !== modo || (nenhum && modo === 'grade')));
+        document.getElementById('frota-vazia').classList.toggle('hidden', !(nenhum && modo === 'grade'));
+        document.getElementById('frota-lista-vazia').classList.toggle('hidden', !nenhum);
+        document.getElementById('frota-lista-vazia').classList.toggle('flex', nenhum);
+        const mostrarPaginas = modo === 'lista';
         paginacao.classList.toggle('hidden', !mostrarPaginas);
         paginacao.classList.toggle('flex', mostrarPaginas);
         document.getElementById('frota-pagina').textContent = `Página ${pagina} de ${paginas}`;
@@ -150,6 +157,7 @@
         const contador = document.getElementById('frota-encontrados');
         contador.textContent = `${achadas.length} encontrado${achadas.length === 1 ? '' : 's'}`;
         contador.classList.toggle('hidden', !termo);
+        if (modo === 'lista') window.faceguardAlturaDaPagina?.(document.getElementById('frota-area'), document.getElementById('frota-lista'), POR_PAGINA, 'frota');
     };
     const aplicar = novo => {
         modo = novo;

@@ -33,6 +33,7 @@ CHAVE = 'operacao_demo_preparada'
 ROTAS_AO_VIVO = 4
 PARADA_SEGUNDOS = 40
 TOTAL_PARADAS = 6
+ESPERA_NO_DESTINO = 35
 DIAS_HISTORICO = 20
 PLACAS = ('JKM4B27', 'OVT7F12', 'PAC2H85', 'REW9D43', 'SGH3J60',
           'JIX8C19', 'PBN5E74', 'QRA1G36', 'RZD6A58', 'SSL0I92')
@@ -633,7 +634,9 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
             Evento.objects.bulk_create(_eventos(
                 rota, rota.viagem, _vinculos(programacao, rota.viagem.data), duracao, segundos, ja,
             ))
-        if segundos >= duracao + 60:
+        # Encerra logo depois do último desembarque no destino (até 31 s após a chegada), para a
+        # situação mudar assim que o ônibus termina o trajeto.
+        if segundos >= duracao + ESPERA_NO_DESTINO:
             _encerrar(rota, agora)
         else:
             vivas += 1
