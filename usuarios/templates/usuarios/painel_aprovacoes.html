@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static avatar %}
 
 {% block content %}
 <div class="max-w-7xl mx-auto">
@@ -30,14 +30,14 @@
                 <article id="pending-aluno-{{ aluno.id }}" data-pending-category="aluno" data-search="{{ aluno.id }} {{ aluno.nome }} {{ aluno.responsavel.usuario.get_full_name }} {{ aluno.responsavel.usuario.email }}" class="pending-card p-4 transition-colors duration-700 sm:px-6">
                     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                         <div class="flex min-w-0 items-center gap-3">
-                            <span class="shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ aluno.id }}</span>
-                            {% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil.url }}" alt="Foto de {{ aluno.nome }}" class="h-14 w-14 shrink-0 rounded-full object-cover">{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="" class="h-14 w-14 shrink-0 rounded-full bg-blue-700 object-contain brightness-0 invert">{% endif %}
+                            <span class="w-11 shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ aluno.id }}</span>
+                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:#1d4ed8" aria-hidden="true">{{ aluno.nome|iniciais }}{% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ aluno.nome }}</p><p class="truncate text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }} · Responsável: {{ aluno.responsavel.usuario.get_full_name }}</p></div>
                         </div>
-                        <div data-acoes class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
-                            <a href="{% url 'editar_cadastro_pendente' 'aluno' aluno.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
-                            <form method="post" action="{% url 'reprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
-                            <a href="{% url 'analisar_aluno_pendente' aluno.id %}" class="inline-flex h-10 items-center justify-center rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Analisar</a>
+                        <div data-acoes class="flex shrink-0 items-center justify-end gap-2">
+                            <a href="{% url 'editar_cadastro_pendente' 'aluno' aluno.id %}" title="Editar" aria-label="Editar cadastro de {{ aluno.nome }}" class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
+                            <form method="post" action="{% url 'reprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ aluno.nome }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button title="Reprovar" aria-label="Reprovar" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+                            <a href="{% url 'analisar_aluno_pendente' aluno.id %}" title="Analisar" aria-label="Analisar cadastro de {{ aluno.nome }}" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-green-600 text-white transition hover:bg-green-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></a>
                         </div>
                     </div>
                 </article>
@@ -45,14 +45,14 @@
             {% for responsavel in responsaveis_pendentes %}
                 <article data-pending-category="responsavel" data-search="{{ responsavel.id }} {{ responsavel.usuario.get_full_name }} {{ responsavel.usuario.email }} {{ responsavel.cpf }}" class="pending-card hidden p-4 sm:px-6">
                     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                        <div class="flex min-w-0 items-center gap-3"><span class="shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ responsavel.id }}</span>
-                            {% if responsavel.foto_perfil %}<img src="{{ responsavel.foto_perfil.url }}" alt="Foto de {{ responsavel.usuario.get_full_name }}" class="h-14 w-14 shrink-0 rounded-full object-cover">{% else %}<img src="{% static 'img/icone_pessoa.png' %}" alt="" class="h-14 w-14 shrink-0 rounded-full bg-blue-700 object-contain brightness-0 invert">{% endif %}
+                        <div class="flex min-w-0 items-center gap-3"><span class="w-11 shrink-0 font-mono text-sm font-semibold text-gray-500">#{{ responsavel.id }}</span>
+                            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-bold text-white" style="background-color:{{ responsavel.cor_avatar|default:"#1d4ed8" }}" aria-hidden="true">{{ responsavel.usuario.get_full_name|iniciais }}{% if responsavel.foto_perfil %}<img src="{{ responsavel.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
                             <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ responsavel.usuario.get_full_name }}</p><p class="truncate text-sm text-gray-500">{{ responsavel.usuario.email }} · CPF: {{ responsavel.cpf }}</p></div>
                         </div>
-                        <div data-acoes class="grid w-full grid-cols-3 items-stretch gap-2 sm:w-auto sm:min-w-[19rem]">
-                            <a href="{% url 'editar_cadastro_pendente' 'responsavel' responsavel.id %}" class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Editar</a>
-                            <form method="post" action="{% url 'reprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700">Reprovar</button></form>
-                            <form method="post" action="{% url 'aprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button class="h-10 w-full rounded-lg bg-green-600 px-3 text-sm font-bold text-white transition hover:bg-green-700">Aprovar</button></form>
+                        <div data-acoes class="flex shrink-0 items-center justify-end gap-2">
+                            <a href="{% url 'editar_cadastro_pendente' 'responsavel' responsavel.id %}" title="Editar" aria-label="Editar cadastro de {{ responsavel.usuario.get_full_name }}" class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
+                            <form method="post" action="{% url 'reprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Reprovar cadastro?" data-confirm-message="Deseja realmente reprovar e remover o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, reprovar" data-confirm-style="reject" class="flex">{% csrf_token %}<button title="Reprovar" aria-label="Reprovar" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+                            <form method="post" action="{% url 'aprovar_cadastro' 'responsavel' responsavel.id %}?categoria=responsavel" data-confirm-title="Aprovar cadastro?" data-confirm-message="Deseja realmente aprovar o cadastro de {{ responsavel.usuario.get_full_name }}?" data-confirm-label="Sim, aprovar" data-confirm-style="approve" class="flex">{% csrf_token %}<button title="Aprovar" aria-label="Aprovar" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-green-600 text-white transition hover:bg-green-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-check"/></svg></button></form>
                         </div>
                     </div>
                 </article>

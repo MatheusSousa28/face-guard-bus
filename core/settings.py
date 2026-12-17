@@ -75,6 +75,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'usuarios.context_processors.notificacoes_instituicao',
                 'usuarios.navegacao.navegacao',
+                'core.versao.versao',
             ],
         },
     },
