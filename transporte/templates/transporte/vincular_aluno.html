@@ -17,7 +17,8 @@
             </label>
         </section>
         {% include 'transporte/_montador_transporte.html' with modo='vinculo' pedido=None turno_inicial='' %}
-        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar vínculos</button></div>
+        <p data-pendencia class="text-right text-sm text-gray-500" aria-live="polite" hidden></p>
+        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button data-salvar disabled class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">Salvar vínculos</button></div>
     </form>
 </div>
 {{ pedidos_alunos|json_script:'pedidos-alunos' }}
@@ -27,8 +28,18 @@
     const pedidos = JSON.parse(document.getElementById('pedidos-alunos').textContent);
     // Turno e pedido do aluno escolhido já vêm preenchidos.
     const carregar = () => window.montadorTransporte.definir(pedidos[student.value]);
+    const salvar = document.querySelector('[data-salvar]'), dica = document.querySelector('[data-pendencia]');
+    const atualizarBotao = () => {
+        const pendente = !student.value ? 'Selecione o aluno.' : window.montadorTransporte.pendencia();
+        salvar.disabled = Boolean(pendente);
+        dica.textContent = pendente;
+        dica.hidden = !pendente;
+    };
+    salvar.form.addEventListener('montador:mudou', atualizarBotao);
+    student.addEventListener('change', atualizarBotao);
     student.addEventListener('change', carregar);
     if (student.value) carregar();
+    atualizarBotao();
     document.getElementById('student-filter').addEventListener('input', event => {
         const query = event.target.value.trim().toLocaleLowerCase('pt-BR');
         [...student.options].forEach((option, index) => {

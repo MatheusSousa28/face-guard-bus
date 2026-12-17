@@ -48,6 +48,14 @@ class PedidoDeTransporteTests(TestCase):
     def test_escola_nao_aparece_como_ponto_da_familia(self):
         self.assertEqual([p['nome'] for p in montar_opcoes()['pontos']], ['Praça'])
 
+    def test_mapa_recebe_o_trajeto_de_cada_rota(self):
+        opcoes = montar_opcoes(com_vagas=False)
+        programacao = opcoes['programacoes'][0]
+        trajeto = opcoes['trajetos'][programacao['trajeto']]
+        self.assertEqual(len(trajeto['caminho']), len(programacao['paradas']))
+        self.assertTrue(all('lat' in parada and 'lng' in parada for parada in programacao['paradas']))
+        self.assertNotIn('saida', programacao)
+
     def test_pedido_so_de_ida_guarda_o_local(self):
         turno, pedido = self.pedido(ponto_ida=str(self.casa.pk))
 

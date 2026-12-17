@@ -60,7 +60,7 @@ def montar_opcoes(com_vagas=True):
     """Dados do montador de transporte. Sem vagas, não expõe ônibus nem lotação ao responsável."""
     programacoes = list(programacoes_disponiveis())
     ocupacao = _ocupacao(programacoes) if com_vagas else {}
-    pontos, dados = [], []
+    pontos, dados, trajetos = [], [], {}
     for programacao in programacoes:
         paradas = list(programacao.rota.paradas.all())
         if len(paradas) < 2:
@@ -79,10 +79,18 @@ def montar_opcoes(com_vagas=True):
                 if indice is None:
                     indice = len(pontos)
                     pontos.append({'nome': parada.nome, 'lat': posicao[0], 'lng': posicao[1]})
-            itens.append({'id': parada.pk, 'nome': parada.nome, 'ordem': parada.ordem, 'ponto': indice})
+            itens.append({
+                'id': parada.pk, 'nome': parada.nome, 'ordem': parada.ordem, 'ponto': indice,
+                'lat': posicao[0], 'lng': posicao[1],
+            })
+        # O desenho do trajeto vai uma vez por rota, mesmo com várias programações nela.
+        trajetos.setdefault(programacao.rota.pk, {
+            'nome': programacao.rota.nome, 'sentido': sentido,
+            'caminho': programacao.rota.trajeto or [[p['lat'], p['lng']] for p in itens],
+        })
         item = {
             'id': programacao.pk, 'sentido': sentido, 'turno': programacao.turno,
-            'dias': programacao.dias_semana, 'paradas': itens,
+            'dias': programacao.dias_semana, 'paradas': itens, 'trajeto': programacao.rota.pk,
         }
         if com_vagas:
             item.update(
@@ -91,7 +99,7 @@ def montar_opcoes(com_vagas=True):
                 ocupacao=ocupacao[programacao.pk],
             )
         dados.append(item)
-    return {'programacoes': dados, 'pontos': pontos}
+    return {'programacoes': dados, 'pontos': pontos, 'trajetos': trajetos}
 
 
 def ler_pedido(dados):

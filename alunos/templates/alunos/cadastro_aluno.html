@@ -64,6 +64,7 @@
             <span>Autorizo a coleta e o armazenamento dos dados faciais do aluno para fins exclusivos de segurança e monitoramento de embarque e desembarque escolar, conforme a LGPD. <span class="text-red-600" aria-hidden="true">*</span></span>
         </label>
 
+        <p id="cadastro-pendencia" class="-mb-3 text-right text-sm text-gray-500" aria-live="polite" hidden></p>
         <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
             <a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
             <button type="submit" id="btn-salvar" disabled class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Cadastrar aluno</button>
@@ -106,14 +107,19 @@
         const iso = window.faceguardDateToIso?.(birthDateInput.value);
         return Boolean(iso && iso < window.faceguardTodayIso?.());
     };
+    const pendingHint = document.getElementById('cadastro-pendencia');
+    // O botão só libera com tudo o que é obrigatório preenchido; a dica diz o que falta.
     const updateSubmitButton = () => {
-        submitButton.disabled = !form.elements.nome.value.trim()
-            || !birthDateInput.value
-            || !validBirthDate()
-            || !photoInput.files.length
-            || !faceData.value
-            || !form.elements.termo.checked;
+        const pending = !photoInput.files.length ? 'Adicione a foto de perfil.'
+            : !form.elements.nome.value.trim() ? 'Informe o nome do aluno.'
+            : !birthDateInput.value || !validBirthDate() ? 'Informe uma data de nascimento válida.'
+            : !faceData.value ? 'Faça a captura facial.'
+            : window.montadorTransporte?.pendencia() || (!form.elements.termo.checked ? 'Marque a autorização de uso dos dados faciais.' : '');
+        submitButton.disabled = Boolean(pending);
+        pendingHint.textContent = pending;
+        pendingHint.hidden = !pending;
     };
+    form.addEventListener('montador:mudou', updateSubmitButton);
     form.querySelectorAll('input[required]').forEach(input => {
         input.addEventListener('input', updateSubmitButton);
         input.addEventListener('change', updateSubmitButton);
