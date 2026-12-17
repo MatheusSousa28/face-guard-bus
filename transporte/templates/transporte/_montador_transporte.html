@@ -90,6 +90,10 @@
     #montador .map-pin-small svg { width:12px; height:12px; }
     #montador .map-pin-big { width:34px; height:34px; }
     #montador .map-pin-big svg { width:17px; height:17px; }
+    /* Na legenda, todos os ícones no mesmo tamanho, para servirem de referência lado a lado. */
+    #montador [data-legenda] .map-pin { width:28px; height:28px; border-width:3px; font-size:12px; }
+    #montador [data-legenda] .map-pin svg { width:14px; height:14px; }
+    #montador [data-legenda] .map-pin .escola-glyph { width:15px; height:15px; }
     #montador .map-pin-icon { background:none; border:0; }
     #montador .map-pin-icon .map-pin { cursor:pointer; }
     #montador .escola-glyph { width:16px; height:16px; display:block; background:#fff; -webkit-mask:url("{% static 'img/icone_escola.png' %}") center/contain no-repeat; mask:url("{% static 'img/icone_escola.png' %}") center/contain no-repeat; }
@@ -214,6 +218,19 @@
         mapaUi.alvo.forEach(s => { efetivo[s] = mapaUi.pendente !== null && pontosDe(s).includes(mapaUi.pendente) ? mapaUi.pendente : null; });
         return efetivo;
     }
+    /* Num dia trocado: a linha que o novo ponto usaria (em destaque) e a que o dia usa hoje (esmaecida). */
+    function rotasDoDia() {
+        const dia = mapaUi.dia, rota = (programacao, sentido, extra) => ({
+            id: String(programacao.trajeto), nome: programacao.rota, sentido, paradas: programacao.paradas,
+            caminho: caminhoDe(programacao), programacoes: [programacao], cor: corDaLinha(sentido, programacao.id), ...extra,
+        });
+        const rotas = mapaUi.pendente === null ? [] : mapaUi.alvo
+            .map(s => [s, linhaDoDia(dia, s, mapaUi.pendente).programacao]).filter(([, p]) => p).map(([s, p]) => rota(p, s));
+        const antigas = mapaUi.alvo.map(s => [s, linhaDoDia(dia, s).programacao])
+            .filter(([, p]) => p && !rotas.some(r => r.programacoes[0].id === p.id))
+            .map(([s, p]) => rota(p, s, {esmaecida: true, nome: `${p.rota} (linha atual do dia)`}));
+        return {rotas, antigas};
+    }
     // Trajetos que passam no ponto, no turno e nos sentidos do campo aberto.
     function trajetosNoPonto(indice) {
         if (indice === null) return [];
@@ -262,13 +279,20 @@
         if (mapaUi.modo === 'linhas') return desenharMapaLinhas(enquadrar);
         const {mapa, camadas} = mapaUi;
         camadas.clearLayers();
-        const lista = candidatos(), efetivo = efetivoPendente(), rotas = trajetosNoPonto(mapaUi.pendente);
+        const lista = candidatos(), efetivo = efetivoPendente();
+        const {rotas, antigas} = mapaUi.dia === null ? {rotas: trajetosNoPonto(mapaUi.pendente), antigas: []} : rotasDoDia();
+        antigas.forEach(rota => {
+            [L.polyline(rota.caminho, {pane: 'trajeto', color: '#fff', weight: 7, opacity: .5, interactive: false}),
+             L.polyline(rota.caminho, {pane: 'trajeto', color: rota.cor, weight: 4, opacity: .45, interactive: false})
+                .bindTooltip(seguro(`${rota.nome} · linha atual do dia`), {sticky: true, className: 'ponto-tooltip'})]
+                .forEach(traco => traco.addTo(camadas));
+        });
         const tipos = new Set(), noTrajeto = new Map(), escolas = [];
         rotas.forEach(rota => {
             const caminho = (rota.caminho || rota.paradas.map(p => [p.lat, p.lng])).filter(c => Array.isArray(c) && c.length === 2);
             // Contorno claro para a linha aparecer sobre o satélite.
-            L.polyline(caminho, {pane: 'trajeto', color: '#fff', weight: 9, opacity: .9, interactive: false}).addTo(camadas);
-            L.polyline(caminho, {pane: 'trajeto', color: rota.cor, weight: 5, opacity: .95, interactive: false}).addTo(camadas);
+            L.polyline(caminho, {pane: 'trajeto-foco', color: '#fff', weight: 9, opacity: .9, interactive: false}).addTo(camadas);
+            L.polyline(caminho, {pane: 'trajeto-foco', color: rota.cor, weight: 5, opacity: .95, interactive: false}).addTo(camadas);
             rota.paradas.forEach(parada => {
                 if (parada.ponto === null) {
                     if (!escolas.some(e => Math.abs(e.lat - parada.lat) + Math.abs(e.lng - parada.lng) < 0.0005)) escolas.push({...parada, sentidos: new Set([rota.sentido])});
@@ -292,12 +316,12 @@
             marcador('escola', [escola.lat, escola.lng], {}, `${escola.nome} · ${partes.join(' e ')}`, null);
         });
         desenharInfo(rotas);
-        desenharLegenda(rotas, tipos);
+        desenharLegenda([...rotas, ...antigas], tipos);
         q('[data-usar-ponto]').disabled = mapaUi.pendente === null
             || (mapaUi.dia !== null && mapaUi.alvo.every(s => !linhaDoDia(mapaUi.dia, s, mapaUi.pendente).programacao));
         if (!enquadrar) return;
         const limites = rotas.length
-            ? rotas.flatMap(r => (r.caminho || []).concat(r.paradas.map(p => [p.lat, p.lng])))
+            ? [...rotas, ...antigas].flatMap(r => (r.caminho || []).concat(r.paradas.map(p => [p.lat, p.lng])))
             : [...pontosMapa].map(i => [pontos[i].lat, pontos[i].lng]);
         if (limites.length) mapa.flyToBounds(limites, {padding: [40, 40], maxZoom: 16, duration: .5});
     }
@@ -310,8 +334,7 @@
         const ponto = pontos[mapaUi.pendente], tipo = papel(mapaUi.pendente, efetivoPendente());
         const sentido = s => s === 'ida' ? 'Ida' : 'Volta';
         const linhas = rotas.map(rota => {
-            const horarios = [...new Set(rota.programacoes.map(p => p.saida).filter(Boolean))].sort();
-            return `<li class="flex items-start gap-2"><i class="mt-1.5 h-1.5 w-6 shrink-0 rounded" style="background:${rota.cor}"></i><span><b class="text-slate-900">${seguro(rota.nome || 'Trajeto')}</b> · ${sentido(rota.sentido)}${horarios.length ? ` · saída ${horarios.join(', ')}` : ''}</span></li>`;
+            return `<li class="flex items-start gap-2"><i class="mt-1.5 h-1.5 w-6 shrink-0 rounded" style="background:${rota.cor}"></i><span><b class="text-slate-900">${seguro(rota.nome || 'Trajeto')}</b> · ${sentido(rota.sentido)}</span></li>`;
         }).join('');
         info.innerHTML = avisoDoDia() + `<div class="flex items-center gap-3">${tipo ? pinoHtml(tipo) : ''}<div class="min-w-0"><p class="font-bold text-slate-900">${seguro(ponto.nome)}</p>${tipo ? `<p class="text-xs text-slate-500">${PINOS[tipo].rotulo}</p>` : ''}</div></div>`
             + (linhas ? `<p class="mt-3 text-xs font-bold uppercase tracking-wide text-slate-400">Trajetos que passam aqui</p><ul class="mt-2 space-y-1.5">${linhas}</ul>` : '');
@@ -331,11 +354,12 @@
             return `<div class="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-red-800"><p class="flex items-start gap-2 font-bold">${ico('x-circle', 'mt-0.5 h-4 w-4 shrink-0')}Nenhuma linha com vaga passa neste ponto na ${sem} de ${NOMES_LONGOS[dia].toLowerCase()}.</p>${mudancas.some(m => !m.erro) ? '<p class="mt-1 pl-6 text-xs">O outro sentido pode usar o ponto; este fica no ponto padrão.</p>' : ''}</div>`;
         }
         if (mudancas.every(m => m.mesma)) return `<div class="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900"><p class="flex items-start gap-2 font-semibold">${ico('check-circle', 'mt-0.5 h-4 w-4 shrink-0')}A linha de ${NOMES_LONGOS[dia].toLowerCase()} continua a mesma.</p></div>`;
-        const itens = mudancas.map(m => `<li class="flex items-start gap-2"><i class="mt-1.5 h-1.5 w-6 shrink-0 rounded" style="background:${corDaLinha(m.s, m.novo.programacao.id)}"></i><span><b>${sentido(m.s)}:</b> ${m.mesma ? `continua em ${seguro(nomeLinha(m.novo.programacao))}` : `passa a usar <b>${seguro(nomeLinha(m.novo.programacao))}</b>${m.padrao.programacao ? `, no lugar de ${seguro(nomeLinha(m.padrao.programacao))}` : ''}`}.</span></li>`).join('');
+        const itens = mudancas.map(m => `<li class="flex items-start gap-2"><i class="mt-1.5 h-1.5 w-6 shrink-0 rounded" style="background:${corDaLinha(m.s, m.novo.programacao.id)}"></i><span><b>${sentido(m.s)}:</b> ${m.mesma ? `continua em ${seguro(nomeLinha(m.novo.programacao))}` : `passa a usar <b>${seguro(nomeEntre(m.novo.programacao, [m.padrao.programacao]))}</b>${m.padrao.programacao ? `, no lugar de ${seguro(nomeEntre(m.padrao.programacao, [m.novo.programacao]))}` : ''}`}.</span></li>`).join('');
         return `<div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900"><p class="flex items-start gap-2 font-bold">${ico('alert', 'mt-0.5 h-4 w-4 shrink-0')}Trocar o ponto também troca a linha do aluno em ${NOMES_LONGOS[dia].toLowerCase()}.</p><ul class="mt-2 space-y-1 pl-6 text-xs">${itens}</ul></div>`;
     }
     function desenharLegenda(rotas, tipos) {
-        const legenda = q('[data-legenda]'), aberta = legenda.querySelector('details')?.open ?? true;
+        // Fechada ao abrir o pop-up; depois mantém o que o usuário escolheu enquanto ele estiver aberto.
+        const legenda = q('[data-legenda]'), aberta = legenda.querySelector('details')?.open ?? false;
         const item = (simbolo, rotulo) => `<li class="flex items-center gap-2.5"><span class="flex w-8 flex-none justify-center">${simbolo}</span><span class="font-semibold">${rotulo}</span></li>`;
         const grupo = (titulo, itens) => itens.length ? `<div><h4 class="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">${titulo}</h4><ul class="space-y-2">${itens.join('')}</ul></div>` : '';
         const pinos = nomes => nomes.filter(n => tipos.has(n)).map(n => item(pinoHtml(n), PINOS[n].rotulo));
@@ -355,6 +379,7 @@
         mapaUi.mapa?.invalidateSize();
     }
     function abrirDialogo() {
+        q('[data-legenda]').replaceChildren();
         definirExpandido(false);
         dialogo.showModal();
         corpoMapa.scrollTop = 0;
@@ -389,7 +414,10 @@
     const corDaLinha = (sentido, id) => CORES[Math.max(0, linhasDoTurno(sentido).findIndex(p => p.id === id)) % CORES.length];
     const caminhoDe = programacao => (trajetos[String(programacao.trajeto)]?.caminho || programacao.paradas.map(p => [p.lat, p.lng]))
         .filter(c => Array.isArray(c) && c.length === 2);
-    const nomeLinha = programacao => `${programacao.saida} · ${programacao.rota}`;
+    const nomeLinha = programacao => programacao.rota;
+    // Duas linhas do mesmo trajeto só se distinguem pelo ônibus.
+    const nomeEntre = (programacao, outras) => outras.some(o => o && o.id !== programacao.id && o.rota === programacao.rota)
+        ? `${programacao.rota} (ônibus ${programacao.veiculo})` : programacao.rota;
     function detalheLinha(linha) {
         if (!linha.dias.length) return {texto: 'Sem vaga ou sem viagem nos dias marcados', ok: false};
         const faltam = [...estado.dias].sort().filter(dia => !linha.dias.includes(dia)).map(dia => NOMES[dia]);
@@ -404,9 +432,9 @@
             const cor = corDaLinha(sentido, linha.programacao.id), ativa = linha === foco, caminho = caminhoDe(linha.programacao);
             const escolher = () => { mapaUi.linha = linha.programacao.id; desenharMapa(true); };
             // As outras linhas ficam esmaecidas por baixo; a escolhida, inteira por cima.
-            [L.polyline(caminho, {pane: ativa ? 'trajeto-foco' : 'trajeto', color: '#fff', weight: ativa ? 10 : 8, opacity: ativa ? .9 : .35}),
-             L.polyline(caminho, {pane: ativa ? 'trajeto-foco' : 'trajeto', color: cor, weight: ativa ? 6 : 4, opacity: ativa ? .95 : .3})]
-                .forEach(traco => traco.on('click', escolher).bindTooltip(seguro(nomeLinha(linha.programacao)), {sticky: true, className: 'ponto-tooltip'}).addTo(camadas));
+            [L.polyline(caminho, {pane: ativa ? 'trajeto-foco' : 'trajeto', color: '#fff', weight: ativa ? 10 : 8, opacity: ativa ? .9 : .5}),
+             L.polyline(caminho, {pane: ativa ? 'trajeto-foco' : 'trajeto', color: cor, weight: ativa ? 6 : 4, opacity: ativa ? .95 : .45})]
+                .forEach(traco => traco.on('click', escolher).bindTooltip(seguro(nomeEntre(linha.programacao, linhas.map(l => l.programacao))), {sticky: true, className: 'ponto-tooltip'}).addTo(camadas));
         });
         if (foco) {
             const cor = corDaLinha(sentido, foco.programacao.id);
@@ -419,7 +447,7 @@
             });
         }
         desenharInfoLinhas(linhas, foco);
-        desenharLegenda(linhas.map((linha, i) => ({nome: nomeLinha(linha.programacao), cor: corDaLinha(sentido, linha.programacao.id), sentido,
+        desenharLegenda(linhas.map((linha, i) => ({nome: nomeEntre(linha.programacao, linhas.map(l => l.programacao)), cor: corDaLinha(sentido, linha.programacao.id), sentido,
             paradas: linha.programacao.paradas, esmaecida: linha !== foco})), tipos);
         q('[data-usar-ponto]').disabled = !foco;
         if (enquadrar && foco) mapa.flyToBounds(caminhoDe(foco.programacao), {padding: [40, 40], maxZoom: 16, duration: .5});
@@ -427,7 +455,7 @@
     function desenharInfoLinhas(linhas, foco) {
         q('[data-info-ponto]').innerHTML = `<p class="text-xs font-bold uppercase tracking-wide text-slate-400">Linhas que passam no ponto</p><ul class="lista-linhas mt-2 grid gap-2 sm:grid-cols-2">${linhas.map((linha, i) => {
             const ativa = linha === foco, {texto, ok} = detalheLinha(linha);
-            return `<li><button type="button" data-linha-mapa="${linha.programacao.id}" aria-pressed="${ativa}" class="flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${ativa ? 'border-blue-600 bg-white ring-1 ring-blue-600' : 'border-gray-200 bg-white opacity-70 hover:border-blue-400 hover:opacity-100'}"><i class="h-1.5 w-7 shrink-0 rounded" style="background:${corDaLinha(linha.programacao.sentido, linha.programacao.id)}"></i><span class="min-w-0 flex-1"><b class="block truncate text-slate-900">${seguro(nomeLinha(linha.programacao))}</b><span class="block text-xs font-semibold ${ok ? 'text-emerald-700' : 'text-amber-700'}">${seguro(texto)}</span></span>${ativa ? ico('check-circle', 'h-5 w-5 shrink-0 text-blue-700') : ''}</button></li>`;
+            return `<li><button type="button" data-linha-mapa="${linha.programacao.id}" aria-pressed="${ativa}" class="flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${ativa ? 'border-blue-600 bg-white ring-1 ring-blue-600' : 'border-gray-200 bg-white opacity-70 hover:border-blue-400 hover:opacity-100'}"><i class="h-1.5 w-7 shrink-0 rounded" style="background:${corDaLinha(linha.programacao.sentido, linha.programacao.id)}"></i><span class="min-w-0 flex-1"><b class="block truncate text-slate-900">${seguro(nomeEntre(linha.programacao, linhas.map(l => l.programacao)))}</b><span class="block text-xs text-slate-500">Saída ${seguro(linha.programacao.saida)}</span><span class="block text-xs font-semibold ${ok ? 'text-emerald-700' : 'text-amber-700'}">${seguro(texto)}</span></span>${ativa ? ico('check-circle', 'h-5 w-5 shrink-0 text-blue-700') : ''}</button></li>`;
         }).join('')}</ul>`;
     }
     function abrirLinhas(sentido) {
@@ -556,12 +584,23 @@
         const alterados = [...estado.dias].filter(dia => sentidosUsados().some(s => estado.excecoes[`${dia}-${s}`] !== undefined)).length;
         q('[data-dias-alterados]').textContent = alterados ? `${alterados} ${alterados === 1 ? 'dia alterado' : 'dias alterados'}` : '';
         const lista = reservas();
-        q('[data-resumo]').replaceChildren(el('p', 'text-sm font-bold text-gray-900', 'Resumo da semana'), ...[...estado.dias].sort().map(dia => {
-            const partes = lista.filter(r => r.dia === dia).map(r => `${r.sentido === 'ida' ? 'Ida' : 'Volta'}: ${
-                r.reservado ? 'já reservado' : r.fora ? 'não usa' : r.parada ? `${r.programacao.saida} em ${r.parada.nome}` : 'sem linha'}`);
-            const semLinha = lista.some(r => r.dia === dia && !r.fora && !r.parada);
-            return el('p', `mt-1 text-sm ${semLinha ? 'font-semibold text-red-700' : 'text-gray-700'}`, `${NOMES[dia]} · ${partes.join(' · ')}`);
-        }));
+        const usados = sentidosUsados();
+        const celula = r => {
+            const base = 'flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5';
+            if (r.reservado) return `<div class="${base} border-dashed border-gray-300 text-xs text-gray-500">Já reservado</div>`;
+            if (r.fora) return `<div class="${base} border-dashed border-gray-300 text-xs text-gray-400">Não usa</div>`;
+            if (!r.parada) return `<div class="${base} border-red-200 bg-red-50 text-xs font-semibold text-red-700">${ico('alert', 'h-3.5 w-3.5 shrink-0')}Sem linha</div>`;
+            const padrao = linhaDoDia(r.dia, r.sentido, pontoDe(r.sentido));
+            const diferente = r.trocado || padrao.programacao?.id !== r.programacao.id;
+            const ponto = r.ponto === null ? r.parada.nome : pontos[r.ponto].nome;
+            return `<div class="${base} ${diferente ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}" title="${seguro(`${r.programacao.rota} · saída ${r.programacao.saida} · ${ponto}`)}"><i class="h-1.5 w-5 shrink-0 rounded" style="background:${corDaLinha(r.sentido, r.programacao.id)}"></i><span class="min-w-0"><span class="block truncate text-xs font-semibold text-gray-900">${seguro(r.programacao.rota)}</span><span class="block truncate text-[11px] text-gray-500">${seguro(ponto)}</span></span></div>`;
+        };
+        const colunas = `3rem${' minmax(0,1fr)'.repeat(usados.length)}`;
+        q('[data-resumo]').innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm font-bold text-gray-900">Resumo da semana</p>`
+            + `<p class="flex items-center gap-1.5 text-[11px] text-gray-500"><i class="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-50"></i>Diferente do padrão</p></div>`
+            + `<div class="mt-3 grid items-center gap-x-2 gap-y-1.5" style="grid-template-columns:${colunas}"><span></span>${usados.map(s => `<span class="text-[11px] font-bold uppercase tracking-wide text-gray-400">${NOME_SENTIDO[s]}</span>`).join('')}`
+            + [...estado.dias].sort().map(dia => `<span class="text-sm font-bold text-gray-700">${NOMES[dia]}</span>${lista.filter(r => r.dia === dia).map(celula).join('')}`).join('')
+            + '</div>';
     }
     /* O que ainda falta para enviar. Vazio quando tudo o que é obrigatório está preenchido. */
     function pendencia() {
