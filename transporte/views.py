@@ -26,6 +26,7 @@ from .services import (
     obter_estado_gps,
     processar_rotas_sem_gps,
     registrar_desvio_gps,
+    trocar_veiculo_programacao,
     validar_capacidade_veiculo,
     validar_disponibilidade_programacao,
     validar_conflito_viagem,
@@ -434,16 +435,20 @@ def api_reconhecimento(request):
         }, status=400)
 
     encoding_atual = encodings_capturados[0]
-    alunos_autorizados = rota_ativa.veiculo.alunos_autorizados.filter(
-        is_aprovado=True, deleted_at__isnull=True,
-    )
+    # Em viagem programada vale a reserva na programação, qualquer que seja o ônibus que a faz hoje.
     if rota_ativa.viagem_id:
         alunos_vinculados = VinculoTransporte.objects.filter(
             programacao=rota_ativa.viagem.programacao,
             dia_semana=timezone.localdate().weekday(),
             ativo=True,
         ).values_list('aluno_id', flat=True)
-        alunos_autorizados = alunos_autorizados.filter(pk__in=alunos_vinculados)
+        alunos_autorizados = Aluno.objects.filter(
+            pk__in=alunos_vinculados, is_aprovado=True, deleted_at__isnull=True,
+        )
+    else:
+        alunos_autorizados = rota_ativa.veiculo.alunos_autorizados.filter(
+            is_aprovado=True, deleted_at__isnull=True,
+        )
     aluno_reconhecido = None
     for aluno in alunos_autorizados:
         if not aluno.dados_faciais:
@@ -469,7 +474,7 @@ def api_reconhecimento(request):
         if not rota_ativa:
             return JsonResponse({'status': 'erro', 'mensagem': 'A viagem foi encerrada durante a captura.'}, status=409)
 
-        if aluno_reconhecido and not rota_ativa.veiculo.alunos_autorizados.filter(
+        if aluno_reconhecido and not rota_ativa.viagem_id and not rota_ativa.veiculo.alunos_autorizados.filter(
             pk=aluno_reconhecido.pk, is_aprovado=True, deleted_at__isnull=True,
         ).exists():
             aluno_reconhecido = None
@@ -1342,45 +1347,26 @@ def painel_veiculos(request):
 
 
 @login_required(login_url='login')
-def api_alunos_para_veiculo(request):
-    if not hasattr(request.user, 'instituicao'):
-        return JsonResponse({'erro': 'Acesso permitido apenas à instituição.'}, status=403)
-    if request.method != 'GET':
-        return HttpResponseNotAllowed(['GET'])
-    termo = request.GET.get('q', '').strip()[:100]
-    qs = Aluno.objects.filter(is_aprovado=True, deleted_at__isnull=True).select_related(
-        'responsavel__usuario'
-    ).order_by('nome', 'pk')
-    if termo:
-        qs = qs.filter(Q(nome__icontains=termo)
-                       | Q(responsavel__usuario__first_name__icontains=termo)
-                       | Q(responsavel__usuario__last_name__icontains=termo))
-    try:
-        page_num = max(1, int(request.GET.get('page', '1')))
-    except (TypeError, ValueError):
-        page_num = 1
-    start = (page_num - 1) * 25
-    items = list(qs[start:start + 26])
-    return JsonResponse({
-        'results': [{'id': a.pk, 'nome': a.nome,
-                     'responsavel': a.responsavel.usuario.get_full_name()}
-                    for a in items[:25]],
-        'has_more': len(items) > 25,
-    })
-
-@login_required(login_url='login')
 def gerenciar_veiculo(request, id=None):
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
     
     veiculo = get_object_or_404(Veiculo, id=id) if id else None
-    motoristas = Motorista.objects.filter(usuario__is_aprovado=True, usuario__is_active=True, deleted_at__isnull=True)
-    alunos_selecionados = ([{
-        'id': aluno.pk, 'nome': aluno.nome,
-        'responsavel': aluno.responsavel.usuario.get_full_name(),
-    } for aluno in veiculo.alunos_autorizados.filter(
-        is_aprovado=True, deleted_at__isnull=True
-    ).select_related('responsavel__usuario')] if veiculo else [])
+    motoristas = Motorista.objects.filter(
+        usuario__is_aprovado=True, usuario__is_active=True, deleted_at__isnull=True,
+    ).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name')
+    # Os alunos do ônibus vêm dos vínculos com as programações; aqui só se cuida dos motoristas.
+    # Quem dirige uma programação ativa deste ônibus não pode perder a autorização.
+    motoristas_em_uso = set(veiculo.programacoes.filter(
+        ativa=True, motorista__in=motoristas,
+    ).values_list('motorista_id', flat=True)) if veiculo else set()
+
+    def tela(**extra):
+        return render(request, 'transporte/form_veiculo.html', {
+            'veiculo': veiculo, 'motoristas': motoristas, 'motoristas_em_uso': motoristas_em_uso,
+            'autorizados': set(veiculo.motoristas_autorizados.values_list('id', flat=True)) if veiculo else set(),
+            **extra,
+        })
 
     if request.method == 'POST':
         modelo = request.POST.get('modelo', '').strip()
@@ -1390,49 +1376,34 @@ def gerenciar_veiculo(request, id=None):
         foto = request.FILES.get('foto')
         remover_foto = request.POST.get('remover_foto') == '1'
         motoristas_ids = request.POST.getlist('motoristas') # Pega a lista de IDs dos checkboxes
-        alunos_ids = request.POST.getlist('alunos')
-        if alunos_ids:
-            alunos_selecionados = [{
-                'id': aluno.pk, 'nome': aluno.nome,
-                'responsavel': aluno.responsavel.usuario.get_full_name(),
-            } for aluno in Aluno.objects.filter(
-                pk__in=alunos_ids, is_aprovado=True, deleted_at__isnull=True,
-            ).select_related('responsavel__usuario')]
 
+        faltando = motoristas_em_uso - {int(valor) for valor in motoristas_ids if valor.isdigit()}
+        if faltando:
+            messages.error(request, 'Não é possível desvincular um motorista que dirige uma programação ativa deste ônibus.')
+            return tela()
         if not all((modelo, capacidade, placa, cor)):
             messages.error(request, 'Preencha todos os campos obrigatórios do veículo.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
         if len(modelo) > 100 or len(cor) > 30 or len(placa) > 10:
             messages.error(request, 'Modelo, cor ou placa excede o limite de caracteres permitido.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
         placa = re.sub(r'[\s-]', '', placa)
         if (not veiculo or placa != veiculo.placa) and not re.fullmatch(r'[A-Z]{3}\d[A-Z0-9]\d{2}', placa):
             messages.error(request, 'Informe a placa no padrão brasileiro, como ABC1D23 ou ABC1234.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
         try:
             capacidade = int(capacidade)
             if not 1 <= capacidade <= 100:
                 raise ValueError
         except (TypeError, ValueError):
             messages.error(request, 'A capacidade deve estar entre 1 e 100 alunos.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
         if veiculo:
             try:
                 validar_capacidade_veiculo(veiculo, capacidade)
             except ValidationError as erro:
                 messages.error(request, ' '.join(erro.messages))
-                return render(request, 'transporte/form_veiculo.html', {
-                    'veiculo': veiculo, 'motoristas': motoristas,
-                    'alunos_selecionados': alunos_selecionados,
-                })
+                return tela()
             if (
                 request.POST.get('ativo') == '0'
                 and veiculo.programacoes.filter(ativa=True).exists()
@@ -1441,26 +1412,19 @@ def gerenciar_veiculo(request, id=None):
                     request,
                     'Desative as programações associadas antes de inativar este ônibus.',
                 )
-                return render(request, 'transporte/form_veiculo.html', {
-                    'veiculo': veiculo, 'motoristas': motoristas,
-                    'alunos_selecionados': alunos_selecionados,
-                })
+                return tela()
 
         placa_em_uso = Veiculo.objects.filter(placa=placa)
         if veiculo:
             placa_em_uso = placa_em_uso.exclude(pk=veiculo.pk)
         if placa_em_uso.exists():
             messages.error(request, 'Já existe um veículo cadastrado com esta placa.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
 
         if foto:
             if foto.size > 5 * 1024 * 1024:
                 messages.error(request, 'A foto deve ter até 5 MB.')
-                return render(request, 'transporte/form_veiculo.html', {
-                    'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                })
+                return tela()
             imagem_valida = True
             try:
                 foto.seek(0)
@@ -1473,9 +1437,7 @@ def gerenciar_veiculo(request, id=None):
                 foto.seek(0)
             if not imagem_valida:
                 messages.error(request, 'A foto deve ser JPEG, PNG ou WebP válida e ter até 5 MB.')
-                return render(request, 'transporte/form_veiculo.html', {
-                    'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-                })
+                return tela()
 
         try:
             with transaction.atomic():
@@ -1504,20 +1466,15 @@ def gerenciar_veiculo(request, id=None):
                     foto_antiga.delete(save=False)
 
                 veiculo.motoristas_autorizados.set(motoristas.filter(id__in=motoristas_ids))
-                veiculo.alunos_autorizados.set(Aluno.objects.filter(
-                    id__in=alunos_ids, is_aprovado=True, deleted_at__isnull=True,
-                ))
         except Exception:
             messages.error(request, 'Não foi possível salvar o veículo. Verifique os dados e tente novamente.')
-            return render(request, 'transporte/form_veiculo.html', {
-                'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados,
-            })
+            return tela()
 
-        messages.success(request, 'Veículo e vínculos salvos com sucesso.')
+        messages.success(request, 'Veículo salvo com sucesso.')
 
         return redirect('painel_veiculos')
 
-    return render(request, 'transporte/form_veiculo.html', {'veiculo': veiculo, 'motoristas': motoristas, 'alunos_selecionados': alunos_selecionados})
+    return tela()
 
 @login_required(login_url='login')
 def deletar_veiculo(request, id):
@@ -1695,6 +1652,8 @@ def painel_gestao_transporte(request):
         'ocorrencias_pendentes': pendentes,
         'alunos_sem_vinculo_transporte': _alunos_sem_vinculo().count(),
     }
+    if aba == 'programacoes':
+        contexto['veiculos_ativos'] = list(Veiculo.objects.filter(ativo=True).order_by('modelo', 'placa'))
     if aba == 'viagens':
         contexto['programacoes_ativas'] = ProgramacaoTransporte.objects.filter(
             ativa=True, veiculo__ativo=True,
@@ -2060,6 +2019,32 @@ def cancelar_viagem(request, viagem_id):
         viagem.motivo_cancelamento = motivo
         viagem.save(update_fields=['status', 'motivo_cancelamento'])
     messages.success(request, 'Viagem cancelada e mantida no histórico.')
+    return _voltar_painel(request)
+
+
+@login_required(login_url='login')
+def trocar_onibus_programacao(request, programacao_id):
+    """Substitui o ônibus de uma programação, por exemplo quando o atual quebra."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return redirect('home')
+    programacao = get_object_or_404(ProgramacaoTransporte, pk=programacao_id, ativa=True)
+    novo = Veiculo.objects.filter(pk=request.POST.get('veiculo', '')).first() if request.POST.get('veiculo', '').isdigit() else None
+    if not novo:
+        messages.error(request, 'Escolha o ônibus que vai assumir a programação.')
+        return _voltar_painel(request)
+    try:
+        resultado = trocar_veiculo_programacao(programacao, novo)
+    except ValidationError as erro:
+        messages.error(request, ' '.join(erro.messages))
+        return _voltar_painel(request)
+    texto = f'{novo.modelo} ({novo.placa}) assume a programação a partir da próxima viagem.'
+    if resultado['alunos']:
+        texto += f" {resultado['alunos']} aluno{'s' if resultado['alunos'] != 1 else ''} seguem vinculados sem mudanças."
+    if resultado['motorista_autorizado']:
+        texto += ' O motorista da programação foi autorizado neste ônibus.'
+    messages.success(request, texto)
     return _voltar_painel(request)
 
 

@@ -127,6 +127,39 @@ class GestaoProgramacaoTransporteTests(TestCase):
             ponto_desembarque=desembarque,
         )
 
+    def test_veiculo_nao_desvincula_motorista_de_programacao_ativa(self):
+        self.client.force_login(self.instituicao)
+        dados = {
+            'modelo': self.veiculo.modelo, 'capacidade': str(self.veiculo.capacidade),
+            'placa': self.veiculo.placa, 'cor': 'Verde', 'ativo': '1',
+        }
+
+        recusado = self.client.post(reverse('editar_veiculo', args=(self.veiculo.id,)), {**dados, 'motoristas': []})
+        aceito = self.client.post(reverse('editar_veiculo', args=(self.veiculo.id,)), {**dados, 'motoristas': [str(self.motorista.id)]})
+
+        self.assertContains(recusado, 'dirige uma programação ativa')
+        self.assertRedirects(aceito, reverse('painel_veiculos'))
+        self.assertTrue(self.veiculo.motoristas_autorizados.filter(pk=self.motorista.pk).exists())
+
+    def test_trocar_onibus_mantem_alunos_e_autoriza_motorista(self):
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c)
+        self.criar_vinculo(self.aluno_b, self.parada_a, self.parada_c)
+        pequeno = Veiculo.objects.create(modelo='Van pequena', capacidade=1, placa='PEQ1A11', cor='Branca')
+        reserva = Veiculo.objects.create(modelo='Reserva', capacidade=30, placa='RES2B22', cor='Branca')
+        self.client.force_login(self.instituicao)
+        url = reverse('trocar_onibus_programacao', args=(self.programacao.pk,))
+
+        self.client.post(url, {'veiculo': pequeno.pk})
+        self.programacao.refresh_from_db()
+        self.assertEqual(self.programacao.veiculo, self.veiculo)
+
+        self.client.post(url, {'veiculo': reserva.pk})
+        self.programacao.refresh_from_db()
+        self.assertEqual(self.programacao.veiculo, reserva)
+        self.assertTrue(reserva.motoristas_autorizados.filter(pk=self.motorista.pk).exists())
+        self.assertEqual(self.programacao.vinculos_alunos.filter(ativo=True).count(), 2)
+        self.assertSetEqual(set(self.aluno_a.veiculos.values_list('pk', flat=True)), {reserva.pk})
+
     def test_capacidade_e_contada_por_trecho_e_nao_pelo_total_da_rota(self):
         self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c)
         self.criar_vinculo(self.aluno_b, self.parada_b, self.parada_d)

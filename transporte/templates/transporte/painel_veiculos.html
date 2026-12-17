@@ -1,57 +1,131 @@
 {% extends 'base.html' %}
 {% load static %}{% block content %}
 <div class="max-w-7xl mx-auto">
-    <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 class="font-display text-3xl font-bold text-gray-900">Frota Escolar</h1>
-        <a href="{% url 'novo_veiculo' %}" class="inline-flex items-center gap-2 self-end rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white transition hover:bg-blue-700 sm:ml-auto sm:self-auto">
-            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Novo veículo
-        </a>
+    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Frota Escolar</h1>
+            <p class="mt-1 text-sm text-gray-600">{{ veiculos|length }} veículo{{ veiculos|length|pluralize }} cadastrado{{ veiculos|length|pluralize }}</p>
+        </div>
+        <div class="flex items-center gap-3 self-end sm:self-auto">
+            {% if veiculos %}
+            <div class="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm" role="group" aria-label="Modo de exibição">
+                <button type="button" data-modo="lista" aria-pressed="true" title="Exibir em lista" aria-label="Exibir em lista" class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-gray-800 aria-pressed:bg-blue-600 aria-pressed:text-white aria-pressed:shadow">
+                    <svg class="h-5 w-5" aria-hidden="true"><use href="#i-list"/></svg>
+                </button>
+                <button type="button" data-modo="grade" aria-pressed="false" title="Exibir em grade" aria-label="Exibir em grade" class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-gray-800 aria-pressed:bg-blue-600 aria-pressed:text-white aria-pressed:shadow">
+                    <svg class="h-5 w-5" aria-hidden="true"><use href="#i-grid"/></svg>
+                </button>
+            </div>
+            {% endif %}
+            <a href="{% url 'novo_veiculo' %}" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white transition hover:bg-blue-700">
+                <svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg>Novo veículo
+            </a>
+        </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+    {% if veiculos %}
+    {# Lista: padrão. Uma linha por veículo, com ações em ícones. #}
+    <section data-exibicao="lista" class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <ul class="divide-y divide-gray-100">
+            {% for veiculo in veiculos %}
+            <li class="flex flex-wrap items-center gap-4 px-4 py-4 sm:flex-nowrap sm:px-5">
+                <span class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-gray-200" style="background-color:{{ veiculo.tom_azul }}">
+                    {% if veiculo.foto %}<img src="{{ veiculo.foto.url }}" alt="Foto de {{ veiculo.modelo }}" class="h-full w-full bg-white object-contain p-[12%]">
+                    {% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-8 w-8 object-contain brightness-0 invert">{% endif %}
+                </span>
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="truncate font-bold text-gray-900">{{ veiculo.modelo }}</h2>
+                        <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold {% if veiculo.ativo %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-700{% endif %}">{% if veiculo.ativo %}Ativo{% else %}Inativo{% endif %}</span>
+                    </div>
+                    <p class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600">
+                        <span>Placa <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></span>
+                        <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</span>
+                        <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg>{% with total=veiculo.motoristas_autorizados.count %}{{ total }} motorista{{ total|pluralize }}{% endwith %}</span>
+                    </p>
+                </div>
+                <div data-acoes class="ml-auto flex shrink-0 items-center gap-2">
+                    <a href="{% url 'editar_veiculo' veiculo.id %}" title="Editar veículo" aria-label="Editar {{ veiculo.modelo }}" class="flex h-10 w-10 items-center justify-center rounded-lg bg-yellow-400 text-yellow-900 transition hover:bg-yellow-500">
+                        <svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg>
+                    </a>
+                    <form method="POST" action="{% url 'deletar_veiculo' veiculo.id %}" data-delete-vehicle data-number="{{ veiculo.id }}" data-name="{{ veiculo.modelo }} ({{ veiculo.placa }})">
+                        {% csrf_token %}<button type="submit" title="Excluir veículo" aria-label="Excluir {{ veiculo.modelo }}" class="flex h-10 w-10 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-trash"/></svg></button>
+                    </form>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    {# Grade: cartões com a foto em destaque. #}
+    <section data-exibicao="grade" class="hidden grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {% for veiculo in veiculos %}
-            <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-200 flex flex-col">
-                <div class="flex h-48 items-center justify-center" style="background-color:{{ veiculo.tom_azul }}">
+            <article class="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <div class="flex h-44 items-center justify-center" style="background-color:{{ veiculo.tom_azul }}">
                     {% if veiculo.foto %}<div class="h-32 w-32 overflow-hidden rounded-full border-4 border-white/70 bg-white shadow"><img src="{{ veiculo.foto.url }}" alt="Foto de {{ veiculo.modelo }}" class="h-full w-full object-contain p-[10%]"></div>
                     {% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="Ônibus sem foto" class="h-24 w-24 object-contain brightness-0 invert">{% endif %}
                 </div>
-                <div class="p-5 flex-1">
-                    <h3 class="font-bold text-xl text-gray-900 mb-1">{{ veiculo.modelo }}</h3>
-                    <p class="text-sm text-gray-600 mb-3">Placa: <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></p>
-                    <p class="mb-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold {% if veiculo.ativo %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-700{% endif %}">{% if veiculo.ativo %}Ativo{% else %}Inativo{% endif %}</p>
-                    <p class="text-sm text-gray-600">Capacidade informativa: {{ veiculo.capacidade }} alunos</p>
-                    <p class="text-sm text-gray-600 mb-4">Motoristas Vinculados: <span class="font-bold text-blue-600">{{ veiculo.motoristas_autorizados.count }}</span></p>
+                <div class="flex-1 p-5">
+                    <div class="flex items-start justify-between gap-2">
+                        <h2 class="text-xl font-bold text-gray-900">{{ veiculo.modelo }}</h2>
+                        <span class="inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-bold {% if veiculo.ativo %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-700{% endif %}">{% if veiculo.ativo %}Ativo{% else %}Inativo{% endif %}</span>
+                    </div>
+                    <p class="mt-1 text-sm text-gray-600">Placa <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></p>
+                    <div class="mt-4 space-y-1.5 text-sm text-gray-600">
+                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</p>
+                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg>{% with total=veiculo.motoristas_autorizados.count %}{{ total }} motorista{{ total|pluralize }} vinculado{{ total|pluralize }}{% endwith %}</p>
+                    </div>
                 </div>
-                <div data-acoes class="p-4 bg-gray-50 border-t flex gap-2">
-                    <a href="{% url 'editar_veiculo' veiculo.id %}" class="flex-1 bg-yellow-400 hover:bg-yellow-500 text-yellow-900 text-center py-2 rounded font-bold transition">Editar</a>
+                <div data-acoes class="flex gap-2 border-t bg-gray-50 p-4">
+                    <a href="{% url 'editar_veiculo' veiculo.id %}" class="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-yellow-400 py-2 font-bold text-yellow-900 transition hover:bg-yellow-500"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Editar</a>
                     <form method="POST" action="{% url 'deletar_veiculo' veiculo.id %}" class="flex-1" data-delete-vehicle data-number="{{ veiculo.id }}" data-name="{{ veiculo.modelo }} ({{ veiculo.placa }})">
-                        {% csrf_token %}<button class="w-full bg-red-600 hover:bg-red-700 text-white py-2 rounded font-bold transition">Excluir</button>
+                        {% csrf_token %}<button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 py-2 font-bold text-white transition hover:bg-red-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-trash"/></svg>Excluir</button>
                     </form>
                 </div>
-            </div>
-        {% empty %}
-            <p class="text-gray-500 col-span-3">Nenhum veículo cadastrado na frota.</p>
+            </article>
         {% endfor %}
-    </div>
+    </section>
+    {% else %}
+    <div class="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">Nenhum veículo cadastrado na frota.</div>
+    {% endif %}
 </div>
 <div id="delete-vehicle-modal" class="fixed inset-0 z-[90] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-vehicle-title" aria-describedby="delete-vehicle-description">
-    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-        <h2 id="delete-vehicle-title" class="text-xl font-bold text-gray-900">Confirmar exclusão</h2>
+    <div class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <button type="button" id="cancel-delete-vehicle" title="Fechar" aria-label="Fechar" class="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-800">
+            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+        <h2 id="delete-vehicle-title" class="pr-10 text-xl font-bold text-gray-900">Confirmar exclusão</h2>
         <p id="delete-vehicle-description" class="mt-2 text-gray-700">Você está prestes a excluir <strong id="delete-vehicle-name"></strong>.</p>
         <p class="mt-4 text-sm text-gray-600">Digite o número <strong id="delete-vehicle-code" class="text-lg text-red-700"></strong> para confirmar.</p>
-        <input id="delete-vehicle-input" type="text" maxlength="10" inputmode="numeric" autocomplete="off" class="mt-2 w-full rounded-lg border px-3 py-2" aria-label="Número de confirmação">
+        <input id="delete-vehicle-input" data-no-counter type="text" maxlength="10" inputmode="numeric" autocomplete="off" class="mt-2 w-full rounded-lg border px-3 py-2" aria-label="Número de confirmação">
         <p id="delete-vehicle-error" class="mt-2 hidden text-sm text-red-700" role="alert"></p>
-        <div class="mt-6 flex justify-end gap-3"><button type="button" id="cancel-delete-vehicle" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button><button type="button" id="confirm-delete-vehicle" disabled class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Excluir veículo</button></div>
+        <button type="button" id="confirm-delete-vehicle" disabled class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-trash"/></svg><span>Excluir veículo</span></button>
     </div>
 </div>
 <script>
+// Lista é o padrão; a escolha de grade fica salva neste navegador.
+(() => {
+    const botoes = [...document.querySelectorAll('[data-modo]')];
+    if (!botoes.length) return;
+    const aplicar = modo => {
+        document.querySelectorAll('[data-exibicao]').forEach(secao => { secao.classList.toggle("hidden", secao.dataset.exibicao !== modo); });
+        botoes.forEach(botao => botao.setAttribute('aria-pressed', String(botao.dataset.modo === modo)));
+    };
+    let salvo = 'lista';
+    try { salvo = localStorage.getItem('faceguard-frota-exibicao') === 'grade' ? 'grade' : 'lista'; } catch (_) {}
+    aplicar(salvo);
+    botoes.forEach(botao => botao.addEventListener('click', () => {
+        aplicar(botao.dataset.modo);
+        try { localStorage.setItem('faceguard-frota-exibicao', botao.dataset.modo); } catch (_) {}
+    }));
+})();
 const deleteVehicleModal=document.getElementById('delete-vehicle-modal'),deleteVehicleInput=document.getElementById('delete-vehicle-input');let deleteVehicleForm=null,deleteVehicleCode='';
 document.querySelectorAll('[data-delete-vehicle]').forEach(form=>form.addEventListener('submit',event=>{event.preventDefault();deleteVehicleForm=form;deleteVehicleCode=form.dataset.number;document.getElementById('delete-vehicle-name').textContent=form.dataset.name;document.getElementById('delete-vehicle-code').textContent=deleteVehicleCode;deleteVehicleInput.value='';document.getElementById('delete-vehicle-error').classList.add('hidden');document.getElementById('confirm-delete-vehicle').disabled=true;deleteVehicleModal.classList.remove('hidden');deleteVehicleModal.classList.add('flex');deleteVehicleInput.focus()}));
 deleteVehicleInput.addEventListener('input',()=>document.getElementById('confirm-delete-vehicle').disabled=deleteVehicleInput.value!==deleteVehicleCode);
 function closeDeleteVehicleModal(){deleteVehicleModal.classList.add('hidden');deleteVehicleModal.classList.remove('flex');deleteVehicleForm=null}
 document.getElementById('cancel-delete-vehicle').addEventListener('click',closeDeleteVehicleModal);
 deleteVehicleModal.addEventListener('click',event=>{if(event.target===deleteVehicleModal)closeDeleteVehicleModal()});
-document.getElementById('confirm-delete-vehicle').addEventListener('click',event=>{if(!deleteVehicleForm||deleteVehicleInput.value!==deleteVehicleCode)return;const button=event.currentTarget;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Excluindo…';const hidden=document.createElement('input');hidden.type='hidden';hidden.name='confirmacao_numero';hidden.value=deleteVehicleCode;deleteVehicleForm.append(hidden);deleteVehicleForm.submit()});
+document.getElementById('confirm-delete-vehicle').addEventListener('click',event=>{if(!deleteVehicleForm||deleteVehicleInput.value!==deleteVehicleCode)return;const button=event.currentTarget;button.disabled=true;button.setAttribute('aria-busy','true');button.querySelector('span').textContent='Excluindo…';const hidden=document.createElement('input');hidden.type='hidden';hidden.name='confirmacao_numero';hidden.value=deleteVehicleCode;deleteVehicleForm.append(hidden);deleteVehicleForm.submit()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!deleteVehicleModal.classList.contains('hidden'))closeDeleteVehicleModal()});
 </script>
 {% endblock %}

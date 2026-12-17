@@ -1,82 +1,229 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static avatar %}
 {% block content %}
-<div class="max-w-4xl mx-auto">
-    <h2 class="mb-6 text-2xl font-bold text-gray-900">{% if veiculo %}Editar Veículo{% else %}Cadastrar Novo Veículo{% endif %}</h2>
-    <form method="POST" enctype="multipart/form-data" data-custom-submit-validation="true" class="bg-white p-6 rounded-xl shadow-md space-y-6">
+<div class="mx-auto max-w-5xl">
+    <div class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">{% if veiculo %}Editar veículo{% else %}Novo veículo{% endif %}</h1>
+        <p class="mt-1 text-sm text-gray-600">Os alunos chegam ao ônibus pelas programações de transporte; aqui ficam os dados do veículo e quem pode dirigi-lo.</p>
+    </div>
+
+    <form method="POST" enctype="multipart/form-data" data-custom-submit-validation="true" class="space-y-6">
         {% csrf_token %}
-        <section class="flex flex-col items-center gap-3">
-            <div class="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100" id="vehicle-avatar" data-tone="{{ veiculo.tom_azul|default:'#1d4ed8' }}" data-has-photo="{% if veiculo.foto %}true{% else %}false{% endif %}" style="background-color:{% if veiculo.foto %}#ffffff{% else %}{{ veiculo.tom_azul|default:'#1d4ed8' }}{% endif %}">
-                {% if veiculo.foto %}<img src="{{ veiculo.foto.url }}" class="h-full w-full object-contain p-[10%]" alt="Foto do veículo">
-                {% else %}<img src="{% static 'img/icone_onibus.png' %}" class="vehicle-icon h-16 w-16 object-contain brightness-0 invert" alt="Ícone de ônibus">{% endif %}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 class="text-lg font-bold text-gray-900">Dados do veículo</h2>
+            <div class="mt-5 grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
+                <div class="flex flex-col items-center gap-3">
+                    <div id="vehicle-avatar" data-tone="{{ veiculo.tom_azul|default:'#1d4ed8' }}" data-has-photo="{% if veiculo.foto %}true{% else %}false{% endif %}" class="flex h-36 w-36 items-center justify-center overflow-hidden rounded-full ring-4 ring-blue-50" style="background-color:{% if veiculo.foto %}#ffffff{% else %}{{ veiculo.tom_azul|default:'#1d4ed8' }}{% endif %}">
+                        {% if veiculo.foto %}<img src="{{ veiculo.foto.url }}" class="h-full w-full object-contain p-[10%]" alt="Foto do veículo">
+                        {% else %}<img src="{% static 'img/icone_onibus.png' %}" class="vehicle-icon h-16 w-16 object-contain brightness-0 invert" alt="Ícone de ônibus">{% endif %}
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-2">
+                        <button type="button" id="change-vehicle-photo" class="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-camera"/></svg><span>{% if veiculo.foto %}Alterar foto{% else %}Adicionar foto{% endif %}</span></button>
+                        <button type="button" id="use-vehicle-icon" class="{% if not veiculo.foto %}hidden {% endif %}rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Usar ícone</button>
+                    </div>
+                    <input type="file" id="vehicle-photo-input" name="foto" accept="image/jpeg,image/png,image/webp" class="hidden">
+                    <input type="hidden" name="remover_foto" id="remove-vehicle-photo" value="0">
+                    <p id="vehicle-photo-name" class="max-w-full truncate text-xs text-gray-500">{% if veiculo.foto %}Foto do veículo{% else %}Foto opcional, até 5 MB{% endif %}</p>
+                </div>
+
+                <div class="grid content-start gap-4 sm:grid-cols-2">
+                    <label class="block text-sm font-semibold text-gray-700">Modelo <span class="text-red-600" aria-hidden="true">*</span>
+                        <input name="modelo" maxlength="100" required value="{{ veiculo.modelo|default:'' }}" placeholder="Ex.: Marcopolo Volare" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                    </label>
+                    <label class="block text-sm font-semibold text-gray-700">Placa <span class="text-red-600" aria-hidden="true">*</span>
+                        <input name="placa" maxlength="10" required value="{{ veiculo.placa|default:'' }}" placeholder="ABC1D23" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono font-normal uppercase">
+                    </label>
+                    <label class="block text-sm font-semibold text-gray-700">Cor <span class="text-red-600" aria-hidden="true">*</span>
+                        <input name="cor" maxlength="30" required value="{{ veiculo.cor|default:'' }}" placeholder="Ex.: Amarelo" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                    </label>
+                    <label class="block text-sm font-semibold text-gray-700">Capacidade <span class="text-red-600" aria-hidden="true">*</span>
+                        <span class="relative mt-1 block">
+                            <input type="number" name="capacidade" min="1" max="100" required value="{{ veiculo.capacidade|default:'' }}" placeholder="Ex.: 30" class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-20 font-normal">
+                            <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-normal text-gray-500">lugares</span>
+                        </span>
+                        <small class="mt-1 block font-normal text-gray-500">Usada para calcular as vagas das programações.</small>
+                    </label>
+
+                    {# Situação: um ônibus com programação ativa não pode ser inativado. #}
+                    <div class="sm:col-span-2">
+                        {% if motoristas_em_uso %}
+                            <input type="hidden" name="ativo" value="1">
+                            <div class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                                <span class="relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-green-500 opacity-60"><span class="absolute left-6 h-5 w-5 rounded-full bg-white shadow"></span></span>
+                                <span class="text-sm"><span class="block font-semibold text-gray-900">Veículo ativo</span><span class="block text-gray-600">Para inativar, desative antes as programações que usam este ônibus.</span></span>
+                            </div>
+                        {% else %}
+                            <input type="hidden" name="ativo" value="0">
+                            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-4 hover:bg-gray-50">
+                                <input type="checkbox" name="ativo" value="1" {% if not veiculo or veiculo.ativo %}checked{% endif %} class="peer sr-only">
+                                <span class="relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-gray-300 transition peer-checked:bg-green-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 after:absolute after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5"></span>
+                                <span class="text-sm"><span class="block font-semibold text-gray-900">Veículo ativo</span><span class="block text-gray-600">Disponível para novas programações de transporte.</span></span>
+                            </label>
+                        {% endif %}
+                    </div>
+                </div>
             </div>
-            <div class="flex flex-wrap justify-center gap-2">
-                <button type="button" id="change-vehicle-photo" class="rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">{% if veiculo.foto %}Alterar foto{% else %}Adicionar foto{% endif %}</button>
-                <button type="button" id="use-vehicle-icon" class="{% if not veiculo.foto %}hidden {% endif %}rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Usar ícone</button>
-            </div>
-            <input type="file" id="vehicle-photo-input" name="foto" accept="image/jpeg,image/png,image/webp" class="hidden">
-            <input type="hidden" name="remover_foto" id="remove-vehicle-photo" value="0">
-            <p id="vehicle-photo-name" class="text-xs text-gray-500">{% if veiculo.foto %}Foto do veículo{% else %}Foto opcional{% endif %}</p>
         </section>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label class="text-sm font-bold text-gray-700">Modelo<input name="modelo" maxlength="100" required value="{{ veiculo.modelo|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 100 caracteres</small></label>
-            <label class="text-sm font-bold text-gray-700">Placa<input name="placa" maxlength="10" required value="{{ veiculo.placa|default:'' }}" class="mt-1 w-full rounded border p-2 uppercase"><small class="text-gray-500">Até 10 caracteres</small></label>
-            <label class="text-sm font-bold text-gray-700">Cor do veículo<input name="cor" maxlength="30" required value="{{ veiculo.cor|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Até 30 caracteres</small></label>
-            <label class="text-sm font-bold text-gray-700">Capacidade máxima informativa<input type="number" name="capacidade" min="1" max="100" required value="{{ veiculo.capacidade|default:'' }}" class="mt-1 w-full rounded border p-2"><small class="text-gray-500">Referência da capacidade do veículo; não limita vínculos nem embarques.</small></label>
-            <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-3 text-sm font-bold text-gray-700"><input type="hidden" name="ativo" value="0"><input type="checkbox" name="ativo" value="1" {% if not veiculo or veiculo.ativo %}checked{% endif %} class="h-4 w-4 rounded"> Veículo ativo e disponível para novas programações</label>
+
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-gray-900">Motoristas autorizados</h2>
+                    <p class="mt-1 text-sm text-gray-600">Só eles podem ser escolhidos nas programações deste ônibus e iniciar viagens com ele.</p>
+                </div>
+                <span id="driver-count" class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800" aria-live="polite"></span>
+            </div>
+
+            {% if motoristas %}
+            <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div class="relative min-w-0 flex-1">
+                    <svg class="pointer-events-none absolute left-3 top-[11px] h-5 w-5 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input id="driver-search" type="search" maxlength="100" placeholder="Buscar por nome ou CPF" aria-label="Buscar motorista" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
+                </div>
+                <div class="inline-flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1" role="group" aria-label="Filtrar motoristas">
+                    <button type="button" data-filtro-motoristas="todos" aria-pressed="true" class="rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm">Todos</button>
+                    <button type="button" data-filtro-motoristas="selecionados" aria-pressed="false" class="rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm">Selecionados</button>
+                </div>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2 text-sm">
+                <button id="select-all-drivers" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check"/></svg>Marcar os exibidos</button>
+                <button id="clear-all-drivers" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg>Desmarcar os exibidos</button>
+            </div>
+
+            <div id="driver-list" class="mt-4 grid max-h-[26rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 md:grid-cols-2">
+                {% for motorista in motoristas %}
+                {% with nome=motorista.usuario.get_full_name %}
+                <label data-search-item="{{ nome|lower }} {{ motorista.cpf }}" class="group relative flex items-center gap-3 rounded-xl border border-gray-200 p-3 transition has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60 {% if motorista.id in motoristas_em_uso %}cursor-not-allowed{% else %}cursor-pointer hover:border-blue-300{% endif %}">
+                    <input type="checkbox" name="motoristas" value="{{ motorista.id }}" class="peer sr-only" {% if motorista.id in autorizados or motorista.id in motoristas_em_uso %}checked{% endif %}{% if motorista.id in motoristas_em_uso %} disabled data-travado{% endif %}>
+                    {% if motorista.id in motoristas_em_uso %}<input type="hidden" name="motoristas" value="{{ motorista.id }}">{% endif %}
+                    <span class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">
+                        {{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil.url }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate font-semibold text-gray-900">{{ nome }}</span>
+                        <span class="block text-sm text-gray-500">CPF {{ motorista.cpf|slice:':3' }}.{{ motorista.cpf|slice:'3:6' }}.{{ motorista.cpf|slice:'6:9' }}-{{ motorista.cpf|slice:'9:' }}</span>
+                        {% if motorista.id in motoristas_em_uso %}<span class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-lock"/></svg>Dirige programação ativa</span>{% endif %}
+                    </span>
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true">
+                        <svg class="h-4 w-4"><use href="#i-check"/></svg>
+                    </span>
+                </label>
+                {% endwith %}
+                {% endfor %}
+            </div>
+            <p id="driver-empty" class="mt-3 hidden rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum motorista encontrado.</p>
+            {% else %}
+            <p class="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Nenhum motorista aprovado ainda. Aprove motoristas em Usuários para vinculá-los aqui.</p>
+            {% endif %}
+        </section>
+
+        <div class="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+            <p id="vehicle-pending" class="text-sm text-gray-500 sm:mr-auto" aria-live="polite"></p>
+            <a href="{% url 'painel_veiculos' %}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+            <button type="submit" id="save-vehicle" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>{% if veiculo %}Salvar alterações{% else %}Cadastrar veículo{% endif %}</button>
         </div>
-        <section class="border-t pt-4"><h3 class="mb-1 text-lg font-bold">Motoristas autorizados</h3><p class="mb-4 text-sm text-gray-500">Selecione os motoristas que podem iniciar viagens com este veículo.</p><div class="mb-3 flex flex-wrap gap-2"><button id="select-all-drivers" type="button" class="rounded border border-blue-200 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Marcar todos</button><button id="clear-all-drivers" type="button" class="rounded border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Desvincular todos</button></div><div class="relative mb-3"><input id="driver-search" type="text" role="searchbox" maxlength="100" placeholder="Buscar motorista por nome ou CPF…" class="w-full rounded border p-2 pr-10"><button id="clear-driver-search" type="button" aria-label="Limpar busca de motoristas" title="Limpar busca" class="absolute inset-y-0 right-0 hidden px-3 text-xl text-gray-500 hover:text-gray-800">×</button></div><div id="driver-list" class="grid max-h-72 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2">
-            {% for motorista in motoristas %}<label data-search-item="{{ motorista.usuario.get_full_name|lower }} {{ motorista.cpf }}" class="flex items-center gap-3 rounded-lg border p-3 hover:bg-gray-50"><input type="checkbox" name="motoristas" value="{{ motorista.id }}" {% if veiculo and motorista in veiculo.motoristas_autorizados.all %}checked{% endif %}><div class="flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil.url }}" class="h-full w-full rounded-full object-cover" alt="">{% else %}{{ motorista.usuario.first_name|slice:':1'|upper }}{{ motorista.usuario.last_name|slice:':1'|upper }}{% endif %}</div><span>{{ motorista.usuario.get_full_name }} · CPF {{ motorista.cpf }}</span></label>{% empty %}<p>Nenhum motorista aprovado.</p>{% endfor %}
-        </div><p id="driver-empty" class="mt-2 hidden text-sm text-gray-500">Nenhum motorista encontrado.</p></section>
-        <section class="border-t pt-4"><h3 class="mb-1 text-lg font-bold">Alunos autorizados neste veículo</h3><p class="mb-3 text-sm text-gray-500">Pesquise e carregue os resultados conforme necessário. A lista não baixa todos os alunos de uma vez.</p>
-            <div class="mb-3 flex flex-wrap items-center gap-2"><div class="relative min-w-0 flex-1"><input id="student-search" type="text" role="searchbox" maxlength="100" placeholder="Buscar aluno ou responsável…" class="w-full rounded border p-2 pr-10"><button id="clear-student-search" type="button" aria-label="Limpar busca de alunos" title="Limpar busca" class="absolute inset-y-0 right-0 hidden px-3 text-xl text-gray-500 hover:text-gray-800">×</button></div></div>
-            <div class="mb-3"><div class="flex items-center justify-between gap-3"><h4 class="text-sm font-bold text-gray-700">Selecionados</h4><span id="student-capacity-count" class="text-sm font-semibold text-gray-600" aria-live="polite">0 alunos</span></div><div id="selected-students" class="mt-1 flex max-h-24 flex-wrap gap-2 overflow-y-auto"></div></div>
-            <div id="student-results" class="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto rounded border p-2 md:grid-cols-2" aria-live="polite"></div><p id="student-loading" class="mt-2 hidden text-center text-sm text-gray-500">Carregando alunos…</p><p id="student-empty" class="mt-2 hidden text-center text-sm text-gray-500">Nenhum aluno encontrado.</p>
-        </section>
-        <div class="flex justify-end border-t pt-4"><a href="{% url 'painel_veiculos' %}" class="mr-4 rounded-lg bg-gray-200 px-6 py-2 font-bold">Cancelar</a><button type="submit" id="save-vehicle" class="rounded-lg bg-blue-600 px-6 py-2 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">Salvar Veículo</button></div>
     </form>
 </div>
-{{ alunos_selecionados|json_script:'selected-students-data' }}
 <script>
-const vehiclePhotoInput=document.getElementById('vehicle-photo-input'),vehicleAvatar=document.getElementById('vehicle-avatar'),removeVehiclePhoto=document.getElementById('remove-vehicle-photo');
-const driverSearch=document.getElementById('driver-search'),driverItems=[...document.querySelectorAll('#driver-list [data-search-item]')],driverEmpty=document.getElementById('driver-empty');
-const clearDriverSearch=document.getElementById('clear-driver-search');
-const driverCheckboxes=[...document.querySelectorAll('#driver-list input[name="motoristas"]')];
-document.getElementById('select-all-drivers').addEventListener('click',()=>driverCheckboxes.forEach(checkbox=>checkbox.checked=true));
-document.getElementById('clear-all-drivers').addEventListener('click',()=>driverCheckboxes.forEach(checkbox=>checkbox.checked=false));
-driverSearch.addEventListener('input',()=>{const query=driverSearch.value.trim().toLocaleLowerCase('pt-BR');let visible=0;driverItems.forEach(item=>{const matches=item.dataset.searchItem.toLocaleLowerCase('pt-BR').includes(query);item.classList.toggle('hidden',!matches);if(matches)visible++});driverEmpty.classList.toggle('hidden',visible>0);clearDriverSearch.classList.toggle('hidden',!driverSearch.value)});
-clearDriverSearch.addEventListener('click',()=>{driverSearch.value='';driverSearch.dispatchEvent(new Event('input'));driverSearch.focus()});
-document.getElementById('change-vehicle-photo').addEventListener('click',()=>vehiclePhotoInput.click());
-vehiclePhotoInput.addEventListener('change',()=>{const file=vehiclePhotoInput.files[0];if(!file)return;const reader=new FileReader();reader.onload=event=>{vehicleAvatar.innerHTML=`<img src="${event.target.result}" alt="Pré-visualização da foto do veículo" class="h-full w-full object-contain p-[10%]">`;vehicleAvatar.style.backgroundColor='#ffffff';vehicleAvatar.dataset.hasPhoto='true'};reader.readAsDataURL(file);removeVehiclePhoto.value='0';document.getElementById('vehicle-photo-name').textContent=file.name;document.getElementById('use-vehicle-icon').classList.remove('hidden')});
-document.getElementById('use-vehicle-icon').addEventListener('click',()=>{vehiclePhotoInput.value='';removeVehiclePhoto.value=vehicleAvatar.dataset.hasPhoto==='true'?'1':'0';vehicleAvatar.innerHTML='<img src="{% static 'img/icone_onibus.png' %}" alt="Ícone de ônibus" class="vehicle-icon h-16 w-16 object-contain brightness-0 invert">';vehicleAvatar.dataset.hasPhoto='false';vehicleAvatar.style.backgroundColor=vehicleAvatar.dataset.tone;document.getElementById('vehicle-photo-name').textContent='Usando ícone';document.getElementById('use-vehicle-icon').classList.add('hidden');document.getElementById('change-vehicle-photo').textContent='Adicionar foto'});
-const selectedStudents=new Map(JSON.parse(document.getElementById('selected-students-data').textContent).map(student=>[String(student.id),student]));
-const results=document.getElementById('student-results'), selectedBox=document.getElementById('selected-students'), studentSearch=document.getElementById('student-search');
-const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-let studentPage=1,hasMoreStudents=true,studentQuery='',studentLoading=false,searchDelay,studentRequestId=0,studentController=null;
-function renderSelected(){document.getElementById('student-capacity-count').textContent=`${selectedStudents.size} aluno${selectedStudents.size===1?'':'s'}`;selectedBox.innerHTML=[...selectedStudents.values()].map(s=>`<button type="button" data-remove-student="${s.id}" class="rounded-full bg-blue-50 px-3 py-1 text-xs text-blue-800">${s.nome} ×</button>`).join('')||'<span class="text-xs text-gray-500">Nenhum aluno selecionado.</span>';updateStudentAvailability();}
-function updateStudentAvailability(){results.querySelectorAll('input[type="checkbox"]').forEach(checkbox=>{checkbox.disabled=false});}
-function addStudent(student){const id=String(student.id);if(!selectedStudents.has(id))selectedStudents.set(id,student);renderSelected();return true;}
-async function loadStudents(reset=false){if(!reset&&(studentLoading||!hasMoreStudents))return;if(reset){studentController?.abort();studentPage=1;hasMoreStudents=true;results.innerHTML=''}const requestId=++studentRequestId;studentController=new AbortController();studentLoading=true;document.getElementById('student-loading').classList.remove('hidden');document.getElementById('student-empty').classList.add('hidden');try{const response=await fetch(`{% url 'api_alunos_para_veiculo' %}?q=${encodeURIComponent(studentQuery)}&page=${studentPage}`,{signal:studentController.signal});const data=await response.json();if(requestId!==studentRequestId)return;if(!response.ok)throw new Error(data.erro||'Falha ao buscar alunos');for(const student of data.results){const id=String(student.id),checked=selectedStudents.has(id),label=document.createElement('label');label.className='flex items-center gap-2 rounded border p-2 text-sm hover:bg-gray-50';label.innerHTML=`<input type="checkbox" value="${id}" ${checked?'checked':''}><span><b>${escapeHtml(student.nome)}</b><small class="block text-gray-500">Responsável: ${escapeHtml(student.responsavel)}</small></span>`;const box=label.querySelector('input');box.disabled=true;box.addEventListener('change',()=>{if(box.checked&&!addStudent(student)){box.checked=false}else if(!box.checked){selectedStudents.delete(id);renderSelected()}});results.append(label)}updateStudentAvailability();hasMoreStudents=data.has_more;studentPage++;document.getElementById('student-empty').classList.toggle('hidden',results.children.length!==0)}catch(error){if(requestId!==studentRequestId||error.name==='AbortError')return;results.innerHTML=`<p class="col-span-full text-sm text-red-700">${escapeHtml(error.message)}</p>`}finally{if(requestId===studentRequestId){studentLoading=false;document.getElementById('student-loading').classList.add('hidden')}}}
-const clearStudentSearch=document.getElementById('clear-student-search');
-studentSearch.addEventListener('input',()=>{clearStudentSearch.classList.toggle('hidden',!studentSearch.value);clearTimeout(searchDelay);searchDelay=setTimeout(()=>{studentQuery=studentSearch.value.trim();loadStudents(true)},150)});
-clearStudentSearch.addEventListener('click',()=>{studentSearch.value='';studentSearch.dispatchEvent(new Event('input'));studentSearch.focus()});results.addEventListener('scroll',()=>{if(results.scrollTop+results.clientHeight>=results.scrollHeight-40)loadStudents()});selectedBox.addEventListener('click',event=>{const button=event.target.closest('[data-remove-student]');if(!button)return;selectedStudents.delete(button.dataset.removeStudent);renderSelected();results.querySelectorAll('input[type="checkbox"]').forEach(c=>{if(c.value===button.dataset.removeStudent)c.checked=false})});
-document.querySelector('form').addEventListener('submit',event=>{const limit=Number(document.querySelector('[name="capacidade"]').value);if(!Number.isInteger(limit)||limit<1){event.preventDefault();alert('Preencha a capacidade máxima informativa do veículo.');return}document.querySelectorAll('[data-student-hidden]').forEach(node=>node.remove());for(const id of selectedStudents.keys()){const input=document.createElement('input');input.type='hidden';input.name='alunos';input.value=id;input.dataset.studentHidden='1';document.querySelector('form').append(input)}});renderSelected();loadStudents();
-// Salvar só com os obrigatórios preenchidos; na edição, também só quando algo difere do que está gravado.
-const vehicleForm=document.getElementById('save-vehicle').form,saveVehicle=document.getElementById('save-vehicle');
-const vehicleState=()=>JSON.stringify([
-    ...['modelo','placa','cor','capacidade'].map(name=>vehicleForm.elements[name].value.trim().toUpperCase()===vehicleForm.elements[name].defaultValue.trim().toUpperCase()?'':vehicleForm.elements[name].value),
-    vehicleForm.querySelector('input[type="checkbox"][name="ativo"]')?.checked,
-    driverCheckboxes.filter(box=>box.checked).map(box=>box.value),
-    [...selectedStudents.keys()].sort(),
-    vehiclePhotoInput.files.length?vehiclePhotoInput.files[0].name:'',
-    removeVehiclePhoto?.value,
-]);
-const vehicleRequiredOk=()=>[...vehicleForm.querySelectorAll('input[required],select[required],textarea[required]')]
-    .every(control=>control.value.trim()!==''&&control.checkValidity());
-const savedVehicleState={% if veiculo %}vehicleState(){% else %}null{% endif %};
-const updateSaveVehicle=()=>{saveVehicle.disabled=!vehicleRequiredOk()||vehicleState()===savedVehicleState};
-['input','change','click'].forEach(type=>vehicleForm.addEventListener(type,()=>setTimeout(updateSaveVehicle)));
-// Após um erro do servidor, o formulário volta com os dados gravados e o botão recomeça conforme o estado.
-updateSaveVehicle();
+(() => {
+    const vehicleForm = document.getElementById('save-vehicle').form, saveVehicle = document.getElementById('save-vehicle');
+    const vehiclePhotoInput = document.getElementById('vehicle-photo-input'), vehicleAvatar = document.getElementById('vehicle-avatar');
+    const removeVehiclePhoto = document.getElementById('remove-vehicle-photo'), useIcon = document.getElementById('use-vehicle-icon');
+    const photoLabel = document.querySelector('#change-vehicle-photo span'), photoName = document.getElementById('vehicle-photo-name');
+    const iconHtml = '<img src="{% static "img/icone_onibus.png" %}" alt="Ícone de ônibus" class="vehicle-icon h-16 w-16 object-contain brightness-0 invert">';
+
+    document.getElementById('change-vehicle-photo').addEventListener('click', () => vehiclePhotoInput.click());
+    vehiclePhotoInput.addEventListener('change', () => {
+        const file = vehiclePhotoInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = event => {
+            vehicleAvatar.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = event.target.result; img.alt = 'Pré-visualização da foto do veículo';
+            img.className = 'h-full w-full object-contain p-[10%]';
+            vehicleAvatar.append(img);
+            vehicleAvatar.style.backgroundColor = '#ffffff';
+        };
+        reader.readAsDataURL(file);
+        removeVehiclePhoto.value = '0';
+        photoName.textContent = file.name;
+        photoLabel.textContent = 'Alterar foto';
+        useIcon.classList.remove('hidden');
+    });
+    useIcon.addEventListener('click', () => {
+        vehiclePhotoInput.value = '';
+        removeVehiclePhoto.value = vehicleAvatar.dataset.hasPhoto === 'true' ? '1' : '0';
+        vehicleAvatar.innerHTML = iconHtml;
+        vehicleAvatar.style.backgroundColor = vehicleAvatar.dataset.tone;
+        photoName.textContent = 'Usando ícone';
+        photoLabel.textContent = 'Adicionar foto';
+        useIcon.classList.add('hidden');
+        vehicleForm.dispatchEvent(new Event('change'));
+    });
+
+    // Motoristas: busca, filtro de selecionados e marcação em lote só sobre os exibidos.
+    const driverItems = [...document.querySelectorAll('#driver-list [data-search-item]')];
+    const driverBoxes = driverItems.map(item => item.querySelector('input[type="checkbox"]'));
+    const driverSearch = document.getElementById('driver-search'), driverEmpty = document.getElementById('driver-empty');
+    const filtros = [...document.querySelectorAll('[data-filtro-motoristas]')];
+    let filtro = 'todos';
+    const contar = () => {
+        const total = driverBoxes.filter(box => box.checked).length;
+        document.getElementById('driver-count').textContent = `${total} de ${driverBoxes.length} selecionado${total === 1 ? '' : 's'}`;
+    };
+    const filtrar = () => {
+        const busca = (driverSearch?.value || '').trim().toLocaleLowerCase('pt-BR');
+        let visiveis = 0;
+        driverItems.forEach((item, indice) => {
+            const mostra = item.dataset.searchItem.toLocaleLowerCase('pt-BR').includes(busca) && (filtro === 'todos' || driverBoxes[indice].checked);
+            item.classList.toggle('hidden', !mostra);
+            if (mostra) visiveis++;
+        });
+        driverEmpty?.classList.toggle('hidden', visiveis > 0 || !driverItems.length);
+        if (driverEmpty) driverEmpty.textContent = filtro === 'selecionados' && !busca ? 'Nenhum motorista selecionado.' : 'Nenhum motorista encontrado.';
+    };
+    const marcarExibidos = valor => {
+        driverItems.forEach((item, indice) => {
+            const box = driverBoxes[indice];
+            if (!item.classList.contains('hidden') && !box.disabled) box.checked = valor;
+        });
+        contar(); filtrar();
+        vehicleForm.dispatchEvent(new Event('change'));
+    };
+    driverSearch?.addEventListener('input', filtrar);
+    driverSearch?.addEventListener('search', filtrar);
+    driverBoxes.forEach(box => box.addEventListener('change', () => { contar(); if (filtro === 'selecionados') filtrar(); }));
+    filtros.forEach(botao => botao.addEventListener('click', () => {
+        filtro = botao.dataset.filtroMotoristas;
+        filtros.forEach(item => item.setAttribute('aria-pressed', String(item === botao)));
+        filtrar();
+    }));
+    document.getElementById('select-all-drivers')?.addEventListener('click', () => marcarExibidos(true));
+    document.getElementById('clear-all-drivers')?.addEventListener('click', () => marcarExibidos(false));
+    contar();
+
+    // Salvar só com os obrigatórios preenchidos; na edição, também só quando algo difere do que está gravado.
+    const campos = ['modelo', 'placa', 'cor', 'capacidade'];
+    const vehicleState = () => JSON.stringify([
+        ...campos.map(nome => vehicleForm.elements[nome].value.trim().toUpperCase()),
+        vehicleForm.querySelector('input[type="checkbox"][name="ativo"]')?.checked,
+        driverBoxes.filter(box => box.checked).map(box => box.value),
+        vehiclePhotoInput.files.length ? vehiclePhotoInput.files[0].name : '',
+        removeVehiclePhoto.value,
+    ]);
+    const faltando = () => [...vehicleForm.querySelectorAll('input[required]')]
+        .filter(campo => campo.value.trim() === '' || !campo.checkValidity());
+    const savedVehicleState = {% if veiculo %}vehicleState(){% else %}null{% endif %};
+    const pendente = document.getElementById('vehicle-pending');
+    const updateSaveVehicle = () => {
+        const vazios = faltando();
+        const igual = vehicleState() === savedVehicleState;
+        saveVehicle.disabled = vazios.length > 0 || igual;
+        pendente.textContent = vazios.length ? 'Preencha os campos obrigatórios.' : igual ? 'Nenhuma alteração para salvar.' : '';
+    };
+    ['input', 'change', 'click'].forEach(tipo => vehicleForm.addEventListener(tipo, () => setTimeout(updateSaveVehicle)));
+    updateSaveVehicle();
+})();
 </script>
 {% endblock %}

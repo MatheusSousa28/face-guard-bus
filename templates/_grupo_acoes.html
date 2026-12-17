@@ -6,9 +6,9 @@
         [data-acoes].acoes-prontas > * { flex:none; width:100%; }
         [data-acoes] > .acoes-toggle { display:inline-flex; }
         [data-acoes].acoes-prontas:not([data-aberto]) > :not(.acoes-toggle) { display:none; }
-        [data-acoes].acoes-prontas > :is(a, button) { display:inline-flex; min-height:2.5rem; align-items:center; justify-content:center; gap:.5rem; }
+        [data-acoes].acoes-prontas > :is(a, button), [data-acoes].acoes-prontas > form > button { display:inline-flex; width:100%; min-height:2.5rem; align-items:center; justify-content:center; gap:.5rem; }
         /* Botões só com ícone ganham o nome quando aparecem em lista. */
-        [data-acoes].acoes-prontas > button[title]::after { content:attr(title); font-size:.875rem; font-weight:600; }
+        [data-acoes].acoes-prontas > :is(a, button)[title]::after, [data-acoes].acoes-prontas > form > button[title]::after { content:attr(title); font-size:.875rem; font-weight:600; }
     }
 </style>
 <script>

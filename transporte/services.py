@@ -109,6 +109,42 @@ def validar_capacidade_veiculo(veiculo, capacidade):
 
 
 @transaction.atomic
+def trocar_veiculo_programacao(programacao, novo_veiculo):
+    """Põe outro ônibus na programação; as reservas dos alunos acompanham sem mudar nada nelas."""
+    programacao = ProgramacaoTransporte.objects.select_for_update().select_related('rota').get(pk=programacao.pk)
+    ids = sorted({programacao.veiculo_id, novo_veiculo.pk})
+    bloqueados = {veiculo.pk: veiculo for veiculo in Veiculo.objects.select_for_update().filter(pk__in=ids).order_by('pk')}
+    novo_veiculo = bloqueados[novo_veiculo.pk]
+    if novo_veiculo.pk == programacao.veiculo_id:
+        raise ValidationError('Escolha um ônibus diferente do atual.')
+    if not novo_veiculo.ativo:
+        raise ValidationError('O ônibus escolhido está inativo.')
+    # Uma viagem já iniciada segue com o ônibus que saiu; a troca vale a partir da próxima.
+    for dia in programacao.dias_semana:
+        for trecho in calcular_ocupacao_trechos(programacao, dia):
+            if trecho['alunos'] > novo_veiculo.capacidade:
+                raise ValidationError(
+                    f'O ônibus escolhido tem {novo_veiculo.capacidade} lugares, mas há {trecho["alunos"]} '
+                    f'alunos reservados entre {trecho["de"].nome} e {trecho["ate"].nome}.'
+                )
+    # Quem já dirige a programação passa a poder dirigir o ônibus substituto.
+    motorista_autorizado = novo_veiculo.motoristas_autorizados.filter(pk=programacao.motorista_id).exists()
+    if not motorista_autorizado:
+        novo_veiculo.motoristas_autorizados.add(programacao.motorista_id)
+    programacao.veiculo = novo_veiculo
+    validar_disponibilidade_programacao(programacao)
+    programacao.save(update_fields=['veiculo'])
+    # Mantém a relação aluno-ônibus derivada das reservas ativas.
+    from alunos.models import Aluno
+    alunos = Aluno.objects.filter(vinculos_transporte__programacao=programacao, vinculos_transporte__ativo=True).distinct()
+    for aluno in alunos:
+        aluno.veiculos.set(Veiculo.objects.filter(
+            pk__in=aluno.vinculos_transporte.filter(ativo=True).values_list('programacao__veiculo_id', flat=True),
+        ))
+    return {'alunos': alunos.count(), 'motorista_autorizado': not motorista_autorizado}
+
+
+@transaction.atomic
 def criar_vinculo_transporte(
     *, aluno, programacao, dia_semana, ponto_embarque, ponto_desembarque,
     permitir_aluno_pendente=False,

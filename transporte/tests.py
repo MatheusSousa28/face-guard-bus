@@ -705,25 +705,16 @@ class TransporteFluxosTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
-    def test_instituicao_associa_alunos_em_lote_ao_veiculo(self):
-        segundo_aluno = Aluno.objects.create(
-            nome='Segundo Aluno', data_nascimento='2018-01-01', responsavel=self.responsavel,
-            dados_faciais='[]', foto_perfil='perfil_alunos/segundo.jpg', is_aprovado=True,
-        )
+    def test_veiculo_nao_altera_alunos_vinculados_pelas_programacoes(self):
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.post(reverse('novo_veiculo'), {
-            'modelo': 'Micro-ônibus', 'capacidade': '20', 'placa': 'XYZ9876', 'cor': 'Azul',
-            'motoristas': [str(self.motorista.id)],
-            'alunos': [str(self.aluno.id), str(segundo_aluno.id)],
+        response = self.client.post(reverse('editar_veiculo', args=(self.veiculo.id,)), {
+            'modelo': self.veiculo.modelo, 'capacidade': str(self.veiculo.capacidade), 'placa': self.veiculo.placa,
+            'cor': 'Verde', 'motoristas': [str(self.motorista.id)], 'alunos': [],
         })
 
-        novo_veiculo = Veiculo.objects.get(placa='XYZ9876')
         self.assertRedirects(response, reverse('painel_veiculos'))
-        self.assertSetEqual(
-            set(novo_veiculo.alunos_autorizados.values_list('id', flat=True)),
-            {self.aluno.id, segundo_aluno.id},
-        )
+        self.assertTrue(self.veiculo.alunos_autorizados.filter(pk=self.aluno.pk).exists())
 
     def test_servidor_recusa_placa_fora_do_padrao_mesmo_sem_validacao_no_navegador(self):
         self.client.force_login(self.instituicao_usuario)
@@ -735,26 +726,6 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'padrão brasileiro')
         self.assertFalse(Veiculo.objects.filter(modelo='Van', cor='Branca').exists())
-
-    def test_capacidade_do_veiculo_e_informativa_para_vinculos_de_alunos(self):
-        segundo_aluno = Aluno.objects.create(
-            nome='Segundo Aluno', data_nascimento='2018-01-01', responsavel=self.responsavel,
-            dados_faciais='[]', foto_perfil='perfil_alunos/segundo.jpg', is_aprovado=True,
-        )
-        self.client.force_login(self.instituicao_usuario)
-
-        response = self.client.post(reverse('novo_veiculo'), {
-            'modelo': 'Van pequena', 'capacidade': '1', 'placa': 'CAP1234', 'cor': 'Branca',
-            'alunos': [str(self.aluno.id), str(segundo_aluno.id)],
-        })
-
-        self.assertRedirects(response, reverse('painel_veiculos'))
-        veiculo = Veiculo.objects.get(placa='CAP1234')
-        self.assertEqual(veiculo.capacidade, 1)
-        self.assertSetEqual(
-            set(veiculo.alunos_autorizados.values_list('id', flat=True)),
-            {self.aluno.id, segundo_aluno.id},
-        )
 
     def test_veiculo_nao_associa_alunos_ou_motoristas_nao_aprovados(self):
         motorista_pendente_usuario = Usuario.objects.create_user(

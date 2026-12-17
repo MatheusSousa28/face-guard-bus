@@ -4,6 +4,19 @@
     <button type="button" data-abrir  data-titulo="{{ programacao.rota.nome }} · {{ programacao.rota.get_sentido_display }}" data-sub="{{ programacao.horario_saida|time:'H:i' }} · {{ programacao.veiculo.placa }} · {{ programacao.motorista.usuario.get_full_name }}" class="w-28 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-center text-sm font-semibold text-blue-800 hover:bg-blue-50">Detalhes</button>
     <template data-gaveta>
         <dl class="grid grid-cols-2 gap-3"><div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.veiculo.modelo }} · {{ programacao.veiculo.placa }}</dd></div><div><dt class="text-xs text-gray-500">Motorista</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.motorista.usuario.get_full_name }}</dd></div><div><dt class="text-xs text-gray-500">Turno</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.get_turno_display }}</dd></div><div><dt class="text-xs text-gray-500">Saída e duração</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.horario_saida|time:'H:i' }} · {{ programacao.duracao_minutos }} min</dd></div><div><dt class="text-xs text-gray-500">Dias</dt><dd class="text-sm font-semibold text-gray-900">{% for dia in programacao.dias_semana %}{% if dia == 0 %}Seg{% elif dia == 1 %}Ter{% elif dia == 2 %}Qua{% elif dia == 3 %}Qui{% elif dia == 4 %}Sex{% elif dia == 5 %}Sáb{% else %}Dom{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div></dl>
+        {% if programacao.ativa %}
+        <form method="post" action="{% url 'trocar_onibus_programacao' programacao.pk %}" class="rounded-xl border border-gray-200 p-4">
+            {% csrf_token %}
+            <label class="block text-sm font-semibold text-gray-900">Trocar ônibus
+                <span class="mt-0.5 block text-xs font-normal text-gray-500">Use quando o ônibus atual não puder rodar. Vale a partir da próxima viagem; os alunos continuam vinculados e o motorista é mantido.</span>
+                <select name="veiculo" required class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">
+                    <option value="">Escolha o ônibus substituto</option>
+                    {% for veiculo in veiculos_ativos %}{% if veiculo.pk != programacao.veiculo_id %}<option value="{{ veiculo.pk }}">{{ veiculo.modelo }} · {{ veiculo.placa }} · {{ veiculo.capacidade }} lugares</option>{% endif %}{% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-bus"/></svg>Trocar ônibus</button>
+        </form>
+        {% endif %}
         <form method="post" action="{% url 'alterar_status_programacao' programacao.pk %}" {% if programacao.ativa %}data-confirm-title="Desativar programação?" data-confirm-message="As viagens futuras serão canceladas."{% endif %}>
             {% csrf_token %}<button type="submit" class="{% if programacao.ativa %}w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50{% else %}w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800{% endif %}">{% if programacao.ativa %}Desativar{% else %}Reativar{% endif %}</button>
         </form>
