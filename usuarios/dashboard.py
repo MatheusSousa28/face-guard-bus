@@ -1,12 +1,12 @@
 from datetime import datetime, time, timedelta
 
 from django.db.models import Count, F, OuterRef, Q, Subquery
-from django.db.models.functions import TruncDate
+from django.db.models.functions import TruncDate, TruncHour
 from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
-from transporte.models import Localizacao, Rota, Veiculo
+from transporte.models import Localizacao, Rota, RotaPlanejada, Veiculo
 from usuarios.models import Motorista, Responsavel
 
 
@@ -150,3 +150,191 @@ def tendencia_eventos_dashboard(dias=7):
         }
         for offset in range(dias)
     ]
+
+
+PERIODOS_PAINEL = {'hoje': 1, '7': 7, '30': 30, '90': 90}
+
+
+def _limites_do_periodo(dias, hoje):
+    inicio = hoje - timedelta(days=dias - 1)
+    tz = timezone.get_current_timezone()
+    inicio_ts = timezone.make_aware(datetime.combine(inicio, time.min), tz)
+    fim_ts = timezone.make_aware(datetime.combine(hoje + timedelta(days=1), time.min), tz)
+    return inicio, inicio_ts, fim_ts
+
+
+def _serie_de_movimento(eventos, dias, inicio, agora):
+    """Embarques e desembarques por hora (hoje), por dia (até 30 dias) ou por semana (90 dias)."""
+    tz = timezone.get_current_timezone()
+    if dias == 1:
+        agregados = eventos.annotate(
+            grupo=TruncHour('data_hora', tzinfo=tz),
+        ).values('grupo', 'tipo').annotate(total=Count('pk'))
+        contagem = {}
+        for item in agregados:
+            hora = timezone.localtime(item['grupo'], tz).hour
+            contagem[(hora, item['tipo'])] = contagem.get((hora, item['tipo']), 0) + item['total']
+        horas = [hora for hora, _ in contagem] or [agora.hour]
+        primeira, ultima = min(min(horas), 6), max(max(horas), min(agora.hour, 23), 18)
+        return 'hora', [
+            {
+                'rotulo': f'{hora:02d}h',
+                'titulo': f'Hoje, das {hora:02d}h às {hora:02d}h59',
+                'embarques': contagem.get((hora, 'embarque'), 0),
+                'desembarques': contagem.get((hora, 'desembarque'), 0),
+            }
+            for hora in range(primeira, ultima + 1)
+        ]
+    agregados = eventos.annotate(
+        dia=TruncDate('data_hora', tzinfo=tz),
+    ).values('dia', 'tipo').annotate(total=Count('pk'))
+    por_dia = {(item['dia'], item['tipo']): item['total'] for item in agregados}
+    passo = 7 if dias > 31 else 1
+    pontos = []
+    for offset in range(0, dias, passo):
+        primeiro = inicio + timedelta(days=offset)
+        ultimo = min(primeiro + timedelta(days=passo - 1), inicio + timedelta(days=dias - 1))
+        dias_do_grupo = [primeiro + timedelta(days=n) for n in range((ultimo - primeiro).days + 1)]
+        pontos.append({
+            'rotulo': primeiro.strftime('%d/%m'),
+            'titulo': (f'{DIAS_SEMANA[primeiro.weekday()]}, {primeiro:%d/%m}' if passo == 1
+                       else f'Semana de {primeiro:%d/%m} a {ultimo:%d/%m}'),
+            'embarques': sum(por_dia.get((dia, 'embarque'), 0) for dia in dias_do_grupo),
+            'desembarques': sum(por_dia.get((dia, 'desembarque'), 0) for dia in dias_do_grupo),
+        })
+    return ('semana' if passo == 7 else 'dia'), pontos
+
+
+DIAS_SEMANA = ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')
+
+
+def _totais_do_periodo(inicio_ts, fim_ts):
+    viagens = Rota.objects.filter(inicio__gte=inicio_ts, inicio__lt=fim_ts)
+    eventos = Evento.objects.filter(data_hora__gte=inicio_ts, data_hora__lt=fim_ts)
+    contagem = viagens.aggregate(
+        total=Count('pk'),
+        interrompidas=Count('pk', filter=Q(interrompida=True)),
+    )
+    return {
+        'viagens': contagem['total'],
+        'interrompidas': contagem['interrompidas'],
+        'embarques': eventos.filter(tipo='embarque').count(),
+        'ocorrencias': OcorrenciaTransporte.objects.filter(
+            criada_em__gte=inicio_ts, criada_em__lt=fim_ts,
+        ).count(),
+    }
+
+
+def painel_instituicao(periodo):
+    """Dados do painel institucional: a situação de agora e os números do período escolhido."""
+    from transporte.views import _posicoes_no_mapa, _revisoes_pendentes
+
+    dias = PERIODOS_PAINEL.get(periodo, 7)
+    agora = timezone.localtime()
+    hoje = agora.date()
+    inicio, inicio_ts, fim_ts = _limites_do_periodo(dias, hoje)
+    _, anterior_ts, _ = _limites_do_periodo(dias, inicio - timedelta(days=1))
+
+    base = contexto_dashboard_instituicao()
+    rotas_ativas = Rota.objects.filter(ativa=True, interrompida=False)
+    posicoes = _posicoes_no_mapa(rotas_ativas, agora)
+    a_bordo_por_rota = dict(
+        Evento.objects.filter(rota__in=rotas_ativas, aluno__isnull=False)
+        .values('rota_id').annotate(total=Count('aluno_id', distinct=True, filter=Q(tipo='embarque')))
+        .values_list('rota_id', 'total')
+    )
+    viagens_ativas = []
+    for rota in (rotas_ativas.select_related('veiculo', 'motorista__usuario', 'viagem__programacao__rota')
+                 .order_by('-inicio')[:8]):
+        trajeto = rota.viagem.programacao.rota if rota.viagem_id else None
+        posicao = next((item for item in posicoes if item['rota_id'] == rota.pk), None)
+        viagens_ativas.append({
+            'id': rota.pk,
+            'placa': rota.veiculo.placa if rota.veiculo_id else 'Sem ônibus',
+            'linha': f'{trajeto.nome} · {trajeto.get_sentido_display()}' if trajeto else 'Viagem avulsa',
+            'motorista': rota.motorista.usuario.get_full_name() if rota.motorista_id else 'Não informado',
+            'inicio': timezone.localtime(rota.inicio).strftime('%H:%M') if rota.inicio else '',
+            'gps': posicao['gps_status'] if posicao else 'sem_sinal',
+            'embarcaram': a_bordo_por_rota.get(rota.pk, 0),
+        })
+
+    eventos = Evento.objects.filter(
+        data_hora__gte=inicio_ts, data_hora__lt=fim_ts, tipo__in=('embarque', 'desembarque'),
+    )
+    granularidade, serie = _serie_de_movimento(eventos, dias, inicio, agora)
+
+    viagens = Rota.objects.filter(inicio__gte=inicio_ts, inicio__lt=fim_ts)
+    situacao = viagens.aggregate(
+        andamento=Count('pk', filter=Q(ativa=True, interrompida=False)),
+        concluidas=Count('pk', filter=Q(ativa=False, interrompida=False)),
+        aguardando=Count('pk', filter=Q(interrompida=True, ativa=True)),
+        revisadas=Count('pk', filter=Q(interrompida=True, ativa=False, resolvida_em__isnull=False)),
+        automaticas=Count('pk', filter=Q(interrompida=True, ativa=False, resolvida_em__isnull=True)),
+    )
+
+    ocorrencias = OcorrenciaTransporte.objects.filter(criada_em__gte=inicio_ts, criada_em__lt=fim_ts)
+    por_tipo = {
+        item['tipo']: item
+        for item in ocorrencias.values('tipo').annotate(
+            total=Count('pk'), pendentes=Count('pk', filter=Q(justificada_em__isnull=True)),
+        )
+    }
+    ocorrencias_por_tipo = sorted((
+        {
+            'tipo': tipo,
+            'rotulo': rotulo,
+            'total': por_tipo.get(tipo, {}).get('total', 0),
+            'pendentes': por_tipo.get(tipo, {}).get('pendentes', 0),
+        }
+        for tipo, rotulo in OcorrenciaTransporte.TIPOS
+    ), key=lambda item: -item['total'])
+
+    linhas = (
+        eventos.filter(tipo='embarque', rota__viagem__isnull=False)
+        .values('rota__viagem__programacao__rota__nome', 'rota__viagem__programacao__rota__sentido')
+        .annotate(total=Count('pk')).order_by('-total')[:6]
+    )
+    sentidos = dict(RotaPlanejada.SENTIDOS)
+    linhas_movimentadas = [
+        {
+            'rotulo': f"{item['rota__viagem__programacao__rota__nome']} · "
+                      f"{sentidos.get(item['rota__viagem__programacao__rota__sentido'], '')}",
+            'total': item['total'],
+        }
+        for item in linhas if item['rota__viagem__programacao__rota__nome']
+    ]
+
+    atual = _totais_do_periodo(inicio_ts, fim_ts)
+    # O período atual termina agora; o anterior é cortado no mesmo ponto, para comparar igual com igual.
+    anterior = _totais_do_periodo(anterior_ts, anterior_ts + (agora - inicio_ts))
+    return {
+        'periodo': {
+            'chave': periodo if periodo in PERIODOS_PAINEL else '7',
+            'dias': dias,
+            'inicio': inicio.strftime('%d/%m/%Y'),
+            'fim': hoje.strftime('%d/%m/%Y'),
+            'granularidade': granularidade,
+        },
+        'agora': {
+            'viagens': base['rotas_ativas'],
+            'com_gps': base['rotas_com_gps'],
+            'sem_sinal': base['rotas_sem_sinal'],
+            'alunos_a_bordo': base['alunos_a_bordo'],
+            'revisoes_pendentes': _revisoes_pendentes().count(),
+            'cadastros_pendentes': base['alunos_pendentes'] + base['responsaveis_pendentes'],
+            'alunos_pendentes': base['alunos_pendentes'],
+            'responsaveis_pendentes': base['responsaveis_pendentes'],
+            'ocorrencias_sem_justificativa': OcorrenciaTransporte.objects.filter(
+                justificada_em__isnull=True,
+            ).count(),
+            'atualizado_em': agora.strftime('%H:%M:%S'),
+        },
+        'viagens_ativas': viagens_ativas,
+        'posicoes': posicoes,
+        'totais': atual,
+        'anteriores': anterior,
+        'serie': serie,
+        'situacao': situacao,
+        'ocorrencias_por_tipo': ocorrencias_por_tipo,
+        'linhas': linhas_movimentadas,
+    }

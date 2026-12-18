@@ -37,8 +37,8 @@ from transporte.simulacao import MARCA as MARCA_DEMO, MARCA_REVISAO
 MARCAS_DEMO = (MARCA_DEMO, MARCA_REVISAO)
 from monitoramento.models import Evento, OcorrenciaTransporte
 from .dashboard import (
-    contexto_dashboard_instituicao,
     contexto_dashboard_responsavel,
+    painel_instituicao,
     tendencia_eventos_dashboard,
 )
 from PIL import Image, UnidentifiedImageError
@@ -188,7 +188,11 @@ def painel_home(request):
     usuario = request.user
     
     if hasattr(usuario, 'instituicao') or usuario.is_superuser:
-        return render(request, 'usuarios/home_instituicao.html', contexto_dashboard_instituicao())
+        # A página chega só com o esboço; os números vêm de api_dashboard_painel.
+        return render(request, 'usuarios/home_instituicao.html', {
+            'periodos': (('hoje', 'Hoje'), ('7', '7 dias'), ('30', '30 dias'), ('90', '90 dias')),
+            'carto_api_key': settings.CARTO_API_KEY,
+        })
 
     elif hasattr(usuario, 'motorista'):
         motorista = usuario.motorista
@@ -250,6 +254,14 @@ def painel_home(request):
 
     # Caso o usuário não tenha perfil (erro de cadastro)
     return render(request, 'usuarios/home_generica.html')
+
+
+@login_required(login_url='login')
+@never_cache
+def api_dashboard_painel(request):
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return JsonResponse({'erro': 'Acesso permitido apenas à instituição.'}, status=403)
+    return JsonResponse(painel_instituicao(request.GET.get('periodo', '7')))
 
 
 @login_required(login_url='login')

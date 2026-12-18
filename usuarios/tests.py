@@ -964,11 +964,23 @@ class GerenciamentoUsuariosTests(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertEqual(response.status_code, 200)
-        html = response.content.decode()
-        self.assertLess(html.index('Cadastros aguardando aprovação'), html.index('Veículos cadastrados'))
         self.assertContains(response, 'Visão geral da operação')
         self.assertContains(response, 'Viagens em andamento')
-        self.assertContains(response, 'data-endpoint=')
+        self.assertContains(response, reverse('api_dashboard_painel'))
+        self.assertContains(response, 'esboco-onda')
+
+    def test_api_do_painel_traz_agora_periodo_e_graficos(self):
+        url = reverse('api_dashboard_painel')
+        for periodo, granularidade, pontos in (('hoje', 'hora', None), ('7', 'dia', 7), ('30', 'dia', 30), ('90', 'semana', 13)):
+            dados = self.client.get(url, {'periodo': periodo}).json()
+            self.assertEqual(dados['periodo']['granularidade'], granularidade)
+            if pontos:
+                self.assertEqual(len(dados['serie']), pontos)
+            for chave in ('agora', 'totais', 'anteriores', 'situacao', 'ocorrencias_por_tipo', 'linhas', 'posicoes', 'viagens_ativas'):
+                self.assertIn(chave, dados)
+        self.assertEqual(self.client.get(url, {'periodo': 'qualquer'}).json()['periodo']['chave'], '7')
+        self.client.force_login(self.responsavel_usuario)
+        self.assertEqual(self.client.get(url).status_code, 403)
 
     def test_dashboard_responsavel_exibe_apenas_os_proprios_alunos(self):
         outro_usuario = Usuario.objects.create_user(
@@ -1020,12 +1032,11 @@ class GerenciamentoUsuariosTests(TestCase):
         rota = Rota.objects.create(veiculo=veiculo, ativa=True)
         Evento.objects.create(rota=rota, aluno=aluno, tipo='embarque', autorizado=True)
 
-        response = self.client.get(reverse('home'))
+        agora = self.client.get(reverse('api_dashboard_painel')).json()['agora']
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['rotas_ativas'], 1)
-        self.assertEqual(response.context['alunos_a_bordo'], 1)
-        self.assertEqual(response.context['rotas_sem_sinal'], 1)
+        self.assertEqual(agora['viagens'], 1)
+        self.assertEqual(agora['alunos_a_bordo'], 1)
+        self.assertEqual(agora['sem_sinal'], 1)
 
     def test_api_tendencia_retorna_dias_reais_e_formato_estavel(self):
         aluno = Aluno.objects.create(

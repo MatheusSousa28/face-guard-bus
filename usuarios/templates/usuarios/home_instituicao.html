@@ -1,212 +1,422 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="mx-auto max-w-7xl space-y-8">
-    <header class="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% include 'transporte/_estilos_viagem.html' %}
+{% include 'transporte/_legenda_mapa.html' %}
+<style>
+    /* Cores dos gráficos: paleta categórica validada para daltonismo, sempre na mesma ordem. */
+    .painel-viz { --serie-1:#257de0; --serie-2:#f47230; --serie-3:#00b894; --serie-4:#f2a600; --serie-5:#6a4ce2; --critico:#e11d48; --grade:#eef2f7; }
+    .painel-viz .barra { transition:filter .15s ease, opacity .15s ease; }
+    .painel-viz [data-ponto]:hover .barra, .painel-viz [data-ponto]:focus-visible .barra { filter:brightness(1.08); }
+    .painel-viz .grafico-colunas:hover [data-ponto]:not(:hover) .barra { opacity:.45; }
+    .painel-tooltip { position:absolute; z-index:20; pointer-events:none; width:max-content; max-width:15rem; border:1px solid #e2e8f0; border-radius:.75rem; background:#fff; padding:.6rem .75rem; box-shadow:0 12px 28px -10px rgb(15 23 42 / 35%); opacity:0; transition:opacity .12s ease; }
+    .painel-tooltip[data-visivel="true"] { opacity:1; }
+    .periodo-opcao[aria-checked="true"] { background:#fff; color:#1e3a8a; box-shadow:0 1px 3px rgb(15 23 42 / 15%); }
+    #mapa-painel { height:18rem; }
+    @media (min-width:1280px) { #mapa-painel { height:100%; min-height:22rem; } }
+    @keyframes ao-vivo { 0% { box-shadow:0 0 0 0 #10b98166; } 100% { box-shadow:0 0 0 7px #10b98100; } }
+    .ponto-ao-vivo { animation:ao-vivo 1.6s ease-out infinite; }
+    @media (prefers-reduced-motion:reduce) { .ponto-ao-vivo { animation:none; } .painel-viz .barra, .painel-tooltip { transition:none; } }
+</style>
+
+<div id="painel" class="painel-viz mx-auto max-w-7xl space-y-8" data-endpoint="{% url 'api_dashboard_painel' %}">
+    <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
             <p class="text-sm font-semibold uppercase tracking-wide text-blue-700">Painel institucional</p>
             <h1 class="mt-1 font-display text-3xl font-bold text-gray-900">Visão geral da operação</h1>
-            <p class="mt-2 max-w-2xl text-gray-600">Acompanhe a frota, as atividades em andamento e os itens que precisam de atenção.</p>
+            <p class="mt-2 max-w-2xl text-gray-600">O que está acontecendo agora e como a operação foi no período escolhido.</p>
         </div>
-        <a href="{% url 'mapa_unificado' %}" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
-            Abrir monitoramento
+        <a href="{% url 'mapa_unificado' %}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 font-bold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-map"/></svg>Abrir monitoramento
         </a>
     </header>
 
-
-    <section aria-labelledby="operacao-title">
-        <div class="mb-4 flex items-end justify-between gap-4">
-            <div><h2 id="operacao-title" class="font-display text-xl font-bold text-gray-900">Indicadores operacionais</h2><p class="mt-1 text-sm text-gray-500">Situação atual registrada no sistema.</p></div>
-        </div>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <a href="{% url 'painel_aprovacoes' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-900 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-900">Cadastros aguardando aprovação</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ alunos_pendentes|add:responsaveis_pendentes }}</p>
-                <p class="mt-2 text-sm text-gray-500">{{ alunos_pendentes }} aluno{{ alunos_pendentes|pluralize:"s" }} · {{ responsaveis_pendentes }} {% if responsaveis_pendentes == 1 %}responsável{% else %}responsáveis{% endif %}</p><span class="mt-4 inline-block text-sm font-bold text-blue-900 group-hover:underline">Analisar cadastros</span>
-            </a>
-            <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-700 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-800">Viagens em andamento</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ rotas_ativas }}</p>
-                <p class="mt-2 text-sm text-gray-500">{{ rotas_com_gps }} com GPS recente · {{ rotas_sem_sinal }} sem sinal</p><span class="mt-4 inline-block text-sm font-bold text-blue-800 group-hover:underline">Acompanhar frota</span>
-            </a>
-            <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-sky-800">Alunos a bordo</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ alunos_a_bordo }}</p>
-                <p class="mt-2 text-sm text-gray-500">Embarques registrados em viagens ativas.</p><span class="mt-4 inline-block text-sm font-bold text-sky-800 group-hover:underline">Ver viagens</span>
-            </a>
-            <a href="{% url 'painel_veiculos' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-500 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-700">Veículos cadastrados</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_veiculos }}</p>
-                <p class="mt-2 text-sm text-gray-500">Frota disponível para gerenciamento.</p><span class="mt-4 inline-block text-sm font-bold text-blue-700 group-hover:underline">Gerenciar frota</span>
-            </a>
-            <a href="{% url 'painel_gestao_transporte' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-sky-700 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-sky-800">Programações e viagens</p><p class="mt-2 text-3xl font-bold text-gray-900">Transporte</p>
-                <p class="mt-2 text-sm text-gray-500">Cadastre trajetos, escalas e viagens extras.</p><span class="mt-4 inline-block text-sm font-bold text-sky-800 group-hover:underline">Gerenciar transporte</span>
-            </a>
-            <a href="{% url 'painel_usuarios' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-300 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-700">Alunos e motoristas</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_alunos|add:total_motoristas }}</p>
-                <p class="mt-2 text-sm text-gray-500">{{ total_alunos }} aluno{{ total_alunos|pluralize:"s" }} · {{ total_motoristas }} motorista{{ total_motoristas|pluralize:"s" }}</p><span class="mt-4 inline-block text-sm font-bold text-blue-700 group-hover:underline">Gerenciar usuários</span>
-            </a>
-            <a href="{% url 'mapa_unificado' %}" class="group rounded-2xl border border-blue-100 border-b-4 border-b-blue-950 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">
-                <p class="text-sm font-semibold text-blue-950">Interrupções para revisão</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ interrupcoes_pendentes }}</p>
-                <p class="mt-2 text-sm text-gray-500">Viagens interrompidas que ainda precisam de verificação.</p><span class="mt-4 inline-block text-sm font-bold text-blue-950 group-hover:underline">Ver interrupções</span>
-            </a>
-        </div>
-    </section>
-
-    <section class="grid grid-cols-1 gap-6 xl:grid-cols-5">
-        <div class="rounded-2xl border border-gray-200 border-b-4 border-b-blue-500 bg-white p-5 shadow-sm xl:col-span-3">
-            <div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 class="font-display text-xl font-bold text-gray-900">Viagens em andamento</h2><p class="mt-1 text-sm text-gray-500">Até cinco viagens ativas e o estado do último GPS.</p></div><a href="{% url 'mapa_unificado' %}" class="text-sm font-bold text-blue-700 hover:underline">Abrir mapa</a></div>
-            <div class="divide-y divide-gray-100">
-                {% for rota in rotas_ativas_lista %}
-                <a href="{% url 'mapa_unificado' %}?rota={{ rota.id }}" class="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                    <span><strong class="block text-gray-900">{{ rota.veiculo.placa }} · {{ rota.veiculo.modelo }}</strong><span class="mt-1 block text-sm text-gray-500">Motorista: {{ rota.motorista.usuario.get_full_name|default:'Não informado' }}</span><span class="block text-xs text-gray-500">{% if rota.ultima_localizacao_dashboard %}Último GPS: {{ rota.ultima_localizacao_dashboard|date:'d/m/Y H:i' }}{% else %}A viagem ainda não recebeu coordenadas GPS.{% endif %}</span></span>
-                    {% if rota.gps_atualizado_dashboard %}<span class="inline-flex w-fit rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">GPS recente</span>{% else %}<span class="inline-flex w-fit rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Sem sinal</span>{% endif %}
-                </a>
-                {% empty %}<div class="rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nenhuma viagem está em andamento. Consulte o histórico ou acesse o monitoramento para acompanhar novas viagens.<a href="{% url 'mapa_unificado' %}" class="ml-1 font-bold text-blue-700 hover:underline">Abrir monitoramento</a></div>{% endfor %}
+    {# Agora: atualiza sozinho a cada 20 segundos, sem esboço depois da primeira carga. #}
+    <section aria-labelledby="agora-titulo" class="space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-2">
+            <div>
+                <h2 id="agora-titulo" class="flex items-center gap-2 font-display text-xl font-bold text-gray-900"><span class="ponto-ao-vivo h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true"></span>Agora</h2>
+                <p class="mt-1 text-sm text-gray-500">Situação da frota e do que pede ação da instituição.</p>
             </div>
+            <p id="agora-atualizado" class="text-xs text-gray-500" aria-live="polite"></p>
         </div>
-
-        <div class="rounded-2xl border border-gray-200 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm xl:col-span-2">
-            <div class="mb-4"><h2 class="font-display text-xl font-bold text-gray-900">Alertas recentes</h2><p class="mt-1 text-sm text-gray-500">Últimos desvios de trajeto e embarques sem reserva.</p></div>
-            <div class="space-y-3">
-                {% for alerta in alertas_recentes %}
-                <a href="{% url 'painel_gestao_transporte' %}?aba=ocorrencias&amp;filtro=todas&amp;q={{ alerta.busca|urlencode }}" class="block rounded-xl border border-blue-100 bg-blue-50 p-3 transition hover:bg-blue-100">
-                    <span class="block font-semibold text-blue-950">{{ alerta.titulo }}</span><span class="mt-1 block text-sm text-gray-700">{{ alerta.veiculo.placa|default:'Veículo indisponível' }} · {{ alerta.data_hora|date:'d/m/Y H:i' }}</span>
-                </a>
-                {% empty %}<p class="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Nenhum alerta registrado.</p>{% endfor %}
+        <div id="agora-indicadores" class="esboco-onda grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" aria-busy="true" aria-label="Indicadores de agora">
+            {% for _ in '12345' %}<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm{% if forloop.last %} col-span-2 md:col-span-1{% endif %}"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-24"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-14"></span><span class="esboco mt-2 h-3 w-28"></span></article>{% endfor %}
+        </div>
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-5">
+            <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm xl:col-span-3">
+                <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+                    <div><h3 class="font-bold text-gray-900">Frota no mapa</h3><p class="text-xs text-gray-500">Última posição de cada ônibus em viagem.</p></div>
+                    <a href="{% url 'mapa_unificado' %}" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver no monitoramento</a>
+                </div>
+                <div class="relative">
+                    <div id="mapa-painel" class="z-0" role="region" aria-label="Mapa com os ônibus em viagem"></div>
+                    <div id="mapa-carregando" class="esboco absolute inset-0 z-[500] rounded-none" role="status" aria-label="Carregando mapa"></div>
+                    <p id="mapa-vazio" class="absolute inset-x-4 bottom-4 z-[500] hidden rounded-xl bg-white/95 p-3 text-center text-sm text-gray-600 shadow">Nenhum ônibus enviou posição agora.</p>
+                </div>
+            </div>
+            <div class="flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm xl:col-span-2">
+                <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+                    <div><h3 class="font-bold text-gray-900">Viagens em andamento</h3><p id="ativas-resumo" class="text-xs text-gray-500">Carregando…</p></div>
+                </div>
+                <div id="ativas-lista" class="rolagem-suave esboco-onda flex-1 space-y-2 overflow-y-auto p-3 xl:max-h-[22rem]" aria-busy="true">
+                    {% for _ in '1234' %}<div class="flex items-center gap-3 rounded-xl border border-gray-100 p-2.5"><span class="esboco h-9 w-1 rounded-full"></span><span class="min-w-0 flex-1 space-y-1.5"><span class="esboco h-3.5 w-2/3"></span><span class="esboco h-3 w-1/2"></span></span><span class="esboco h-5 w-16 rounded-full"></span></div>{% endfor %}
+                </div>
             </div>
         </div>
     </section>
 
-    <section id="dashboard-trend" data-endpoint="{% url 'api_dashboard_tendencia' %}" class="rounded-2xl border border-gray-200 border-b-4 border-b-blue-900 bg-white p-5 shadow-sm" aria-labelledby="trend-title">
-        <div class="mb-4"><h2 id="trend-title" class="font-display text-xl font-bold text-gray-900">Embarques e desembarques</h2><p class="mt-1 text-sm text-gray-500">Registros dos últimos sete dias. O gráfico é carregado quando esta seção se aproxima da tela.</p></div>
-        <div id="trend-loading" class="grid grid-cols-7 gap-3" role="status" aria-label="Carregando atividade dos últimos sete dias" aria-busy="true">
-            {% for _ in '1234567' %}<div class="animate-pulse motion-reduce:animate-none"><div class="flex h-32 items-end justify-center gap-1"><span class="h-12 w-3 rounded-t bg-gray-200"></span><span class="h-20 w-3 rounded-t bg-gray-100"></span></div><div class="mx-auto mt-2 h-3 w-8 rounded bg-gray-200"></div></div>{% endfor %}
+    {# Período: os números e gráficos mudam juntos com o filtro. #}
+    <section aria-labelledby="periodo-titulo" class="space-y-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+                <h2 id="periodo-titulo" class="font-display text-xl font-bold text-gray-900">Desempenho do período</h2>
+                <p id="periodo-descricao" class="mt-1 text-sm text-gray-500">Comparado com o período anterior de mesma duração.</p>
+            </div>
+            <div id="periodo-filtro" role="radiogroup" aria-label="Período" class="inline-flex w-full rounded-xl bg-slate-100 p-1 sm:w-auto">
+                {% for chave, rotulo in periodos %}<button type="button" role="radio" aria-checked="false" data-periodo="{{ chave }}" class="periodo-opcao flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 sm:flex-none sm:px-4">{{ rotulo }}</button>{% endfor %}
+            </div>
         </div>
-        <p id="trend-empty" class="hidden rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Ainda não há embarques ou desembarques registrados neste período.</p>
-        <div id="trend-chart" class="hidden" aria-live="polite"></div>
-        <div id="trend-error" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert"><span>Não foi possível carregar a atividade agora.</span> <button id="trend-retry" type="button" class="ml-2 font-bold underline">Tentar novamente</button></div>
+        <div id="periodo-indicadores" class="esboco-onda grid grid-cols-2 gap-3 xl:grid-cols-4" aria-busy="true" aria-label="Indicadores do período">
+            {% for _ in '1234' %}<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-24"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-16"></span><span class="esboco mt-2 h-4 w-32 rounded-full"></span></article>{% endfor %}
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-5">
+            <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm xl:col-span-3" aria-labelledby="movimento-titulo">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0"><h3 id="movimento-titulo" class="font-bold text-gray-900">Movimento de alunos</h3><p id="movimento-descricao" class="text-xs text-gray-500">Embarques e desembarques registrados pela câmera.</p></div>
+                    <button type="button" data-alternar-tabela="movimento" aria-pressed="false" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50">Ver tabela</button>
+                </div>
+                <div id="movimento" class="relative mt-4"></div>
+            </article>
+            <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm xl:col-span-2" aria-labelledby="situacao-titulo">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0"><h3 id="situacao-titulo" class="font-bold text-gray-900">Situação das viagens</h3><p class="text-xs text-gray-500">Viagens iniciadas no período.</p></div>
+                    <a href="{% url 'mapa_unificado' %}?contexto=historico" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver histórico</a>
+                </div>
+                <div id="situacao" class="relative mt-4"></div>
+            </article>
+            <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm xl:col-span-2" aria-labelledby="ocorrencias-titulo">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0"><h3 id="ocorrencias-titulo" class="font-bold text-gray-900">Ocorrências por tipo</h3><p class="text-xs text-gray-500">E quantas ainda esperam a justificativa do motorista.</p></div>
+                    <a href="{% url 'painel_gestao_transporte' %}?aba=ocorrencias&amp;filtro=todas" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver ocorrências</a>
+                </div>
+                <div id="ocorrencias" class="relative mt-4"></div>
+            </article>
+            <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm xl:col-span-3" aria-labelledby="linhas-titulo">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0"><h3 id="linhas-titulo" class="font-bold text-gray-900">Linhas mais movimentadas</h3><p class="text-xs text-gray-500">Embarques por linha e sentido no período.</p></div>
+                    <a href="{% url 'painel_gestao_transporte' %}?aba=trajetos" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver trajetos</a>
+                </div>
+                <div id="linhas" class="relative mt-4"></div>
+            </article>
+        </div>
+        <div id="painel-erro" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert"><span>Não foi possível carregar o painel agora.</span> <button id="painel-tentar" type="button" class="ml-2 font-bold underline">Tentar novamente</button></div>
     </section>
-
-
-
 </div>
-
 
 <script>
 (() => {
-    const section = document.getElementById('dashboard-trend');
-    const loading = document.getElementById('trend-loading');
-    const empty = document.getElementById('trend-empty');
-    const chart = document.getElementById('trend-chart');
-    const error = document.getElementById('trend-error');
-    let requested = false;
+    const $ = id => document.getElementById(id);
+    const raiz = $('painel');
+    const safe = valor => String(valor ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const ico = (nome, classe = 'h-5 w-5') => `<svg class="${classe}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
+    const numero = valor => Number(valor || 0).toLocaleString('pt-BR');
+    const URLS = {
+        mapa: '{% url 'mapa_unificado' %}', revisoes: '{% url 'revisoes_viagens' %}',
+        aprovacoes: '{% url 'painel_aprovacoes' %}', ocorrencias: '{% url 'painel_gestao_transporte' %}?aba=ocorrencias&filtro=todas',
+    };
+    const NOMES_PERIODO = {hoje: 'hoje', '7': 'nos últimos 7 dias', '30': 'nos últimos 30 dias', '90': 'nos últimos 90 dias'};
+    const ANTERIOR = {hoje: 'ontem até esta hora', '7': 'nos 7 dias anteriores', '30': 'nos 30 dias anteriores', '90': 'nos 90 dias anteriores'};
+    const SKELETON_GRAFICO = '<div class="esboco-onda flex h-56 items-end gap-2" role="status" aria-label="Carregando gráfico">' + [40, 65, 52, 80, 58, 72, 45].map(h => `<span class="esboco flex-1 rounded-b-none" style="height:${h}%"></span>`).join('') + '</div>';
+    const SKELETON_BARRAS = '<div class="esboco-onda space-y-4" role="status" aria-label="Carregando gráfico">' + [90, 70, 50, 30].map(w => `<div><span class="esboco h-3 w-40"></span><span class="esboco mt-2 h-3.5" style="width:${w}%"></span></div>`).join('') + '</div>';
 
-    function showError() {
-        loading.classList.add('hidden');
-        loading.setAttribute('aria-busy', 'false');
-        chart.classList.add('hidden');
-        empty.classList.add('hidden');
-        error.classList.remove('hidden');
+    let periodo = new URLSearchParams(location.search).get('periodo');
+    try { periodo = periodo || localStorage.getItem('faceguard-painel-periodo'); } catch (_) {}
+    if (!(periodo in NOMES_PERIODO)) periodo = '7';
+    let pedido = 0, primeiraCarga = true, ultimo = null;
+
+    // ---------- Tooltip compartilhado dos gráficos ----------
+    function tooltipPara(caixa) {
+        let tip = caixa.querySelector('.painel-tooltip');
+        if (!tip) { tip = document.createElement('div'); tip.className = 'painel-tooltip'; tip.setAttribute('role', 'tooltip'); caixa.append(tip); }
+        return tip;
+    }
+    function mostrarTooltip(caixa, alvo, html) {
+        const tip = tooltipPara(caixa);
+        tip.innerHTML = html;
+        const box = caixa.getBoundingClientRect(), r = alvo.getBoundingClientRect();
+        const left = Math.min(Math.max(r.left - box.left + r.width / 2 - tip.offsetWidth / 2, 0), box.width - tip.offsetWidth);
+        tip.style.left = `${left}px`;
+        tip.style.top = `${Math.max(r.top - box.top - tip.offsetHeight - 8, 0)}px`;
+        tip.dataset.visivel = 'true';
+    }
+    const esconderTooltip = caixa => { const tip = caixa.querySelector('.painel-tooltip'); if (tip) tip.dataset.visivel = 'false'; };
+    function ligarTooltips(caixa, conteudo) {
+        caixa.querySelectorAll('[data-ponto]').forEach(item => {
+            const abrir = () => mostrarTooltip(caixa, item.querySelector('[data-ancora]') || item, conteudo(item.dataset.ponto));
+            item.addEventListener('pointerenter', abrir);
+            item.addEventListener('focus', abrir);
+            item.addEventListener('pointerleave', () => esconderTooltip(caixa));
+            item.addEventListener('blur', () => esconderTooltip(caixa));
+        });
+    }
+    const linhaTip = (cor, nome, valor) => `<p class="mt-1.5 flex items-center justify-between gap-4 text-sm text-slate-700"><span class="flex items-center gap-2"><i class="inline-block h-2.5 w-2.5 rounded-sm" style="background:${cor}"></i>${nome}</span><strong class="text-slate-900">${valor}</strong></p>`;
+    const legenda = itens => `<ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">${itens.map(([cor, nome]) => `<li class="flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 rounded-sm" style="background:${cor}"></i>${nome}</li>`).join('')}</ul>`;
+    const vazio = (icone, texto) => `<div class="flex min-h-[10rem] flex-col items-center justify-center rounded-xl bg-slate-50 p-6 text-center text-sm text-gray-600"><span class="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-500 shadow-sm">${ico(icone)}</span>${texto}</div>`;
+
+    // ---------- Indicadores ----------
+    const cartao = ({icone, nome, valor, detalhe = '', cor, href, alerta = false, extra = ''}) =>
+        `<a href="${href}" class="group block rounded-2xl border ${alerta ? 'border-rose-200 bg-rose-50/40' : 'border-gray-200 bg-white'} border-b-4 p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 ${extra}" style="border-bottom-color:${cor}">
+            <div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${nome}</p><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${alerta ? 'bg-rose-100 text-rose-700' : 'bg-slate-50 text-slate-700'}" aria-hidden="true">${ico(icone)}</span></div>
+            <p class="mt-2 text-2xl font-bold text-gray-900">${valor}</p>${detalhe ? `<p class="mt-1 text-xs leading-snug text-gray-500">${detalhe}</p>` : ''}</a>`;
+    function desenharAgora(d) {
+        const a = d.agora, box = $('agora-indicadores'), nova = box.getAttribute('aria-busy') === 'true';
+        box.className = `${nova ? 'surgir-lista ' : ''}grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5`;
+        box.setAttribute('aria-busy', 'false');
+        box.innerHTML = [
+            cartao({icone: 'bus', nome: 'Viagens em andamento', valor: a.viagens, detalhe: `${a.com_gps} com GPS · ${a.sem_sinal} sem sinal`, cor: '#1e3a8a', href: URLS.mapa}),
+            cartao({icone: 'users', nome: 'Alunos a bordo', valor: a.alunos_a_bordo, detalhe: 'Nas viagens em andamento', cor: '#0ea5e9', href: URLS.mapa}),
+            cartao({icone: 'shield', nome: 'Revisões pendentes', valor: a.revisoes_pendentes, detalhe: a.revisoes_pendentes ? 'Viagens interrompidas' : 'Nada para revisar', cor: a.revisoes_pendentes ? '#e11d48' : '#94a3b8', href: URLS.revisoes, alerta: a.revisoes_pendentes > 0}),
+            cartao({icone: 'user-plus', nome: 'Cadastros para aprovar', valor: a.cadastros_pendentes, detalhe: `${a.alunos_pendentes} aluno${a.alunos_pendentes === 1 ? '' : 's'} · ${a.responsaveis_pendentes} responsáve${a.responsaveis_pendentes === 1 ? 'l' : 'is'}`, cor: '#2563eb', href: URLS.aprovacoes}),
+            cartao({icone: 'alert', nome: 'Ocorrências sem justificativa', valor: a.ocorrencias_sem_justificativa, detalhe: 'Aguardando o motorista', cor: '#d97706', href: URLS.ocorrencias, extra: 'col-span-2 md:col-span-1'}),
+        ].join('');
+        $('agora-atualizado').textContent = `Atualizado às ${a.atualizado_em}`;
+    }
+    function variacao(atual, anterior, menorEhMelhor) {
+        if (!anterior && !atual) return `<span class="text-gray-500">Sem registros ${ANTERIOR[periodo]} também</span>`;
+        if (!anterior) return `<span class="text-gray-500">Sem registros ${ANTERIOR[periodo]}</span>`;
+        const pct = Math.round(((atual - anterior) / anterior) * 100);
+        if (pct === 0) return `<span class="text-gray-500">Igual ${ANTERIOR[periodo]}</span>`;
+        const bom = menorEhMelhor ? pct < 0 : pct > 0;
+        return `<span class="inline-flex items-center rounded-full px-1.5 py-0.5 font-bold ${bom ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}">${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span> <span class="text-gray-500">que ${ANTERIOR[periodo]} (${numero(anterior)})</span>`;
+    }
+    function desenharIndicadoresPeriodo(d) {
+        const t = d.totais, p = d.anteriores, box = $('periodo-indicadores');
+        const taxa = t.viagens ? Math.round((t.interrompidas / t.viagens) * 100) : 0;
+        const card = (icone, nome, valor, rodape, cor) => `<article class="rounded-2xl border border-gray-200 border-b-4 bg-white p-4 shadow-sm" style="border-bottom-color:${cor}"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${nome}</p><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-700" aria-hidden="true">${ico(icone)}</span></div><p class="mt-2 text-2xl font-bold text-gray-900">${valor}</p><p class="mt-1 text-xs leading-5">${rodape}</p></article>`;
+        box.className = 'surgir-lista grid grid-cols-2 gap-3 xl:grid-cols-4';
+        box.setAttribute('aria-busy', 'false');
+        box.innerHTML = [
+            card('route', 'Viagens realizadas', numero(t.viagens), variacao(t.viagens, p.viagens, false), '#1e3a8a'),
+            card('user-plus', 'Embarques', numero(t.embarques), variacao(t.embarques, p.embarques, false), '#257de0'),
+            card('alert', 'Ocorrências', numero(t.ocorrencias), variacao(t.ocorrencias, p.ocorrencias, true), '#d97706'),
+            card('x-circle', 'Viagens interrompidas', `${numero(t.interrompidas)} <span class="text-sm font-semibold text-gray-500">(${taxa}%)</span>`, variacao(t.interrompidas, p.interrompidas, true), '#e11d48'),
+        ].join('');
     }
 
-    async function loadTrend() {
-        if (requested) return;
-        requested = true;
-        loading.classList.remove('hidden');
-        loading.setAttribute('aria-busy', 'true');
-        error.classList.add('hidden');
-        try {
-            const response = await fetch(section.dataset.endpoint, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
-            if (!response.ok) throw new Error('request failed');
-            const data = await response.json();
-            loading.classList.add('hidden');
-            loading.setAttribute('aria-busy', 'false');
-            if (!data.tem_dados) {
-                empty.classList.remove('hidden');
-                return;
-            }
-
-            const maxValue = Math.max(1, ...data.dias.flatMap(day => [day.embarques, day.desembarques]));
-            chart.classList.add('relative');
-            const list = document.createElement('div');
-            list.className = 'grid grid-cols-7 gap-1 sm:gap-3';
-            list.setAttribute('role', 'list');
-            const tip = document.createElement('div');
-            tip.setAttribute('role', 'tooltip');
-            tip.className = 'pointer-events-none absolute z-20 w-52 rounded-xl border border-slate-200 bg-white p-3 text-left opacity-0 shadow-xl transition-opacity duration-150';
-            const series = [['Embarques', 'embarques', 'bg-emerald-500'], ['Desembarques', 'desembarques', 'bg-blue-600']];
-            const place = item => {
-                const box = chart.getBoundingClientRect();
-                const rect = item.getBoundingClientRect();
-                const width = tip.offsetWidth;
-                const left = Math.min(Math.max(rect.left - box.left + rect.width / 2 - width / 2, 0), box.width - width);
-                tip.style.left = `${left}px`;
-                tip.style.top = `${Math.max(rect.top - box.top - tip.offsetHeight - 8, 0)}px`;
-            };
-            let active = null;
-            const show = (item, day) => {
-                if (active && active !== item) active.classList.remove('bg-blue-50');
-                active = item;
-                item.classList.add('bg-blue-50');
-                const longDate = new Date(`${day.dia}T12:00:00`).toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: 'long'});
-                const date = longDate.charAt(0).toUpperCase() + longDate.slice(1);
-                const total = day.embarques + day.desembarques;
-                tip.innerHTML = `<p class="text-sm font-bold text-slate-900">${date}</p>`
-                    + series.map(([name, key, color]) => `<p class="mt-2 flex items-center justify-between gap-3 text-sm text-slate-700"><span class="flex items-center gap-2"><i class="inline-block h-2.5 w-2.5 rounded-sm ${color}"></i>${name}</span><strong class="text-slate-900">${day[key]}</strong></p>`).join('')
-                    + `<p class="mt-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-2 text-xs text-slate-500"><span>Total do dia</span><strong class="text-slate-800">${total}</strong></p>`;
-                place(item);
-                tip.classList.remove('opacity-0');
-            };
-            const hide = () => { active?.classList.remove('bg-blue-50'); active = null; tip.classList.add('opacity-0'); };
-            data.dias.forEach(day => {
-                const item = document.createElement('div');
-                item.className = 'min-w-0 cursor-default rounded-xl px-1 pb-2 pt-1 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-600 sm:px-2';
-                item.setAttribute('role', 'listitem');
-                item.tabIndex = 0;
-                item.setAttribute('aria-label', `${day.rotulo}: ${day.embarques} embarques, ${day.desembarques} desembarques`);
-                const bars = document.createElement('div');
-                bars.className = 'flex h-36 items-end justify-center gap-1 border-b border-gray-200';
-                series.forEach(([, key, color]) => {
-                    const value = day[key];
-                    const bar = document.createElement('span');
-                    const height = value ? Math.max(8, Math.round((value / maxValue) * 100)) : 2;
-                    bar.className = `w-3 rounded-t transition-[filter] hover:brightness-110 sm:w-5 ${color}`;
-                    bar.style.height = `${height}%`;
-                    bars.appendChild(bar);
-                });
-                const label = document.createElement('p');
-                label.className = 'mt-2 text-xs text-gray-600';
-                label.textContent = day.rotulo;
-                item.append(bars, label);
-                item.addEventListener('pointerenter', () => show(item, day));
-                item.addEventListener('pointerleave', hide);
-                item.addEventListener('focus', () => show(item, day));
-                item.addEventListener('blur', hide);
-                item.addEventListener('click', () => (active === item && tip.classList.contains('opacity-0') ? show(item, day) : null));
-                list.appendChild(item);
-            });
-            chart.append(list, tip);
-            const legend = document.createElement('p');
-            legend.className = 'mt-3 flex flex-wrap gap-4 text-xs text-gray-600';
-            legend.innerHTML = '<span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500"></i>Embarques</span><span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-blue-600"></i>Desembarques</span>';
-            chart.appendChild(legend);
-            chart.classList.remove('hidden');
-        } catch (_) {
-            requested = false;
-            showError();
+    // ---------- Mapa da frota ----------
+    const COR_GPS = {atualizado: '#059669', sem_sinal: '#d97706'};
+    const mapa = L.map('mapa-painel', {zoomControl: true, scrollWheelZoom: false, attributionControl: true}).setView([-15.79, -47.88], 12);
+    const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : ''), {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20, referrerPolicy: 'strict-origin-when-cross-origin',
+    }).addTo(mapa);
+    mapa.on('focus', () => mapa.scrollWheelZoom.enable());
+    mapa.on('blur', () => mapa.scrollWheelZoom.disable());
+    const legendaMapa = faceguardLegendaMapa(mapa);
+    const simboloOnibus = cor => `<span style="display:block;width:28px;height:34px"><span style="display:block;transform:scale(.66);transform-origin:top left"><span class="fleet-bus-pin" style="background:${cor};display:grid"><span class="fleet-bus-glyph"></span></span></span></span>`;
+    legendaMapa.definir([{titulo: 'Ônibus em viagem', itens: [
+        {simbolo: simboloOnibus(COR_GPS.atualizado), rotulo: 'GPS atualizado', alvo: '[data-gps="atualizado"] .fleet-bus-pin'},
+        {simbolo: simboloOnibus(COR_GPS.sem_sinal), rotulo: 'Sem sinal há mais de 90 segundos', alvo: '[data-gps="sem_sinal"] .fleet-bus-pin'},
+    ]}]);
+    const marcadores = new Map();
+    let enquadrado = false;
+    function desenharMapa(posicoes) {
+        $('mapa-carregando').style.display = 'none';
+        $('mapa-vazio').classList.toggle('hidden', posicoes.length > 0);
+        const vistos = new Set();
+        posicoes.forEach(p => {
+            const status = p.gps_status === 'atualizado' ? 'atualizado' : 'sem_sinal';
+            const icone = L.divIcon({className: 'fleet-bus-marker', iconSize: [42, 50], iconAnchor: [21, 45],
+                html: `<div data-gps="${status}"><div class="fleet-bus-pin" style="background:${COR_GPS[status]}"><span class="fleet-bus-glyph"></span></div></div>`});
+            const texto = `<strong>${safe(p.placa)}</strong><br>${safe(p.motorista)}<br><span style="color:#64748b">${status === 'atualizado' ? 'GPS atualizado' : 'Sem sinal'} · ${safe(p.atualizado_em)}</span><br><a href="${URLS.mapa}?rota=${p.rota_id}" style="font-weight:700;color:#1d4ed8">Acompanhar viagem</a>`;
+            let m = marcadores.get(p.rota_id);
+            if (m) { m.setLatLng([p.latitude, p.longitude]); m.setIcon(icone); m.setPopupContent(texto); }
+            else { m = L.marker([p.latitude, p.longitude], {icon: icone, title: `${p.placa} · ${p.motorista}`, keyboard: true}).bindPopup(texto).addTo(mapa); marcadores.set(p.rota_id, m); }
+            vistos.add(p.rota_id);
+        });
+        marcadores.forEach((m, id) => { if (!vistos.has(id)) { m.remove(); marcadores.delete(id); } });
+        if (!enquadrado && posicoes.length) {
+            enquadrado = true;
+            mapa.fitBounds(L.latLngBounds(posicoes.map(p => [p.latitude, p.longitude])).pad(.25), {maxZoom: 15});
         }
     }
-
-    document.getElementById('trend-retry').addEventListener('click', loadTrend);
-    if ('IntersectionObserver' in window) {
-        const observer = new IntersectionObserver(entries => {
-            if (entries.some(entry => entry.isIntersecting)) {
-                observer.disconnect();
-                loadTrend();
-            }
-        }, {rootMargin: '160px'});
-        observer.observe(section);
-    } else {
-        loadTrend();
+    function desenharAtivas(d) {
+        const lista = $('ativas-lista'), nova = lista.getAttribute('aria-busy') === 'true';
+        lista.setAttribute('aria-busy', 'false');
+        lista.className = `${nova ? 'surgir-lista ' : ''}rolagem-suave flex-1 space-y-2 overflow-y-auto p-3 xl:max-h-[22rem]`;
+        const total = d.agora.viagens;
+        $('ativas-resumo').textContent = total ? `${total} ${total === 1 ? 'viagem' : 'viagens'}${total > d.viagens_ativas.length ? `, as ${d.viagens_ativas.length} mais recentes` : ''}` : 'Nenhuma no momento';
+        lista.innerHTML = d.viagens_ativas.length ? d.viagens_ativas.map(v => {
+            const ok = v.gps === 'atualizado';
+            return `<a href="${URLS.mapa}?rota=${v.id}" class="flex items-center gap-3 rounded-xl border border-gray-200 py-2 pl-2 pr-3 transition hover:border-blue-300 hover:bg-blue-50/40 hover:shadow-sm">
+                <span class="h-9 w-1 shrink-0 rounded-full" style="background:${COR_GPS[ok ? 'atualizado' : 'sem_sinal']}" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1"><span class="flex items-center gap-2"><strong class="min-w-0 flex-1 truncate text-sm text-gray-900">#${v.id} · ${safe(v.placa)}</strong><span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${ok ? 'GPS atualizado' : 'Sem sinal'}</span></span>
+                <span class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-gray-500"><span class="min-w-0 truncate">${safe(v.linha)}</span><span aria-hidden="true">·</span><span class="shrink-0">${safe(v.inicio)}</span><span aria-hidden="true">·</span><span class="shrink-0">${v.embarcaram} ${v.embarcaram === 1 ? 'aluno' : 'alunos'}</span></span></span></a>`;
+        }).join('') : vazio('bus', 'Nenhuma viagem em andamento agora.<br>Elas aparecem aqui assim que o motorista iniciar.');
     }
-})();
 
+    // ---------- Gráficos do período ----------
+    const SERIES_MOVIMENTO = [['embarques', 'Embarques', 'var(--serie-1)'], ['desembarques', 'Desembarques', 'var(--serie-2)']];
+    function escalaBonita(max) {
+        if (max <= 4) return 4;
+        const base = 10 ** Math.floor(Math.log10(max)), passos = [1, 2, 4, 6, 8, 10];
+        return passos.map(p => p * base).find(v => v >= max) * 1;
+    }
+    function desenharMovimento(d) {
+        const caixa = $('movimento'), pontos = d.serie, tabela = caixa.dataset.tabela === 'true';
+        const g = d.periodo.granularidade;
+        $('movimento-descricao').textContent = g === 'hora' ? 'Embarques e desembarques de hoje, hora a hora.' : g === 'semana' ? 'Embarques e desembarques por semana.' : 'Embarques e desembarques por dia.';
+        if (!pontos.some(p => p.embarques || p.desembarques)) { caixa.innerHTML = vazio('user-plus', `Nenhum embarque ou desembarque registrado ${NOMES_PERIODO[periodo]}.`); return; }
+        if (tabela) {
+            caixa.innerHTML = `<div class="rolagem-suave max-h-64 overflow-auto rounded-xl border border-gray-100"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-50 text-left text-xs text-gray-600"><tr><th class="px-3 py-2 font-semibold">${g === 'hora' ? 'Hora' : g === 'semana' ? 'Semana' : 'Dia'}</th><th class="px-3 py-2 text-right font-semibold">Embarques</th><th class="px-3 py-2 text-right font-semibold">Desembarques</th></tr></thead><tbody class="divide-y divide-gray-100">${pontos.map(p => `<tr><td class="px-3 py-2 text-gray-700">${safe(p.titulo)}</td><td class="px-3 py-2 text-right font-semibold text-gray-900">${numero(p.embarques)}</td><td class="px-3 py-2 text-right font-semibold text-gray-900">${numero(p.desembarques)}</td></tr>`).join('')}</tbody></table></div>`;
+            return;
+        }
+        const max = escalaBonita(Math.max(...pontos.map(p => Math.max(p.embarques, p.desembarques))));
+        const ticks = [max, max / 2, 0];
+        // Com muitos pontos, só alguns rótulos no eixo para não encavalar.
+        const passoRotulo = Math.ceil(pontos.length / (window.innerWidth < 640 ? 5 : 10));
+        const larguraBarra = pontos.length > 14 ? 'max-w-[10px]' : 'max-w-[22px]';
+        caixa.innerHTML = `<div class="mb-3">${legenda(SERIES_MOVIMENTO.map(([, nome, cor]) => [cor, nome]))}</div>
+            <div class="relative flex h-56 pl-9">
+                <div class="pointer-events-none absolute inset-y-0 left-0 right-0 flex flex-col justify-between pb-6" aria-hidden="true">${ticks.map(t => `<div class="flex items-center gap-2"><span class="w-7 text-right text-[10px] text-gray-400">${numero(t)}</span><span class="h-px flex-1 ${t ? 'bg-[var(--grade)]' : 'bg-gray-300'}"></span></div>`).join('')}</div>
+                <div class="grafico-colunas relative flex flex-1 items-stretch" role="list" aria-label="Embarques e desembarques">
+                ${pontos.map((p, i) => `<div data-ponto="${i}" role="listitem" tabindex="0" aria-label="${safe(p.titulo)}: ${p.embarques} embarques, ${p.desembarques} desembarques" class="flex min-w-0 flex-1 flex-col rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+                    <div data-ancora class="flex flex-1 items-end justify-center gap-[2px] px-[2px]">${SERIES_MOVIMENTO.map(([chave, , cor]) => `<span class="barra w-full ${larguraBarra} rounded-t" style="height:${p[chave] ? Math.max(2, (p[chave] / max) * 100) : 0}%;background:${cor}"></span>`).join('')}</div>
+                    <span class="h-6 truncate pt-1.5 text-center text-[10px] text-gray-500">${i % passoRotulo === 0 ? safe(p.rotulo) : ''}</span></div>`).join('')}
+                </div>
+            </div>`;
+        ligarTooltips(caixa, i => {
+            const p = pontos[i];
+            return `<p class="text-sm font-bold text-slate-900">${safe(p.titulo)}</p>${SERIES_MOVIMENTO.map(([chave, nome, cor]) => linhaTip(cor, nome, numero(p[chave]))).join('')}`;
+        });
+    }
+    function desenharSituacao(d) {
+        const s = d.situacao, caixa = $('situacao');
+        const partes = [
+            ['concluidas', 'Concluídas', 'var(--serie-1)', URLS.mapa + '?contexto=historico'],
+            ['andamento', 'Em andamento', 'var(--serie-3)', URLS.mapa],
+            ['revisadas', 'Interrompidas e revisadas', 'var(--serie-5)', URLS.revisoes + '?aba=historico'],
+            ['automaticas', 'Encerradas automaticamente', 'var(--serie-4)', URLS.revisoes + '?aba=historico'],
+            ['aguardando', 'Aguardando revisão', 'var(--critico)', URLS.revisoes],
+        ];
+        const total = partes.reduce((soma, [k]) => soma + (s[k] || 0), 0);
+        if (!total) { caixa.innerHTML = vazio('route', `Nenhuma viagem iniciada ${NOMES_PERIODO[periodo]}.`); return; }
+        const pct = v => total ? (v / total) * 100 : 0;
+        const fmtPct = v => `${pct(v) < 1 && v ? '<1' : Math.round(pct(v))}%`;
+        const visiveis = partes.filter(([k]) => s[k]);
+        caixa.innerHTML = `<div class="flex items-baseline gap-2"><p class="text-3xl font-bold text-gray-900">${fmtPct(s.concluidas + s.andamento)}</p><p class="text-sm text-gray-600">das viagens sem interrupção</p></div>
+            <div class="mt-3 flex h-4 gap-[2px] overflow-hidden rounded-md" role="img" aria-label="${visiveis.map(([k, nome]) => `${nome}: ${s[k]}`).join(', ')}">${visiveis.map(([k, nome, cor]) => `<span data-ponto="${k}" class="barra h-full first:rounded-l-md last:rounded-r-md" style="width:${pct(s[k])}%;min-width:4px;background:${cor}"></span>`).join('')}</div>
+            <ul class="mt-4 divide-y divide-gray-100">${partes.map(([k, nome, cor, href]) => `<li><a href="${href}" class="-mx-2 flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition hover:bg-slate-50 ${s[k] ? '' : 'opacity-60'}"><i class="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style="background:${cor}"></i><span class="min-w-0 flex-1 truncate text-gray-700">${nome}</span><strong class="text-gray-900">${numero(s[k])}</strong><span class="w-10 text-right text-xs text-gray-500">${fmtPct(s[k])}</span></a></li>`).join('')}</ul>`;
+        ligarTooltips(caixa, k => { const parte = partes.find(([chave]) => chave === k); return `<p class="text-sm font-bold text-slate-900">${parte[1]}</p>${linhaTip(parte[2], 'Viagens', `${numero(s[k])} (${fmtPct(s[k])})`)}`; });
+    }
+    function barrasHorizontais(itens, {series, total, rotulo}) {
+        const max = Math.max(1, ...itens.map(total));
+        return `<ul class="space-y-3.5">${itens.map((item, i) => `<li data-ponto="${i}" tabindex="0" class="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+            <div class="flex items-baseline justify-between gap-3 text-sm"><span class="min-w-0 truncate text-gray-700" title="${safe(rotulo(item))}">${safe(rotulo(item))}</span><strong class="shrink-0 text-gray-900">${numero(total(item))}</strong></div>
+            <div data-ancora class="mt-1.5 flex h-3 gap-[2px] rounded bg-slate-100" style="width:100%"><span class="flex h-full gap-[2px]" style="width:${(total(item) / max) * 100}%">${series.map(([valor, , cor]) => valor(item) ? `<span class="barra h-full rounded" style="flex:${valor(item)};background:${cor}"></span>` : '').join('')}</span></div></li>`).join('')}</ul>`;
+    }
+    function desenharOcorrencias(d) {
+        const caixa = $('ocorrencias'), itens = d.ocorrencias_por_tipo;
+        if (!itens.some(i => i.total)) { caixa.innerHTML = vazio('check-circle', `Nenhuma ocorrência ${NOMES_PERIODO[periodo]}.`); return; }
+        const series = [[i => i.total - i.pendentes, 'Justificadas', 'var(--serie-1)'], [i => i.pendentes, 'Aguardando justificativa', 'var(--serie-4)']];
+        caixa.innerHTML = `<div class="mb-4">${legenda(series.map(([, nome, cor]) => [cor, nome]))}</div>` + barrasHorizontais(itens, {series, total: i => i.total, rotulo: i => i.rotulo});
+        ligarTooltips(caixa, i => `<p class="text-sm font-bold text-slate-900">${safe(itens[i].rotulo)}</p>${series.map(([valor, nome, cor]) => linhaTip(cor, nome, numero(valor(itens[i])))).join('')}`);
+    }
+    function desenharLinhas(d) {
+        const caixa = $('linhas'), itens = d.linhas;
+        if (!itens.length) { caixa.innerHTML = vazio('route', `Nenhum embarque em linhas programadas ${NOMES_PERIODO[periodo]}.`); return; }
+        const soma = itens.reduce((t, i) => t + i.total, 0) || 1;
+        caixa.innerHTML = barrasHorizontais(itens, {series: [[i => i.total, 'Embarques', 'var(--serie-1)']], total: i => i.total, rotulo: i => i.rotulo});
+        ligarTooltips(caixa, i => `<p class="text-sm font-bold text-slate-900">${safe(itens[i].rotulo)}</p>${linhaTip('var(--serie-1)', 'Embarques', numero(itens[i].total))}<p class="mt-1.5 text-xs text-slate-500">${Math.round((itens[i].total / soma) * 100)}% dos embarques destas linhas</p>`);
+    }
+
+    // ---------- Carga ----------
+    function esbocoDoPeriodo() {
+        $('periodo-indicadores').setAttribute('aria-busy', 'true');
+        $('periodo-indicadores').className = 'esboco-onda grid grid-cols-2 gap-3 xl:grid-cols-4';
+        $('periodo-indicadores').innerHTML = '<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-24"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-16"></span><span class="esboco mt-2 h-4 w-32 rounded-full"></span></article>'.repeat(4);
+        $('movimento').innerHTML = SKELETON_GRAFICO;
+        ['situacao', 'ocorrencias', 'linhas'].forEach(id => { $(id).innerHTML = SKELETON_BARRAS; });
+    }
+    function marcarPeriodo() {
+        document.querySelectorAll('[data-periodo]').forEach(b => {
+            const ativo = b.dataset.periodo === periodo;
+            b.setAttribute('aria-checked', String(ativo));
+            b.tabIndex = ativo ? 0 : -1;
+        });
+    }
+    function desenharPeriodo(d) {
+        $('periodo-descricao').textContent = d.periodo.dias === 1
+            ? `Hoje, ${d.periodo.fim}, comparado com ontem até o mesmo horário.`
+            : `De ${d.periodo.inicio} a ${d.periodo.fim}, comparado com os ${d.periodo.dias} dias anteriores.`;
+        desenharIndicadoresPeriodo(d);
+        desenharMovimento(d);
+        desenharSituacao(d);
+        desenharOcorrencias(d);
+        desenharLinhas(d);
+    }
+    async function carregar({silencioso = false} = {}) {
+        const meu = ++pedido;
+        if (!silencioso) esbocoDoPeriodo();
+        try {
+            const resposta = await fetch(`${raiz.dataset.endpoint}?periodo=${encodeURIComponent(periodo)}`, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            if (!resposta.ok) throw new Error();
+            const d = await resposta.json();
+            if (meu !== pedido) return;
+            ultimo = d;
+            $('painel-erro').classList.add('hidden');
+            desenharAgora(d);
+            desenharAtivas(d);
+            desenharMapa(d.posicoes);
+            // Na atualização automática os gráficos só mudam se os números mudaram.
+            const assinatura = JSON.stringify([d.totais, d.serie, d.situacao, d.ocorrencias_por_tipo, d.linhas]);
+            if (!silencioso || assinatura !== raiz.dataset.assinatura) desenharPeriodo(d);
+            raiz.dataset.assinatura = assinatura;
+            primeiraCarga = false;
+        } catch (_) {
+            if (meu !== pedido || silencioso) return;
+            $('painel-erro').classList.remove('hidden');
+            ['movimento', 'situacao', 'ocorrencias', 'linhas'].forEach(id => { $(id).innerHTML = vazio('alert', 'Não foi possível carregar.'); });
+        }
+    }
+    function escolherPeriodo(novo) {
+        if (novo === periodo) return;
+        periodo = novo;
+        try { localStorage.setItem('faceguard-painel-periodo', periodo); } catch (_) {}
+        const url = new URL(location.href);
+        url.searchParams.set('periodo', periodo);
+        history.replaceState(null, '', url);
+        marcarPeriodo();
+        carregar();
+    }
+    $('periodo-filtro').addEventListener('click', e => { const b = e.target.closest('[data-periodo]'); if (b) escolherPeriodo(b.dataset.periodo); });
+    $('periodo-filtro').addEventListener('keydown', e => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        const botoes = [...document.querySelectorAll('[data-periodo]')], atual = botoes.findIndex(b => b.dataset.periodo === periodo);
+        const proximo = e.key === 'Home' ? 0 : e.key === 'End' ? botoes.length - 1 : (atual + (e.key === 'ArrowRight' ? 1 : -1) + botoes.length) % botoes.length;
+        escolherPeriodo(botoes[proximo].dataset.periodo);
+        botoes[proximo].focus();
+    });
+    document.querySelector('[data-alternar-tabela="movimento"]').addEventListener('click', e => {
+        const botao = e.currentTarget, ligado = botao.getAttribute('aria-pressed') !== 'true';
+        botao.setAttribute('aria-pressed', String(ligado));
+        botao.textContent = ligado ? 'Ver gráfico' : 'Ver tabela';
+        $('movimento').dataset.tabela = String(ligado);
+        if (ultimo) desenharMovimento(ultimo);
+    });
+    $('painel-tentar').addEventListener('click', () => carregar());
+    let largura = window.innerWidth;
+    window.addEventListener('resize', () => {
+        if ((largura < 640) !== (window.innerWidth < 640) && ultimo) desenharMovimento(ultimo);
+        largura = window.innerWidth;
+    });
+    marcarPeriodo();
+    carregar();
+    setInterval(() => { if (!document.hidden && !primeiraCarga) carregar({silencioso: true}); }, 20000);
+})();
 </script>
 {% endblock %}
