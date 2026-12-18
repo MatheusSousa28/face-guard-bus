@@ -1,62 +1,68 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<div class="mx-auto max-w-6xl">
-    <div class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-8">
-        
-        <div class="flex items-center justify-between mb-6">
-            <h2 class="font-display text-2xl font-bold text-gray-800">Painel do Motorista</h2>
-        </div>
+<div class="mx-auto max-w-3xl space-y-5">
+    <header>
+        <p class="text-xs font-bold uppercase tracking-wider text-blue-700">Painel do motorista</p>
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Olá, {{ user.first_name|default:'motorista' }}</h1>
+        <p class="mt-1 text-sm text-gray-600">{% if rota_ativa %}Você está em viagem. Dirija com atenção.{% else %}Escolha a viagem de hoje para começar.{% endif %}</p>
+    </header>
 
-        {% if rota_ativa %}
-            {% if rota_ativa.interrompida %}
-            <div class="mb-6 rounded-r-md border-l-4 border-red-600 bg-red-50 p-4 sm:p-6">
-                <h3 class="mb-1 text-xl font-bold text-red-800">Viagem interrompida — revisão necessária</h3>
-                <p class="font-medium text-red-700">Veículo: {{ rota_ativa.veiculo.modelo }} ({{ rota_ativa.veiculo.placa }})</p>
-                {% if ultima_localizacao %}
-                    <p class="mt-2 text-sm text-gray-700">Último GPS recebido: {{ ultima_localizacao.timestamp|date:'d/m/Y H:i:s' }}</p>
-                {% else %}
-                    <p class="mt-2 text-sm text-gray-700">Nenhuma coordenada GPS foi recebida nesta viagem.</p>
-                {% endif %}
-                <p class="mt-2 text-sm text-red-800">A instituição precisa revisar a situação dos alunos antes de liberar uma nova viagem. O envio de GPS e a câmera foram pausados.</p>
-            </div>
-            {% else %}
-            <div class="mb-6 flex flex-col gap-4 rounded-r-md border-l-4 border-green-600 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-                <div>
-                    <h3 class="font-display font-bold text-green-800 text-xl mb-1">Viagem em Andamento</h3>
-                    <p class="text-green-700 font-medium">Veículo: {{ rota_ativa.veiculo.modelo }} ({{ rota_ativa.veiculo.placa }})</p>
-                    <p id="gps-status" role="status" class="text-sm text-amber-700 mt-2">Solicitando permissão de localização…</p>
+    {% if ocorrencias_pendentes %}
+    <a href="{% url 'ocorrencias_motorista' %}" class="flex items-center gap-3 rounded-2xl border border-amber-300 border-l-4 border-l-amber-500 bg-amber-50 p-4 shadow-sm transition hover:bg-amber-100">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
+        <span class="min-w-0 flex-1">
+            <span class="block font-bold text-gray-900">{% if ocorrencias_pendentes == 1 %}1 ocorrência para justificar{% else %}{{ ocorrencias_pendentes }} ocorrências para justificar{% endif %}</span>
+            <span class="block text-xs text-gray-700">{% if rota_ativa and not rota_ativa.interrompida %}Justifique com o ônibus parado em segurança ou ao encerrar a viagem.{% else %}Conte à instituição o que aconteceu nas suas viagens.{% endif %}</span>
+        </span>
+        <span class="hidden shrink-0 rounded-lg bg-amber-800 px-3 py-2 text-sm font-bold text-white sm:inline-flex">Justificar</span>
+    </a>
+    {% endif %}
+
+    {% if rota_ativa %}
+        {% if rota_ativa.interrompida %}
+        <section class="rounded-2xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50 p-4 shadow-sm sm:p-6">
+            <div class="flex items-start gap-3">
+                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-signal"/></svg></span>
+                <div class="min-w-0">
+                    <h2 class="font-display text-lg font-bold text-rose-900">Viagem interrompida</h2>
+                    <p class="text-sm font-medium text-rose-800">{{ rota_ativa.veiculo.modelo }} · {{ rota_ativa.veiculo.placa }}</p>
                 </div>
-                
-                <form action="{% url 'finalizar_rota' %}"  method="POST">
+            </div>
+            <p class="mt-3 text-sm text-gray-700">{% if ultima_localizacao %}Último GPS recebido: {{ ultima_localizacao.timestamp|date:'d/m/Y H:i' }}.{% else %}Nenhuma posição de GPS foi recebida nesta viagem.{% endif %}</p>
+            <p class="mt-2 text-sm text-rose-900">A instituição foi avisada e vai verificar a situação dos alunos antes de liberar uma nova viagem. O envio de GPS e a câmera foram pausados.</p>
+        </section>
+        {% else %}
+        <section class="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
+            <div class="flex items-start gap-3 bg-emerald-600 p-4 text-white sm:p-5">
+                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15" aria-hidden="true"><svg class="h-6 w-6"><use href="#i-bus"/></svg></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-bold uppercase tracking-wide text-emerald-100">Viagem em andamento</p>
+                    <h2 class="break-words font-display text-lg font-bold">{% if linha_ativa %}{{ linha_ativa.nome }}{% else %}{{ rota_ativa.veiculo.modelo }}{% endif %}</h2>
+                    <p class="text-sm text-emerald-50">{% if linha_ativa %}{{ linha_ativa.get_sentido_display }} · {% endif %}{{ rota_ativa.veiculo.placa }}</p>
+                </div>
+            </div>
+            <dl class="grid grid-cols-3 gap-px bg-gray-100 text-center">
+                <div class="bg-white p-3"><dt class="text-xs text-gray-500">Início</dt><dd class="text-lg font-bold text-gray-900">{{ rota_ativa.inicio|time:'H:i' }}</dd></div>
+                <div class="bg-white p-3"><dt class="text-xs text-gray-500">Alunos a bordo</dt><dd class="text-lg font-bold text-gray-900">{{ alunos_a_bordo }}</dd></div>
+                <div class="bg-white p-3"><dt class="text-xs text-gray-500">Ocorrências</dt><dd class="text-lg font-bold {% if ocorrencias_da_viagem %}text-amber-700{% else %}text-gray-900{% endif %}">{{ ocorrencias_da_viagem }}</dd></div>
+            </dl>
+            <div class="space-y-3 p-4 sm:p-5">
+                <p id="gps-status" role="status" class="flex items-center gap-2 text-sm {% if viagem_simulada %}text-blue-800{% else %}text-amber-700{% endif %}"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-signal"/></svg><span data-gps-texto>{% if viagem_simulada %}Posição enviada pela simulação da demonstração.{% else %}Solicitando permissão de localização…{% endif %}</span></p>
+                <form action="{% url 'finalizar_rota' %}" method="POST">
                     {% csrf_token %}
-                    <button type="submit" class="w-full rounded-lg bg-red-600 px-6 py-3 font-bold text-white shadow transition hover:bg-red-700 sm:w-auto">
-                        Encerrar Viagem
-                    </button>
+                    <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-bold text-white shadow transition hover:bg-red-700 sm:w-auto"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-flag"/></svg>Encerrar viagem</button>
                 </form>
             </div>
+        </section>
 
-            {% if ocorrencias_motorista %}
-            <section class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
-                <h3 class="font-bold text-amber-950">Ocorrências desta viagem</h3>
-                <div class="mt-3 space-y-3">
-                    {% for ocorrencia in ocorrencias_motorista %}
-                    <form method="post" action="{% url 'justificar_ocorrencia_transporte' ocorrencia.pk %}" class="rounded-lg border border-amber-200 bg-white p-3">
-                        {% csrf_token %}
-                        <p class="text-sm font-semibold text-gray-800">{{ ocorrencia.get_tipo_display }} · {{ ocorrencia.criada_em|date:'H:i' }}</p>
-                        <label class="mt-2 block text-sm text-gray-700">Justificativa<textarea name="justificativa" maxlength="500" required rows="2" class="mt-1 w-full rounded border px-3 py-2"></textarea></label>
-                        <button class="mt-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-bold text-white hover:bg-amber-800">Enviar justificativa</button>
-                    </form>
-                    {% endfor %}
-                </div>
-            </section>
-            {% endif %}
+        {% include 'transporte/_catraca.html' %}
 
-            {% include 'transporte/_catraca.html' %}
-
+        {% if not viagem_simulada %}
             <script>
                 document.addEventListener('DOMContentLoaded', function() {
                     const statusGps = document.getElementById('gps-status');
+                    const statusTexto = statusGps.querySelector('[data-gps-texto]');
                     const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
                     let enviando = false;
                     let intervaloGps = null;
@@ -80,25 +86,25 @@
                                         });
                                         const resultado = await response.json();
                                         if (!response.ok) throw new Error(resultado.mensagem || 'Falha ao enviar localização.');
-                                        statusGps.textContent = `GPS atualizado às ${new Date().toLocaleTimeString()}`;
-                                        statusGps.className = 'text-sm text-green-700 mt-2';
+                                        statusTexto.textContent = `GPS atualizado às ${new Date().toLocaleTimeString()}`;
+                                        statusGps.className = 'flex items-center gap-2 text-sm text-green-700';
                                     } catch (error) {
-                                        statusGps.textContent = error.message;
-                                        statusGps.className = 'text-sm text-red-700 mt-2';
+                                        statusTexto.textContent = error.message;
+                                        statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
                                     } finally {
                                         enviando = false;
                                     }
                                 },
                                 function(error) {
-                                    statusGps.textContent = `Não foi possível obter GPS: ${error.message}`;
-                                    statusGps.className = 'text-sm text-red-700 mt-2';
+                                    statusTexto.textContent = `Não foi possível obter GPS: ${error.message}`;
+                                    statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
                                     enviando = false;
                                 },
                                 { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
                             );
                         } else {
-                            statusGps.textContent = 'Este navegador não oferece geolocalização.';
-                            statusGps.className = 'text-sm text-red-700 mt-2';
+                            statusTexto.textContent = 'Este navegador não oferece geolocalização.';
+                            statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
                         }
                     }
 
@@ -107,51 +113,60 @@
                     window.addEventListener('pagehide', () => clearInterval(intervaloGps), {once: true});
                 });
             </script>
+        {% endif %}
+        {% endif %}
+
+    {% else %}
+        <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-2xl border border-gray-200 border-b-4 border-b-blue-700 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-gray-600">Viagens para hoje</p><p class="mt-1 text-2xl font-bold text-gray-900">{{ viagens_programadas|length }}</p></div>
+            <div class="rounded-2xl border border-gray-200 border-b-4 border-b-emerald-600 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-gray-600">Concluídas hoje</p><p class="mt-1 text-2xl font-bold text-gray-900">{{ concluidas_hoje }}</p></div>
+        </div>
+
+        <form action="{% url 'iniciar_rota' %}" id="form-iniciar-rota" method="POST" data-sem-aviso class="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+            {% csrf_token %}
+            <div>
+                <h2 class="font-display text-lg font-bold text-gray-900">Iniciar viagem</h2>
+                <p class="text-sm text-gray-600">Ao iniciar, o GPS do celular passa a enviar a posição do ônibus e a câmera de embarque é liberada.</p>
+            </div>
+            {% if viagens_programadas %}
+            <fieldset>
+                <legend class="mb-2 text-sm font-bold text-gray-700">Viagens programadas para hoje</legend>
+                <div class="space-y-2">
+                    {% for viagem in viagens_programadas %}
+                    <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:bg-slate-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                        <input type="radio" name="viagem_id" value="{{ viagem.pk }}" required {% if forloop.first %}checked{% endif %} class="h-5 w-5 shrink-0 text-blue-600">
+                        <span class="w-14 shrink-0 text-center font-display text-xl font-bold text-gray-900">{{ viagem.horario_saida|time:'H:i' }}</span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block break-words font-semibold text-gray-900">{{ viagem.programacao.rota.nome }}</span>
+                            <span class="block text-xs text-gray-600">{{ viagem.programacao.rota.get_sentido_display }} · {{ viagem.veiculo_efetivo.placa }} · {{ viagem.programacao.get_turno_display }}</span>
+                        </span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            {% elif possui_programacao_transporte %}
+            <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Não há mais viagens programadas para você hoje. Em caso de imprevisto, a instituição pode cadastrar uma viagem extra.</p>
+            {% else %}
+            <div>
+                <label for="veiculo-inicio" class="mb-2 block text-sm font-bold text-gray-700">Veículo autorizado</label>
+                <select id="veiculo-inicio" name="veiculo_id" required class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3">
+                    <option value="" disabled selected>Escolha um ônibus ou van</option>
+                    {% for veiculo in veiculos %}
+                    <option value="{{ veiculo.id }}">{{ veiculo.modelo }} · Placa: {{ veiculo.placa }}</option>
+                    {% empty %}
+                    <option value="" disabled>Nenhum veículo vinculado ao seu perfil.</option>
+                    {% endfor %}
+                </select>
+            </div>
             {% endif %}
 
-        {% else %}
-            <div class="bg-blue-50 border-l-4 border-blue-700 p-4 mb-8 rounded-r-md">
-                <h3 class="font-display font-bold text-blue-700 text-lg mb-1">Iniciar Nova Viagem</h3>
-                <p class="text-gray-700">Selecione uma viagem programada para iniciar o monitoramento e ligar a câmera de embarque.</p>
-            </div>
-
-            <form action="{% url 'iniciar_rota' %}" id="form-iniciar-rota" method="POST" class="max-w-md mx-auto space-y-6 bg-gray-50 p-6 rounded-xl border border-gray-200">
-                {% csrf_token %}
-                
-                <div>
-                    {% if viagens_programadas %}
-                    <label class="block text-sm font-bold text-gray-700 mb-2">Viagens programadas para hoje</label>
-                    <select name="viagem_id" required class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 focus:border-blue-500 focus:ring-blue-500">
-                        <option value="" disabled selected>Selecione a viagem</option>
-                        {% for viagem in viagens_programadas %}
-                        <option value="{{ viagem.pk }}">{{ viagem.horario_saida|time:'H:i' }} · {{ viagem.programacao.rota }} · {{ viagem.veiculo_efetivo.placa }} · {{ viagem.programacao.get_turno_display }}</option>
-                        {% endfor %}
-                    </select>
-                    {% elif possui_programacao_transporte %}
-                    <p class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Não há viagem programada para você hoje. A instituição deve cadastrar uma viagem extra em caso de imprevisto.</p>
-                    {% else %}
-                    <label class="block text-sm font-bold text-gray-700 mb-2">Selecione o veículo autorizado</label>
-                    <select name="veiculo_id" required class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 focus:border-blue-500 focus:ring-blue-500">
-                        <option value="" disabled selected>Escolha um ônibus ou van</option>
-                        {% for veiculo in veiculos %}
-                        <option value="{{ veiculo.id }}">{{ veiculo.modelo }} · Placa: {{ veiculo.placa }}</option>
-                        {% empty %}
-                        <option value="" disabled>Nenhum veículo vinculado ao seu perfil.</option>
-                        {% endfor %}
-                    </select>
-                    {% endif %}
-                </div>
-
-                {% if viagens_programadas or not possui_programacao_transporte %}
-                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow-md transition text-lg flex justify-center items-center">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    Iniciar Viagem e Ligar GPS
-                </button>
-                {% endif %}
-            </form>
+            {% if viagens_programadas or not possui_programacao_transporte %}
+            <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-lg font-bold text-white shadow-md transition hover:bg-blue-700">
+                <svg class="h-5 w-5" aria-hidden="true"><use href="#i-signal"/></svg>
+                Iniciar viagem e ligar GPS
+            </button>
+            {% endif %}
+        </form>
             <script>
                 document.addEventListener('DOMContentLoaded', function() {
                     const formIniciar = document.getElementById('form-iniciar-rota');
@@ -216,7 +231,6 @@
                     }
                 });
             </script>
-        {% endif %}
-    </div>
+    {% endif %}
 </div>
 {% endblock %}

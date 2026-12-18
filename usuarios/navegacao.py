@@ -34,6 +34,7 @@ HIERARQUIA = {
     'cadastro_aluno': ('Cadastrar aluno', 'home'),
     'editar_aluno_responsavel': ('Editar aluno', 'home'),
     'simulador_catraca': ('Câmera de embarque', 'home'),
+    'ocorrencias_motorista': ('Ocorrências', 'home'),
 }
 
 # Telas que acendem cada item do menu lateral.
@@ -71,6 +72,8 @@ def _itens(usuario):
             motorista=usuario.motorista, ativa=True, interrompida=False,
         ).exists():
             itens.append(('simulador_catraca', 'Câmera de embarque', 'camera'))
+        if usuario.is_aprovado:
+            itens += [('ocorrencias_motorista', 'Ocorrências', 'alert'), ('notificacoes', 'Notificações', 'bell')]
         return itens + [('editar_perfil', 'Meu perfil', 'user')]
     if hasattr(usuario, 'responsavel'):
         return [
@@ -93,6 +96,10 @@ def navegacao(request):
         if notificacoes.e_da_instituicao(usuario):
             contagens['revisoes_viagens'] = dados['pendentes_viagens']
             contagens['painel_aprovacoes'] = notificacoes.cadastros_pendentes()
+        elif notificacoes.e_motorista(usuario):
+            contagens['ocorrencias_motorista'] = notificacoes.ocorrencias_do_motorista(
+                usuario.motorista,
+            ).filter(justificativa='').count()
     menu = [
         {
             'url': reverse(nome), 'rotulo': rotulo, 'icone': icone,

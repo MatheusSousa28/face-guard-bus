@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-3xl">
+    <header>
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Ocorrências</h1>
+        <p class="mt-1 text-sm text-gray-600 sm:text-base">O que o sistema registrou fora do previsto nas suas viagens. Conte à instituição o que aconteceu.</p>
+    </header>
+
+    <div class="abas-linha mt-5" role="tablist" aria-label="Ocorrências">
+        <button type="button" role="tab" id="aba-pendentes" aria-controls="painel-pendentes" aria-selected="{% if aba == 'pendentes' %}true{% else %}false{% endif %}" data-aba="pendentes" class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>Para justificar <span class="aba-contagem" data-contagem-pendentes>{{ pendentes|length }}</span></button>
+        <button type="button" role="tab" id="aba-justificadas" aria-controls="painel-justificadas" aria-selected="{% if aba == 'justificadas' %}true{% else %}false{% endif %}" data-aba="justificadas" class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-check-circle"/></svg>Justificadas <span class="aba-contagem">{{ justificadas|length }}</span></button>
+    </div>
+
+    <section id="painel-pendentes" role="tabpanel" aria-labelledby="aba-pendentes" class="mt-5 space-y-4" {% if aba != 'pendentes' %}hidden{% endif %}>
+        {% for item in pendentes %}
+        <article id="ocorrencia-{{ item.id }}" class="scroll-mt-24 overflow-hidden rounded-2xl border {% if foco == item.id %}border-amber-400 ring-2 ring-amber-200{% else %}border-amber-200{% endif %} bg-white shadow-sm">
+            <div class="flex items-start gap-3 border-b border-amber-100 bg-amber-50 px-4 py-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-{{ item.icone }}"/></svg></span>
+                <div class="min-w-0 flex-1">
+                    <h2 class="font-bold leading-snug text-gray-900">{{ item.tipo }}</h2>
+                    <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-600">
+                        <span class="inline-flex items-center gap-1"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-clock"/></svg>{{ item.quando|date:'d/m/Y H:i' }}</span>
+                        <span>{{ item.viagem }}</span>
+                        {% if item.em_andamento %}<span class="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">Viagem em andamento</span>{% endif %}
+                    </p>
+                </div>
+            </div>
+            <div class="space-y-3 p-4">
+                {% if item.aluno %}
+                <div class="flex items-center gap-3">
+                    {% if item.aluno_foto %}<img src="{{ item.aluno_foto }}" alt="" class="h-11 w-11 shrink-0 rounded-full border border-gray-200 object-cover">{% else %}<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-child"/></svg></span>{% endif %}
+                    <div class="min-w-0"><p class="text-[11px] font-bold uppercase tracking-wide text-gray-500">Aluno</p><p class="break-words font-semibold text-gray-900">{{ item.aluno }}</p></div>
+                </div>
+                {% endif %}
+                <dl class="grid gap-2 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
+                    {% if item.linha %}<div class="min-w-0"><dt class="text-xs text-gray-500">Linha</dt><dd class="break-words font-semibold text-gray-900">{{ item.linha }}{% if item.sentido %} · {{ item.sentido }}{% endif %}</dd></div>{% endif %}
+                    {% if item.placa %}<div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="font-semibold text-gray-900">{{ item.placa }}</dd></div>{% endif %}
+                    {% for rotulo, valor in item.detalhes %}<div class="min-w-0"><dt class="text-xs text-gray-500">{{ rotulo }}</dt><dd class="break-words font-semibold text-gray-900">{{ valor }}</dd></div>{% endfor %}
+                </dl>
+                {% if item.em_andamento %}<p class="flex items-start gap-2 rounded-lg bg-blue-50 p-3 text-xs text-blue-900"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Justifique só com o ônibus parado em segurança. Se preferir, faça isso ao encerrar a viagem.</p>{% endif %}
+                <form method="post" action="{% url 'justificar_ocorrencia_transporte' item.id %}" data-justificar class="space-y-3">
+                    {% csrf_token %}
+                    <div>
+                        <label for="justificativa-{{ item.id }}" class="block text-sm font-semibold text-gray-800">Justificativa</label>
+                        <textarea id="justificativa-{{ item.id }}" name="justificativa" maxlength="500" required rows="3" placeholder="Explique em poucas palavras o que aconteceu" class="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-base sm:text-sm"></textarea>
+                    </div>
+                    {% if item.sugestoes %}
+                    <div>
+                        <p class="text-xs font-semibold text-gray-600">Respostas rápidas</p>
+                        <div class="mt-1.5 flex flex-wrap gap-2">
+                            {% for sugestao in item.sugestoes %}<button type="button" data-sugestao="{{ sugestao }}" class="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">{{ sugestao }}</button>{% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    <p data-erro class="hidden rounded-lg bg-rose-50 p-3 text-sm text-rose-800" role="alert"></p>
+                    <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-700 px-5 py-3 font-bold text-white transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check"/></svg>Enviar justificativa</button>
+                </form>
+            </div>
+        </article>
+        {% empty %}
+        <div class="flex flex-col items-center rounded-2xl border border-gray-200 bg-white px-4 py-12 text-center shadow-sm">
+            <span class="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600" aria-hidden="true"><svg class="h-8 w-8"><use href="#i-check-circle"/></svg></span>
+            <p class="mt-4 font-display text-lg font-bold text-gray-900">Tudo em dia</p>
+            <p class="mt-1 max-w-sm text-sm text-gray-600">Nenhuma ocorrência aguarda a sua justificativa. Quando algo sair do previsto em uma viagem, ela aparece aqui.</p>
+        </div>
+        {% endfor %}
+    </section>
+
+    <section id="painel-justificadas" role="tabpanel" aria-labelledby="aba-justificadas" class="mt-5 space-y-3" {% if aba != 'justificadas' %}hidden{% endif %}>
+        {% for item in justificadas %}
+        <article id="ocorrencia-{{ item.id }}" class="scroll-mt-24 rounded-2xl border {% if foco == item.id %}border-blue-400 ring-2 ring-blue-200{% else %}border-gray-200{% endif %} bg-white p-4 shadow-sm">
+            <div class="flex items-start gap-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-{{ item.icone }}"/></svg></span>
+                <div class="min-w-0 flex-1">
+                    <h2 class="font-bold leading-snug text-gray-900">{{ item.tipo }}{% if item.aluno %} · {{ item.aluno }}{% endif %}</h2>
+                    <p class="mt-0.5 text-xs text-gray-500">{{ item.quando|date:'d/m/Y H:i' }} · {{ item.viagem }}{% if item.linha %} · {{ item.linha }}{% endif %}</p>
+                </div>
+            </div>
+            <p class="mt-3 whitespace-pre-line break-words rounded-xl bg-slate-50 p-3 text-sm text-gray-800">{{ item.justificativa }}</p>
+            {% if item.justificada_em %}<p class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-check-circle"/></svg>Enviada em {{ item.justificada_em|date:'d/m/Y H:i' }}</p>{% endif %}
+        </article>
+        {% empty %}
+        <p class="rounded-2xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-600 shadow-sm">Nenhuma justificativa enviada nos últimos 30 dias.</p>
+        {% endfor %}
+    </section>
+</div>
+<script>
+(() => {
+    const abas = [...document.querySelectorAll('[data-aba]')];
+    const mostrar = nome => {
+        abas.forEach(aba => aba.setAttribute('aria-selected', String(aba.dataset.aba === nome)));
+        document.getElementById('painel-pendentes').hidden = nome !== 'pendentes';
+        document.getElementById('painel-justificadas').hidden = nome !== 'justificadas';
+    };
+    abas.forEach(aba => aba.addEventListener('click', () => mostrar(aba.dataset.aba)));
+
+    document.addEventListener('click', event => {
+        const sugestao = event.target.closest('[data-sugestao]');
+        if (!sugestao) return;
+        const campo = sugestao.closest('form').querySelector('textarea');
+        campo.value = sugestao.dataset.sugestao;
+        campo.dispatchEvent(new Event('input', {bubbles: true}));
+        campo.focus();
+        campo.setSelectionRange(campo.value.length, campo.value.length);
+    });
+
+    document.querySelectorAll('form[data-justificar]').forEach(form => form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const botao = form.querySelector('[type="submit"]'), erro = form.querySelector('[data-erro]');
+        const campo = form.querySelector('textarea');
+        if (!campo.value.trim()) { campo.focus(); return; }
+        botao.disabled = true;
+        erro.classList.add('hidden');
+        try {
+            const resposta = await fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const dados = await resposta.json().catch(() => ({}));
+            if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível enviar a justificativa.');
+            try { sessionStorage.setItem('faceguard-toast', 'Justificativa enviada para a instituição.'); } catch (_) {}
+            window.faceguardLiberarSaida?.();
+            const url = new URL(location.href);
+            url.searchParams.delete('foco');
+            location.replace(url);
+        } catch (falha) {
+            erro.textContent = falha.message;
+            erro.classList.remove('hidden');
+            botao.disabled = false;
+        }
+    }));
+
+    const foco = document.querySelector('.ring-2[id^="ocorrencia-"]');
+    foco?.scrollIntoView({block: 'start'});
+})();
+</script>
+{% endblock %}

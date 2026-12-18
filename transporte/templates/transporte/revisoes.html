@@ -14,14 +14,21 @@
     #detalhe-revisao[data-recolhido], #registro-revisao[data-recolhido] { display:none; }
     @media (min-width:1280px) {
         #painel-lista-revisoes { position:relative; min-height:36rem; }
-        #painel-lista-revisoes:has(#filtros-revisao[data-open="true"]) { min-height:50rem; }
+        /* Os filtros abrem por cima da lista, sem empurrá-la. */
+        #painel-lista-revisoes-corpo { position:relative; }
+        #filtros-revisao { position:absolute; left:1rem; right:1rem; top:3.75rem; z-index:30; max-height:calc(100% - 4.75rem);
+            border-radius:.75rem; background:#fff; box-shadow:0 18px 40px -12px rgb(15 23 42 / 35%); }
+        #filtros-revisao[data-open="true"] { overflow-y:auto; border:1px solid #e2e8f0; padding:.75rem; }
+        #filtros-revisao[data-open="true"] .monitor-filter-drawer-inner { overflow:visible; }
         #painel-lista-revisoes-conteudo { position:absolute; inset:0; display:flex; flex-direction:column; }
         #painel-lista-revisoes-corpo { display:flex; min-height:0; flex:1; flex-direction:column; overflow-y:auto; }
         #painel-lista-revisoes-corpo > * { flex:none; }
         #painel-lista-revisoes-corpo > #lista-revisoes { height:auto; min-height:9rem; flex:1 1 0; }
         #paginacao-revisoes { margin-top:auto; }
     }
-    @media (prefers-reduced-motion:reduce) { .monitor-filter-drawer { transition:none; } }
+    @keyframes revisao-nova { 0%,60% { background:#ffe4e6; box-shadow:0 0 0 3px #fb7185; } 100% { box-shadow:0 0 0 0 transparent; } }
+    .revisao-nova { animation:revisao-nova 6s ease-out; }
+    @media (prefers-reduced-motion:reduce) { .monitor-filter-drawer { transition:none; } .revisao-nova { animation:none; } }
 </style>
 <div class="mx-auto max-w-[1600px]">
     <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -190,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---------- Indicadores e contagens das abas
     function renderCounts(counts) {
+        window.faceguardContagemMenu?.('{% url 'revisoes_viagens' %}', (counts.aguardando_revisao || 0) + (counts.aguardando_ciencia || 0));
         const box = $('indicadores-revisao'), fresh = box.getAttribute('aria-busy') === 'true';
         const stats = [
             ['alert', 'Aguardando revisão', counts.aguardando_revisao, '#be123c'],
@@ -235,18 +243,20 @@ document.addEventListener('DOMContentLoaded', () => {
     function cardHtml(item) {
         const [label, tone] = STATUS[item.situacao] || STATUS.revisada, on = String(item.id) === String(selected);
         const line = item.situacao === 'pendente' || item.situacao === 'ciencia'
-            ? `${ico('alert', 'h-3 w-3')} Interrompida em ${safe(item.interrompida_em || 'data não registrada')}`
+            ? `${ico('alert', 'h-3 w-3')} Interrompida ${safe(String(item.interrompida_em || 'sem data').replace(/\/\d{4}/, ''))}`
             : item.situacao === 'revisada'
                 ? `${ico('shield', 'h-3 w-3')} ${safe(item.revisado_por || 'Revisor não registrado')}${item.revisado_em ? ` · ${safe(item.revisado_em)}` : ''}`
                 : `${ico('check-circle', 'h-3 w-3')} ${item.revisado_por ? `Ciência de ${safe(item.revisado_por)}` : 'Ciência registrada'}${item.revisado_em ? ` · ${safe(item.revisado_em)}` : ''}`;
         const chips = [
-            item.situacao === 'pendente' ? `<span class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800">${ico('users', 'h-3 w-3')} ${item.alunos_a_bordo} a bordo</span>` : '',
-            item.anexos ? `<span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">${ico('camera', 'h-3 w-3')} ${item.anexos} ${item.anexos === 1 ? 'anexo' : 'anexos'}</span>` : '',
+            item.situacao === 'pendente' ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800">${ico('users', 'h-3 w-3')} ${item.alunos_a_bordo} a bordo</span>` : '',
+            item.anexos ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">${ico('camera', 'h-3 w-3')} ${item.anexos} ${item.anexos === 1 ? 'anexo' : 'anexos'}</span>` : '',
         ].join('');
-        return `<button type="button" data-revisao="${item.id}" aria-pressed="${on}" class="group w-full rounded-xl border-2 p-3 text-left transition hover:border-blue-300 hover:shadow-sm ${on ? 'border-blue-600 bg-blue-50 shadow-sm' : 'border-gray-100 bg-white'}">
-            <span class="flex items-center gap-3">${avatar(item.veiculo_foto, item.placa, 'h-12 w-12 rounded-xl', 'bg-white object-contain p-0.5')}<span class="min-w-0 flex-1"><strong class="block truncate text-sm text-gray-900">Viagem #${item.id} · ${safe(item.placa)}</strong><span class="mt-1 flex flex-wrap items-center gap-1">${item.sentido ? `<span class="shrink-0 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-bold text-indigo-800">${safe(item.sentido)}</span>` : ''}<span class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${tone}">${label}</span></span>
-            <span class="mt-1 flex items-center gap-1.5 text-xs text-gray-500">${avatar(item.motorista_foto, item.motorista, 'h-5 w-5')}<span class="truncate">${safe(item.motorista)}</span></span>
-            <span class="mt-1 flex items-center gap-1 text-[11px] text-gray-400"><span class="flex min-w-0 items-center gap-1 truncate">${line}</span></span>${chips ? `<span class="mt-1.5 flex flex-wrap gap-1">${chips}</span>` : ''}</span></span></button>`;
+        // Linha compacta: duas linhas por viagem, para a lista mostrar mais sem rolar.
+        return `<button type="button" data-revisao="${item.id}" aria-pressed="${on}" title="Viagem #${item.id} · ${safe(item.placa)}" class="group flex w-full items-center gap-2.5 rounded-xl border py-2 pl-2 pr-3 text-left transition hover:border-blue-300 hover:shadow-sm ${on ? 'border-blue-600 bg-blue-50 shadow-sm' : 'border-gray-200 bg-white'}">
+            ${avatar(item.veiculo_foto, item.placa, 'h-9 w-9 rounded-lg', 'bg-white object-contain p-0.5')}
+            <span class="min-w-0 flex-1"><span class="flex items-center gap-2"><strong class="min-w-0 flex-1 truncate text-sm text-gray-900">#${item.id} · ${safe(item.placa)}</strong><span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${tone}">${label}</span></span>
+            <span class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-gray-500">${item.sentido ? `<span class="shrink-0 font-semibold text-indigo-700">${safe(item.sentido)}</span><span aria-hidden="true">·</span>` : ''}<span class="min-w-0 truncate">${safe(item.motorista)}</span></span>
+            <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-gray-500"><span class="flex min-w-0 items-center gap-1 truncate">${line}</span>${chips}</span></span></button>`;
     }
     function renderList(fresh) {
         const list = $('lista-revisoes');
@@ -264,6 +274,16 @@ document.addEventListener('DOMContentLoaded', () => {
             card.classList.toggle('border-gray-100', !on);
             card.classList.toggle('bg-white', !on);
         });
+    }
+    let knownPending = null;
+    function highlightNew(novas) {
+        novas.forEach(item => {
+            const card = $('lista-revisoes').querySelector(`[data-revisao="${item.id}"]`);
+            if (!card) return;
+            card.classList.remove('revisao-nova'); void card.offsetWidth; card.classList.add('revisao-nova');
+        });
+        if (novas.length === 1) window.showActionToast?.(`Nova viagem interrompida: #${novas[0].id} · ${novas[0].placa}`, 'error');
+        else if (novas.length > 1) window.showActionToast?.(`${novas.length} novas viagens interrompidas aguardando revisão`, 'error');
     }
     function loadList({quiet = false} = {}) {
         const req = ++counters.list, url = new URL(api), fresh = !quiet;
@@ -283,6 +303,10 @@ document.addEventListener('DOMContentLoaded', () => {
             $('revisoes-proxima').disabled = page >= pages;
             $('revisoes-rotulo-pagina').textContent = `Página ${page} de ${Math.max(1, pages)}`;
             $('contagem-revisoes').textContent = `Exibindo ${items.length} de ${data.total} viagens`;
+            // Viagem interrompida com a tela aberta: entra na lista sozinha, destacada, com um aviso.
+            const novas = quiet && tab === 'pendentes' && knownPending
+                ? items.filter(item => item.situacao === 'pendente' && !knownPending.has(String(item.id))) : [];
+            if (tab === 'pendentes') knownPending = new Set([...(quiet && knownPending ? knownPending : []), ...items.map(item => String(item.id))]);
             if (quiet) {
                 // Atualização em segundo plano: só redesenha se a lista mudou.
                 const signature = items.map(item => `${item.id}:${item.situacao}:${item.alunos_a_bordo}:${item.anexos}`).join('|');
@@ -292,6 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 $('lista-revisoes').dataset.assinatura = items.map(item => `${item.id}:${item.situacao}:${item.alunos_a_bordo}:${item.anexos}`).join('|');
                 renderList(fresh);
             }
+            highlightNew(novas);
             syncUrl();
             // Sem escolha, a primeira viagem da lista já aparece no mapa e nos detalhes.
             if (!selected && items.length && !quiet) selectItem(items[0].id, {scroll: false});
@@ -1072,7 +1097,7 @@ document.addEventListener('DOMContentLoaded', () => {
     changeTab(tab, {keepSelection: true});
     if (selected) selectItem(selected);
     // As pendências mudam sozinhas (novas interrupções); a lista é conferida de tempos em tempos.
-    setInterval(() => { if (!document.hidden) loadList({quiet: true}); }, 30000);
+    setInterval(() => { if (!document.hidden) loadList({quiet: true}); }, 8000);
 });
 </script>
 {% endblock %}

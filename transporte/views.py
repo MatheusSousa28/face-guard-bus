@@ -169,6 +169,14 @@ def finalizar_rota(request):
             if rota_ativa.viagem_id:
                 rota_ativa.viagem.status = Viagem.STATUS_CONCLUIDA
                 rota_ativa.viagem.save(update_fields=['status'])
+                # Com o ônibus parado é a hora de contar o que aconteceu: as ocorrências abrem em seguida.
+                pendentes = OcorrenciaTransporte.objects.filter(viagem=rota_ativa.viagem, justificativa='').count()
+                if pendentes:
+                    messages.success(request, (
+                        'Viagem finalizada. Há 1 ocorrência desta viagem para justificar.' if pendentes == 1
+                        else f'Viagem finalizada. Há {pendentes} ocorrências desta viagem para justificar.'
+                    ))
+                    return redirect(f"{reverse('ocorrencias_motorista')}?viagem={rota_ativa.viagem_id}")
             messages.success(request, 'Viagem finalizada com sucesso. Bom descanso!')
         else:
             messages.error(request, 'Não foi encontrada nenhuma viagem ativa para encerrar.')
@@ -2705,6 +2713,109 @@ def justificar_ocorrencia_transporte(request, ocorrencia_id):
         return JsonResponse({'ok': True})
     messages.success(request, 'Justificativa registrada para a instituição.')
     return redirect('home')
+
+
+# Respostas prontas que o motorista pode tocar e ajustar, em vez de digitar tudo no celular.
+SUGESTOES_JUSTIFICATIVA = {
+    OcorrenciaTransporte.TIPO_DESVIO: (
+        'Obra na via; usei a rua paralela.',
+        'Trânsito parado por acidente; desviei pelo caminho mais seguro.',
+        'Rua alagada; voltei ao trajeto logo depois.',
+    ),
+    OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE: (
+        'O ponto estava interditado; o aluno embarcou no ponto seguinte.',
+        'O responsável pediu o embarque em outro ponto.',
+        'Parei antes do ponto por falta de espaço na baia.',
+    ),
+    OcorrenciaTransporte.TIPO_DESEMBARQUE_DIVERGENTE: (
+        'O responsável pediu que o aluno descesse em outro ponto.',
+        'O ponto estava interditado; o aluno desceu no seguinte.',
+    ),
+    OcorrenciaTransporte.TIPO_SEM_RESERVA: (
+        'O aluno perdeu o ônibus da linha dele e a escola autorizou o embarque.',
+        'O responsável pediu que o aluno voltasse nesta linha hoje.',
+        'A linha reservada atrasou; o aluno embarcou com aviso à escola.',
+    ),
+}
+ICONES_OCORRENCIA = {
+    OcorrenciaTransporte.TIPO_DESVIO: 'route',
+    OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE: 'user-plus',
+    OcorrenciaTransporte.TIPO_DESEMBARQUE_DIVERGENTE: 'user-minus',
+    OcorrenciaTransporte.TIPO_SEM_RESERVA: 'ticket',
+}
+
+
+def _cartao_de_ocorrencia(ocorrencia, rotas):
+    viagem = ocorrencia.viagem
+    rota = rotas.get(viagem.pk)
+    linha = viagem.programacao.rota if viagem.programacao_id else None
+    veiculo = viagem.veiculo_efetivo
+    detalhes = []
+    if ocorrencia.tipo in OcorrenciaTransporte.TIPOS_PONTO:
+        detalhes += [
+            ('Ponto previsto', ocorrencia.parada_prevista.nome if ocorrencia.parada_prevista_id else 'Não informado'),
+            ('Ponto registrado', ocorrencia.parada_detectada.nome if ocorrencia.parada_detectada_id else 'Não informado'),
+        ]
+    elif ocorrencia.tipo == OcorrenciaTransporte.TIPO_SEM_RESERVA:
+        reservada = ocorrencia.viagem_reservada
+        if reservada and reservada.programacao_id:
+            detalhes.append(('Reserva do aluno', (
+                f'{reservada.programacao.rota.nome} · saída {reservada.horario_saida:%H:%M}'
+            )))
+        else:
+            detalhes.append(('Reserva do aluno', 'Sem reserva em outra viagem neste dia'))
+        if ocorrencia.parada_detectada_id:
+            detalhes.append(('Embarcou em', ocorrencia.parada_detectada.nome))
+    else:
+        detalhes.append(('O que houve', 'O ônibus saiu do trajeto previsto por alguns minutos.'))
+    return {
+        'id': ocorrencia.pk,
+        'tipo': ocorrencia.get_tipo_display(),
+        'icone': ICONES_OCORRENCIA.get(ocorrencia.tipo, 'alert'),
+        'aluno': ocorrencia.aluno.nome if ocorrencia.aluno_id else '',
+        'aluno_foto': url_miniatura(ocorrencia.aluno.foto_perfil) if ocorrencia.aluno_id else '',
+        'quando': timezone.localtime(ocorrencia.criada_em),
+        'viagem': f'Viagem #{rota.pk}' if rota else f'Viagem de {viagem.data:%d/%m}',
+        'linha': linha.nome if linha else '',
+        'sentido': linha.get_sentido_display() if linha else '',
+        'placa': veiculo.placa if veiculo else '',
+        'em_andamento': bool(rota and rota.ativa),
+        'detalhes': detalhes,
+        'sugestoes': SUGESTOES_JUSTIFICATIVA.get(ocorrencia.tipo, ()),
+        'justificativa': ocorrencia.justificativa,
+        'justificada_em': timezone.localtime(ocorrencia.justificada_em) if ocorrencia.justificada_em else None,
+    }
+
+
+@login_required(login_url='login')
+def ocorrencias_motorista(request):
+    """Ocorrências das viagens do motorista: as que aguardam a justificativa dele e as já justificadas."""
+    if not hasattr(request.user, 'motorista') or not request.user.is_aprovado:
+        messages.error(request, 'Esta tela é do motorista.')
+        return redirect('home')
+    from usuarios.notificacoes import ocorrencias_do_motorista
+    base = ocorrencias_do_motorista(request.user.motorista).select_related(
+        'aluno', 'parada_prevista', 'parada_detectada', 'viagem__programacao__rota',
+        'viagem__programacao__veiculo', 'viagem__veiculo', 'viagem_reservada__programacao__rota',
+    )
+    pendentes = list(base.filter(justificativa='').order_by('-criada_em', '-pk'))
+    justificadas = list(base.exclude(justificativa='').filter(
+        justificada_em__gte=timezone.now() - timedelta(days=30),
+    ).order_by('-justificada_em', '-pk')[:30])
+    rotas = {
+        rota.viagem_id: rota for rota in Rota.objects.filter(
+            viagem_id__in={item.viagem_id for item in pendentes + justificadas},
+        ).only('pk', 'viagem_id', 'ativa')
+    }
+    foco = request.GET.get('foco', '')
+    foco = int(foco) if foco.isdigit() else None
+    aba = 'justificadas' if foco and any(item.pk == foco for item in justificadas) else 'pendentes'
+    return render(request, 'transporte/ocorrencias_motorista.html', {
+        'pendentes': [_cartao_de_ocorrencia(item, rotas) for item in pendentes],
+        'justificadas': [_cartao_de_ocorrencia(item, rotas) for item in justificadas],
+        'foco': foco,
+        'aba': aba,
+    })
 
 
 @login_required(login_url='login')

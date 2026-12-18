@@ -676,7 +676,7 @@ class FluxosCadastroTests(TestCase):
         aluno.refresh_from_db()
         self.assertTrue(aluno.responsavel_aprovacao_notificada)
 
-    def test_tela_de_notificacoes_e_so_de_instituicao_e_responsaveis(self):
+    def test_motorista_e_responsavel_tem_notificacoes_com_os_tipos_de_cada_perfil(self):
         motorista_usuario = Usuario.objects.create_user(
             username='motorista.sino@test.local', email='motorista.sino@test.local',
             password='SenhaForte123!', is_aprovado=True,
@@ -684,13 +684,17 @@ class FluxosCadastroTests(TestCase):
         Motorista.objects.create(usuario=motorista_usuario, cpf='12345678931')
         self.client.force_login(motorista_usuario)
 
-        self.assertRedirects(self.client.get(reverse('notificacoes')), reverse('home'), fetch_redirect_response=False)
-        self.assertEqual(self.client.get(reverse('api_notificacoes')).status_code, 403)
-        self.assertNotContains(self.client.get(reverse('home')), 'id="sino-notificacoes"')
+        # O motorista recebe as ocorrências e as viagens dele, sem os cadastros.
+        tela = self.client.get(reverse('notificacoes'))
+        self.assertEqual(tela.status_code, 200)
+        self.assertContains(tela, 'value="ocorrencias"')
+        self.assertNotContains(tela, 'value="cadastros"')
+        self.assertContains(tela, '<option value="aguardando">Aguardando justificativa</option>', html=True)
+        self.assertEqual(self.client.get(reverse('api_notificacoes')).status_code, 200)
         self.client.force_login(self.responsavel_usuario)
         tela = self.client.get(reverse('notificacoes'))
         self.assertContains(tela, '<option value="aguardando">Em verificação</option>', html=True)
-        self.assertNotContains(tela, 'value="ocorrencias"')
+        self.assertContains(tela, 'value="ocorrencias"')
 
     def test_responsavel_acknowledge_aprovacao_remove_contagem_mas_preserva_historico(self):
         aluno = Aluno.objects.create(

@@ -1,4 +1,4 @@
-"""Notificações da instituição e dos responsáveis.
+"""Notificações da instituição, dos responsáveis e dos motoristas.
 
 Cada notificação nasce do estado do sistema: cadastros enviados, viagens interrompidas e
 ocorrências de transporte. A sincronização acontece ao abrir as páginas de quem as recebe,
@@ -8,6 +8,9 @@ Níveis:
 - crítico: viagem interrompida que ainda aguarda revisão; vira uma faixa fixa no topo das telas;
 - importante: cadastros para analisar, ocorrências e viagens encerradas pelo sistema;
 - informativo: o que só precisa ser sabido, como um cadastro aprovado.
+
+O motorista recebe as ocorrências das próprias viagens, que aguardam a justificativa dele,
+e o andamento das viagens dele interrompidas por falta de GPS.
 
 "Lida" e "resolvida" são diferentes: ler uma viagem pendente não tira a pendência.
 """
@@ -45,13 +48,33 @@ def e_da_instituicao(usuario):
     return usuario.is_superuser or hasattr(usuario, 'instituicao')
 
 
+def e_motorista(usuario):
+    return hasattr(usuario, 'motorista') and not e_da_instituicao(usuario)
+
+
 def recebe_notificacoes(usuario):
-    return usuario.is_authenticated and (e_da_instituicao(usuario) or hasattr(usuario, 'responsavel'))
+    return usuario.is_authenticated and (
+        e_da_instituicao(usuario) or hasattr(usuario, 'responsavel')
+        or (e_motorista(usuario) and usuario.is_aprovado)
+    )
 
 
 def rotulo_aguardando(usuario):
+    if e_da_instituicao(usuario):
+        return 'Aguardando ação'
+    if e_motorista(usuario):
+        return 'Aguardando justificativa'
     # Para a família, quem age é a escola: a pendência é uma verificação em andamento.
-    return 'Aguardando ação' if e_da_instituicao(usuario) else 'Em verificação'
+    return 'Em verificação'
+
+
+def categorias(usuario):
+    """Tipos de notificação que cada perfil recebe, para o filtro da tela."""
+    if e_da_instituicao(usuario):
+        return list(Notificacao.CATEGORIAS)
+    if e_motorista(usuario):
+        return [item for item in Notificacao.CATEGORIAS if item[0] != 'cadastros']
+    return list(Notificacao.CATEGORIAS)
 
 
 def visiveis(usuario):
@@ -59,6 +82,8 @@ def visiveis(usuario):
         return Notificacao.objects.filter(publico=Notificacao.PUBLICO_INSTITUICAO)
     if hasattr(usuario, 'responsavel'):
         return Notificacao.objects.filter(publico=Notificacao.PUBLICO_RESPONSAVEL, destinatario=usuario)
+    if e_motorista(usuario):
+        return Notificacao.objects.filter(publico=Notificacao.PUBLICO_MOTORISTA, destinatario=usuario)
     return Notificacao.objects.none()
 
 
@@ -206,6 +231,114 @@ def _desejadas_do_responsavel(responsavel, agora):
                 'requer_acao': False, 'criada_em': rota.resolvida_em, 'resolvida_em': None, 'lida': False,
             }
 
+    yield from _ocorrencias_da_familia(responsavel, agora)
+
+
+# Ocorrências com um aluno, contadas à família na linguagem dela.
+TITULOS_FAMILIA = {
+    OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE: '{nome} embarcou em um ponto diferente do previsto',
+    OcorrenciaTransporte.TIPO_DESEMBARQUE_DIVERGENTE: '{nome} desceu em um ponto diferente do previsto',
+    OcorrenciaTransporte.TIPO_SEM_RESERVA: '{nome} embarcou em um ônibus sem reserva',
+}
+
+
+def _rotas_das_viagens(ocorrencias):
+    viagens = {item.viagem_id for item in ocorrencias}
+    return {
+        rota.viagem_id: rota
+        for rota in Rota.objects.filter(viagem_id__in=viagens).only('pk', 'viagem_id', 'ativa', 'inicio')
+    }
+
+
+def _quando(momento):
+    return timezone.localtime(momento).strftime('%d/%m às %H:%M') if momento else ''
+
+
+def _ocorrencias_da_familia(responsavel, agora):
+    usuario_id = responsavel.usuario_id
+    ocorrencias = list(OcorrenciaTransporte.objects.filter(
+        aluno__responsavel=responsavel, tipo__in=TITULOS_FAMILIA, criada_em__gte=agora - RETENCAO,
+    ).select_related('aluno', 'parada_prevista', 'parada_detectada', 'viagem__programacao__veiculo', 'viagem__veiculo'))
+    rotas = _rotas_das_viagens(ocorrencias)
+    mapa = reverse('mapa_unificado')
+    for ocorrencia in ocorrencias:
+        rota = rotas.get(ocorrencia.viagem_id)
+        veiculo = ocorrencia.viagem.veiculo_efetivo
+        partes = []
+        if ocorrencia.tipo in OcorrenciaTransporte.TIPOS_PONTO and ocorrencia.parada_prevista_id and ocorrencia.parada_detectada_id:
+            partes.append(f'Previsto: {ocorrencia.parada_prevista.nome}. Registrado: {ocorrencia.parada_detectada.nome}.')
+        elif veiculo:
+            partes.append(f'Ônibus {veiculo.placa}, {_quando(ocorrencia.criada_em)}.')
+        if ocorrencia.justificativa:
+            partes.append(f'Motorista: {ocorrencia.justificativa}')
+        yield {
+            'chave': f'ocorrencia:{ocorrencia.pk}:responsavel:{usuario_id}', 'destinatario_id': usuario_id,
+            'categoria': 'ocorrencias', 'nivel': 'importante',
+            'titulo': TITULOS_FAMILIA[ocorrencia.tipo].format(nome=ocorrencia.aluno.nome),
+            'mensagem': ' '.join(partes),
+            'url': (
+                f'{mapa}?contexto={"ativas" if rota.ativa else "historico"}&rota={rota.pk}' if rota else reverse('home')
+            ),
+            'requer_acao': False, 'criada_em': ocorrencia.criada_em, 'resolvida_em': None, 'lida': False,
+        }
+
+
+def ocorrencias_do_motorista(motorista):
+    """Ocorrências das viagens que o motorista conduziu (ou que eram dele na programação)."""
+    return OcorrenciaTransporte.objects.filter(
+        Q(viagem__motorista=motorista) | Q(viagem__motorista__isnull=True, viagem__programacao__motorista=motorista),
+    )
+
+
+def _desejadas_do_motorista(motorista, agora):
+    limite = agora - RETENCAO
+    usuario_id = motorista.usuario_id
+    ocorrencias = list(ocorrencias_do_motorista(motorista).filter(
+        Q(criada_em__gte=limite) | Q(justificativa=''),
+    ).select_related('aluno', 'viagem__programacao__rota'))
+    tela = reverse('ocorrencias_motorista')
+    for ocorrencia in ocorrencias:
+        linha = ocorrencia.viagem.programacao.rota.nome if ocorrencia.viagem.programacao_id else ''
+        contexto = ' · '.join(filter(None, [_quando(ocorrencia.criada_em), linha]))
+        yield {
+            'chave': f'ocorrencia:{ocorrencia.pk}:motorista:{usuario_id}', 'destinatario_id': usuario_id,
+            'categoria': 'ocorrencias', 'nivel': 'importante',
+            'titulo': ocorrencia.get_tipo_display() + (f' · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id else ''),
+            'mensagem': (
+                f'Justificada: {ocorrencia.justificativa}' if ocorrencia.justificativa
+                else f'{contexto}. Conte à instituição o que aconteceu.'
+            ),
+            'url': f'{tela}?foco={ocorrencia.pk}', 'requer_acao': True,
+            'criada_em': ocorrencia.criada_em, 'resolvida_em': ocorrencia.justificada_em, 'lida': False,
+        }
+
+    rotas = Rota.objects.filter(motorista=motorista, interrompida=True).filter(
+        Q(ativa=True) | Q(interrompida_em__gte=limite),
+    ).select_related('veiculo')
+    for rota in rotas:
+        titulo = f'Viagem #{rota.pk}' + (f' · {rota.veiculo.placa}' if rota.veiculo_id else '')
+        if rota.ativa:
+            nivel, titulo, mensagem = (
+                'critico', f'{titulo} interrompida por falta de GPS',
+                'A instituição foi avisada e vai verificar a situação dos alunos. Aguarde o contato.',
+            )
+        elif rota.resolvida_em:
+            nivel, titulo, mensagem = (
+                'informativo', f'{titulo} revisada pela instituição',
+                rota.observacao_resolucao or 'A instituição concluiu a verificação.',
+            )
+        else:
+            nivel, titulo, mensagem = (
+                'informativo', f'{titulo} encerrada pelo sistema',
+                'O GPS parou de responder e não havia alunos a bordo; a viagem foi fechada.',
+            )
+        yield {
+            'chave': f'viagem:{rota.pk}:motorista:{usuario_id}', 'destinatario_id': usuario_id,
+            'categoria': 'viagens', 'nivel': nivel, 'titulo': titulo, 'mensagem': mensagem,
+            'url': reverse('home'), 'requer_acao': False,
+            'criada_em': rota.interrompida_em or rota.inicio or agora, 'resolvida_em': None, 'lida': False,
+        }
+
 
 def _aplicar(desejadas, existentes, publico, agora):
     """Cria o que falta e atualiza o que mudou, sem reescrever o que já está igual."""
@@ -279,6 +412,12 @@ def sincronizar(usuario, agora=None):
     elif hasattr(usuario, 'responsavel'):
         publico = Notificacao.PUBLICO_RESPONSAVEL
         desejadas = list(_desejadas_do_responsavel(usuario.responsavel, agora))
+        existentes = Notificacao.objects.filter(publico=publico, destinatario=usuario).filter(
+            Q(chave__in=[d['chave'] for d in desejadas]) | Q(requer_acao=True, resolvida_em__isnull=True),
+        )
+    elif e_motorista(usuario) and usuario.is_aprovado:
+        publico = Notificacao.PUBLICO_MOTORISTA
+        desejadas = list(_desejadas_do_motorista(usuario.motorista, agora))
         existentes = Notificacao.objects.filter(publico=publico, destinatario=usuario).filter(
             Q(chave__in=[d['chave'] for d in desejadas]) | Q(requer_acao=True, resolvida_em__isnull=True),
         )

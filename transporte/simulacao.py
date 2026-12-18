@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
+from transporte import apresentacao
 from transporte.desvios_demo import consultar_osrm, desvio_da_rota, tentou_ha_pouco
 from transporte.models import (
     ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota,
@@ -274,12 +275,20 @@ def _dias_letivos(hoje, quantidade):
 
 
 def _vinculos(programacao, dia):
+    # No fim de semana a demonstração continua com os alunos de sexta-feira.
+    dia_semana = dia.weekday() if dia.weekday() < 5 else 4
     return list(VinculoTransporte.objects.filter(
-        programacao=programacao, dia_semana=dia.weekday(), ativo=True,
+        programacao=programacao, dia_semana=dia_semana, ativo=True,
     ).select_related('aluno', 'ponto_embarque', 'ponto_desembarque'))
 
 
+# Alunos da família da apresentação: nunca faltam, para sempre haver o que acompanhar.
+SEMPRE_PRESENTES = set()
+
+
 def _faltou(aluno_id, dia):
+    if aluno_id in SEMPRE_PRESENTES:
+        return False
     return random.Random(f'falta-{aluno_id}-{dia}').random() < 0.07
 
 
@@ -727,9 +736,11 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
     preferidos = set(Veiculo.objects.filter(alunos_autorizados__responsavel=responsavel)
                      .values_list('pk', flat=True)) if responsavel else set()
     dia_semana = timezone.localtime(agora).date().weekday()
+    # O motorista da apresentação fica fora: a tela dele mostra a viagem ao vivo, não uma interrompida.
+    da_apresentacao = apresentacao.motorista_da_apresentacao()
     livres = sorted(
         (p for p in programacoes if p.veiculo_id not in veiculos and p.motorista_id not in motoristas
-         and len(p.rota.trajeto) > 1),
+         and len(p.rota.trajeto) > 1 and not (da_apresentacao and p.motorista_id == da_apresentacao.pk)),
         key=lambda p: (p.veiculo_id not in preferidos, dia_semana not in p.dias_semana, p.pk),
     )
     if not livres:
@@ -795,6 +806,8 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
 def avancar(agora=None, sorteio=random, responsavel_email=''):
     """Um passo: inicia as programadas, move os ônibus e mantém um mínimo de rotas no ar."""
     agora = agora or timezone.now()
+    SEMPRE_PRESENTES.clear()
+    SEMPRE_PRESENTES.update(apresentacao.filhos_da_apresentacao())
     programacoes = list(programacoes_demo())
     _iniciar_programadas(programacoes, agora)
     if not _revisao_pendente(agora):
@@ -815,6 +828,7 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
             ))
         # Encerra logo depois do último desembarque no destino (até 31 s após a chegada), para a
         # situação mudar assim que o ônibus termina o trajeto.
+        apresentacao.ocorrencia_ao_vivo(rota, segundos, duracao)
         if segundos >= duracao + ESPERA_NO_DESTINO:
             _encerrar(rota, agora)
         else:
@@ -831,7 +845,11 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
     preferidos = set(Veiculo.objects.filter(
         alunos_autorizados__responsavel__usuario__email__iexact=responsavel_email,
     ).values_list('pk', flat=True)) if responsavel_email else set()
-    livres.sort(key=lambda p: p.veiculo_id not in preferidos)
+    # E o motorista da apresentação vem antes de todos: está sempre em viagem.
+    da_apresentacao = apresentacao.motorista_da_apresentacao()
+    livres.sort(key=lambda p: (
+        not (da_apresentacao and p.motorista_id == da_apresentacao.pk), p.veiculo_id not in preferidos,
+    ))
     # Ao ligar, as rotas começam em pontos diferentes do caminho.
     avancos = [0.15, 0.4, 0.6, 0.75] if not vivas else [0] * ROTAS_AO_VIVO
     for programacao in livres:
@@ -891,6 +909,14 @@ def justificar_ocorrencias_pendentes(agora=None):
         alerta_instituicao=True, justificativa='', criada_em__lte=agora - JUSTIFICA_APOS,
         viagem__programacao__motorista__usuario__email__endswith='@example.test',
     ).select_related('viagem__programacao', 'viagem__motorista')
+    # As recentes do motorista da apresentação esperam por ele, para justificar ao vivo.
+    da_apresentacao = apresentacao.motorista_da_apresentacao()
+    if da_apresentacao:
+        pendentes = pendentes.exclude(
+            Q(viagem__motorista=da_apresentacao)
+            | Q(viagem__motorista__isnull=True, viagem__programacao__motorista=da_apresentacao),
+            criada_em__gte=agora - timedelta(days=3),
+        )
     justificadas = 0
     for ocorrencia in pendentes:
         textos = JUSTIFICATIVAS_POR_TIPO.get(ocorrencia.tipo)
@@ -912,3 +938,4 @@ def manutencao(agora=None):
     completar_percursos(agora)
     gerar_historico(DIAS_HISTORICO, agora)
     justificar_ocorrencias_pendentes(agora)
+    apresentacao.garantir(agora)

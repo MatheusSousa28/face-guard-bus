@@ -43,5 +43,6 @@ urlpatterns = [
     path('painel/gestao/viagens/<int:viagem_id>/cancelar/', views.cancelar_viagem, name='cancelar_viagem'),
     path('painel/gestao/ocorrencias/vistas/', views.marcar_ocorrencias_transporte_vistas, name='marcar_ocorrencias_transporte_vistas'),
     path('painel/gestao/ocorrencias/<int:ocorrencia_id>/vista/', views.marcar_ocorrencia_transporte_vista, name='marcar_ocorrencia_transporte_vista'),
+    path('motorista/ocorrencias/', views.ocorrencias_motorista, name='ocorrencias_motorista'),
     path('ocorrencias/<int:ocorrencia_id>/justificar/', views.justificar_ocorrencia_transporte, name='justificar_ocorrencia_transporte'),
 ]

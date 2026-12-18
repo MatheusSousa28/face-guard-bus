@@ -554,6 +554,24 @@
 {% include '_seletores.html' %}
 {% include '_alteracoes_pendentes.html' %}
 <script>
+    // Atualiza o contador de um item do menu lateral sem recarregar (ex.: novas revisões pendentes).
+    window.faceguardContagemMenu = (url, total, sufixo = 'pendente') => {
+        const item = document.querySelector(`#sidebar a[href="${url}"]`);
+        if (!item) return;
+        const rotulo = item.querySelector('.sb-label')?.textContent.trim() || '';
+        let contador = item.querySelector('[data-contagem-menu]');
+        item.title = total ? `${rotulo} · ${total} ${sufixo}${total === 1 ? '' : 's'}` : rotulo;
+        if (!total) { contador?.remove(); return; }
+        if (!contador) {
+            contador = document.createElement('span');
+            contador.dataset.contagemMenu = '';
+            contador.className = 'sb-label ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white';
+            item.append(contador);
+        }
+        contador.textContent = String(total);
+    };
+</script>
+<script>
     // Telas de criar, editar ou ver abertas de uma lista recebem o endereço exato de onde vieram
     // (aba, filtros, busca e página), para voltar e salvar levarem de volta ao mesmo lugar.
     document.addEventListener('click', event => {

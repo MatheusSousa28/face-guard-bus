@@ -19,14 +19,20 @@
     /* No computador a listagem ocupa a altura do card, sem esticá-lo. */
     @media (min-width:1280px) {
         #painel-lista-rotas { position:relative; min-height:34rem; }
-        /* Com os filtros abertos o card cresce, para a paginação continuar visível no rodapé. */
-        #painel-lista-rotas:has(#filters-panel[data-open="true"]) { min-height:58rem; }
+        /* Os filtros abrem por cima da lista, sem empurrá-la: a lista continua do mesmo tamanho. */
+        #painel-lista-corpo { position:relative; }
+        #filters-panel { position:absolute; left:1rem; right:1rem; top:3.75rem; z-index:30; max-height:calc(100% - 4.75rem);
+            border-radius:.75rem; background:#fff; box-shadow:0 18px 40px -12px rgb(15 23 42 / 35%); }
+        #filters-panel[data-open="true"] { overflow-y:auto; border:1px solid #e2e8f0; padding:.75rem; }
+        #filters-panel[data-open="true"] .monitor-filter-drawer-inner { overflow:visible; }
         #painel-lista-conteudo { position:absolute; inset:0; display:flex; flex-direction:column; }
         #painel-lista-corpo { display:flex; min-height:0; flex:1; flex-direction:column; overflow-y:auto; }
         #painel-lista-corpo > * { flex:none; }
         #painel-lista-corpo > #lista-rotas { height:auto; min-height:9rem; flex:1 1 0; }
         #paginacao-historico { margin-top:auto; }
     }
+    @keyframes rota-nova { 0%,60% { background:#fef3c7; box-shadow:0 0 0 3px #fbbf24; } 100% { box-shadow:0 0 0 0 transparent; } }
+    .rota-nova { animation:rota-nova 6s ease-out; }
     @media (prefers-reduced-motion:reduce) {
         .monitor-filter-drawer, #mapa-frota { transition:none; }
     }
@@ -619,7 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!badge)return;
         const [label,tone]=cardStatus(route);
         badge.textContent=label;
-        badge.className=`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${tone}`;
+        badge.className=`${statusClass} ${tone}`;
     }
     // Viagem que terminou enquanto estava aberta: continua na lista de ativas, com a situação
     // atualizada, até outra viagem ser escolhida.
@@ -673,9 +679,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const [status,statusTone] = cardStatus(r);
             const color = routeColor(r.id);
             const selectedCard = String(selected)===String(r.id);
-            $('lista-rotas').insertAdjacentHTML('beforeend', `<button id="rota-card-${r.id}" type="button" data-rota="${r.id}" style="border-color:${selectedCard?color:''};--route-color:${color}" class="group w-full rounded-xl border-2 ${selectedCard?'bg-blue-50 shadow-sm':'border-gray-100 bg-white'} p-3 text-left transition hover:border-[var(--route-color)] hover:shadow-sm">
-                <span class="flex items-center gap-3">${avatar(r.veiculo_foto,r.placa,'h-12 w-12 rounded-xl','bg-white object-contain p-0.5')}<span class="min-w-0 flex-1"><strong class="block truncate text-sm text-gray-900" title="${safe(tripName(r))}">Viagem #${r.id} · ${safe(r.placa)}</strong><span class="mt-1 flex flex-wrap items-center gap-1">${directionBadge(r)}<span data-route-status class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${statusTone}">${status}</span></span>
-                <span class="mt-1 flex items-center gap-1.5 text-xs text-gray-500">${avatar(r.motorista_foto,r.motorista,'h-5 w-5')}<span class="truncate">${safe(r.motorista)}</span></span><span class="mt-1 flex items-center gap-1 text-[11px] text-gray-400">${ico('clock','h-3 w-3')} ${safe(r.inicio)}</span></span></span></button>`);
+            // Linha compacta: duas linhas por viagem, para a lista mostrar mais sem rolar.
+            $('lista-rotas').insertAdjacentHTML('beforeend', `<button id="rota-card-${r.id}" type="button" data-rota="${r.id}" title="${safe(tripName(r))}" style="border-color:${selectedCard?color:''};--route-color:${color}" class="group flex w-full items-center gap-2.5 rounded-xl border ${selectedCard?'bg-blue-50 shadow-sm':'border-gray-200 bg-white'} py-2 pl-2 pr-3 text-left transition hover:border-[var(--route-color)] hover:shadow-sm">
+                <span class="h-9 w-1 shrink-0 rounded-full" style="background:${color}" aria-hidden="true"></span>${avatar(r.veiculo_foto,r.placa,'h-9 w-9 rounded-lg','bg-white object-contain p-0.5')}
+                <span class="min-w-0 flex-1"><span class="flex items-center gap-2"><strong class="min-w-0 flex-1 truncate text-sm text-gray-900">#${r.id} · ${safe(r.placa)}</strong><span data-route-status class="${statusClass} ${statusTone}">${status}</span></span>
+                <span class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-gray-500">${r.sentido?`<span class="shrink-0 font-semibold text-indigo-700">${safe(r.sentido)}</span><span aria-hidden="true">·</span>`:''}<span class="min-w-0 truncate">${safe(r.motorista)}</span><span aria-hidden="true">·</span><span class="shrink-0">${safe(shortTime(r.inicio))}</span></span></span></button>`);
         });
         $('lista-rotas').querySelectorAll('[data-rota]').forEach(b => b.onclick = () => {selectRoute(b.dataset.rota);showWholeMap();});
         routeList.scrollTop=firstRender?0:scrolled;
@@ -691,6 +699,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tab==='ativas') renderedActivePage=page;
     }
     const tripName=r=>`Viagem #${r.id} · ${r.placa}${r.trajeto_nome?` · ${r.trajeto_nome}`:''}${r.sentido?` (${r.sentido})`:''}`;
+    const statusClass='shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold';
+    // "17/12/2026 12:52" vira "17/12 12:52"; de hoje, só a hora.
+    const today=new Date().toLocaleDateString('pt-BR');
+    const shortTime=value=>{const text=String(value||'');return text.startsWith(today)?text.slice(11):text.replace(/\/\d{4}/,'');};
     const directionBadge=r=>r.sentido?`<span class="shrink-0 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-bold text-indigo-800">${safe(r.sentido)}</span>`:'';
     const gpsLabel=r=>!r.ativa?'GPS encerrado':r.gps_status==='atualizado'?'GPS atualizado':'Sem sinal';
     function showRouteListLoading() {
@@ -729,6 +741,7 @@ document.addEventListener('DOMContentLoaded', () => {
             let cards=data.rotas;
             if(tab==='ativas'&&retainedRoute&&String(retainedRoute.id)===String(selected)&&!cards.some(item=>String(item.id)===String(selected)))cards=[retainedRoute,...cards];
             renderCards(cards,append);
+            markNewActive(cards,{quiet,append});
             possuiRotas={ativas:data.possui_ativas,historico:data.possui_historico};
             aplicarEstadoVazio();
         }).catch(error=>{
@@ -737,9 +750,25 @@ document.addEventListener('DOMContentLoaded', () => {
             if(!$('lista-rotas').querySelector('[data-rota]'))$('lista-rotas').innerHTML=`<p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">${safe(error.message)} Tente novamente em instantes.</p>`;
         });
     }
-    function loadStats() {
+    // Viagens que começam com a tela aberta entram na lista sozinhas, destacadas por alguns segundos.
+    let knownActive=null;
+    function markNewActive(cards,{quiet,append}) {
+        if(tab!=='ativas'||append)return;
+        const ids=cards.map(item=>String(item.id));
+        if(!quiet||!knownActive){knownActive=new Set(ids);return;}
+        const novas=cards.filter(item=>!knownActive.has(String(item.id))&&item.ativa&&!item.interrompida);
+        ids.forEach(id=>knownActive.add(id));
+        novas.forEach(item=>{
+            const card=$('rota-card-'+item.id);
+            if(!card)return;
+            card.classList.remove('rota-nova');void card.offsetWidth;card.classList.add('rota-nova');
+        });
+        if(novas.length===1)window.showActionToast?.(`Nova viagem em andamento: #${novas[0].id} · ${novas[0].placa}`,'info');
+        else if(novas.length>1)window.showActionToast?.(`${novas.length} novas viagens em andamento`,'info');
+    }
+    function loadStats({quiet=false}={}) {
         const req=++counters.stats;
-        showStatsLoading();
+        if(!quiet)showStatsLoading();
         return getJson(partUrl('resumo'),'Não foi possível carregar os indicadores.').then(data=>{
             if(req!==counters.stats)return;
             showStats([],data);
@@ -795,11 +824,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return getJson(url,'').then(data=>{
             if(req!==counters.pending)return;
             pendingReviews=(data.contagem?.aguardando_revisao||0)+(data.contagem?.aguardando_ciencia||0);
+            window.faceguardContagemMenu?.('{% url 'revisoes_viagens' %}',pendingReviews);
             updatePendingNotice();
         }).catch(()=>{});
     }
     function fetchData({append=false,listOnly=false}={}) {
-        if(listOnly)return Promise.all([loadList({append,quiet:true}),loadPendingCount()]);
+        if(listOnly)return Promise.all([loadList({append,quiet:true}),loadStats({quiet:true}),loadPendingCount()]);
         const jobs=[loadList({append}),loadStats()];
         if(selected)jobs.push(loadRoute());
         else{showNoSelection();jobs.push(loadPositions());}
@@ -1920,7 +1950,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fetchData().then(()=>{
             if(tab==='ativas' && selected && !pendingRouteLoad)startSelectedPositionPolling();
         });
-        if(tab==='ativas') refreshTimer=setInterval(()=>fetchData({listOnly:true}),15000);
+        if(tab==='ativas') refreshTimer=setInterval(()=>{if(!document.hidden)fetchData({listOnly:true});},8000);
     }
     $('aba-ativas').onclick=()=>changeTab('ativas');
     $('aba-historico').onclick=()=>changeTab('historico');

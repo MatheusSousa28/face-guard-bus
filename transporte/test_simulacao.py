@@ -285,3 +285,118 @@ class SimulacaoTests(TestCase):
         self.assertEqual(antiga.justificada_por, viagem.motorista_efetivo)
         self.assertFalse(antiga.instituicao_vista)  # segue pendente para a instituição
         self.assertEqual(recente.justificativa, '')  # o motorista ainda não teve tempo
+
+
+class ApresentacaoTests(TestCase):
+    """Contas da apresentação: o motorista sempre em viagem com um filho do responsável a bordo."""
+
+    @classmethod
+    def setUpTestData(cls):
+        SimulacaoTests.setUpTestData.__func__(cls)
+        from usuarios.models import Instituicao
+        escola = Usuario.objects.create_user(
+            username='escola@example.test', email='escola@example.test', password='SenhaForte123!',
+            first_name='Escola', is_aprovado=True,
+        )
+        Instituicao.objects.create(usuario=escola)
+
+    def setUp(self):
+        self.agora = timezone.make_aware(datetime(2026, 12, 11, 20, 0))  # sexta-feira
+        simulacao.preparar_cenario(lambda *_: ('Rua das Acácias', 'Centro'), dias=5, agora=self.agora)
+        from unittest import mock
+        variaveis = mock.patch.dict('os.environ', {
+            'SIMULACAO_RESPONSAVEL': 'resp@example.test', 'SIMULACAO_MOTORISTA': 'mot0@example.test',
+        })
+        variaveis.start()
+        self.addCleanup(variaveis.stop)
+        self.motorista = Motorista.objects.get(usuario__email='mot0@example.test')
+
+    def _pendentes(self):
+        from usuarios.notificacoes import ocorrencias_do_motorista
+        return ocorrencias_do_motorista(self.motorista).filter(justificativa='')
+
+    def test_prepara_as_contas_uma_vez_e_completa_so_o_que_falta(self):
+        from transporte import apresentacao
+        from transporte.models import VinculoTransporte
+        feito = apresentacao.garantir(self.agora)
+        filho = Aluno.objects.get(nome=feito['filho'])
+        programacoes = ProgramacaoTransporte.objects.filter(motorista=self.motorista)
+        for programacao in programacoes:
+            self.assertEqual(
+                VinculoTransporte.objects.filter(aluno=filho, programacao=programacao, ativo=True).count(),
+                len(programacao.dias_semana),
+            )
+        self.assertEqual(set(filho.veiculos.all()), {programacoes[0].veiculo})
+        self.assertGreaterEqual(self._pendentes().count(), apresentacao.PENDENTES_MINIMAS)
+        self.assertTrue(Rota.objects.filter(motorista=self.motorista, interrompida=True, resolvida_em__isnull=False).exists())
+        total = OcorrenciaTransporte.objects.count()
+        segunda = apresentacao.garantir(self.agora)
+        self.assertEqual(segunda['ocorrencias'], 0)
+        self.assertEqual(OcorrenciaTransporte.objects.count(), total)
+
+    def test_motorista_da_apresentacao_fica_sempre_em_viagem_e_fora_das_revisoes(self):
+        from transporte import apresentacao
+        apresentacao.garantir(self.agora)
+        simulacao.avancar(self.agora, responsavel_email='resp@example.test')
+        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        self.assertFalse(rota.interrompida)
+        self.assertIn(Aluno.objects.get(nome=apresentacao.garantir(self.agora)['filho']).pk, simulacao.SEMPRE_PRESENTES)
+        # As recentes dele não são justificadas pela simulação: ficam para a apresentação.
+        pendentes = self._pendentes().count()
+        simulacao.justificar_ocorrencias_pendentes(self.agora + timedelta(hours=1))
+        self.assertEqual(self._pendentes().count(), pendentes)
+
+    def test_motorista_justifica_pela_tela_e_recebe_as_notificacoes(self):
+        from django.urls import reverse
+        from transporte import apresentacao
+        from usuarios.models import Notificacao
+        apresentacao.garantir(self.agora)
+        self.client.force_login(self.motorista.usuario)
+        pagina = self.client.get(reverse('ocorrencias_motorista'))
+        self.assertEqual(pagina.status_code, 200)
+        pendente = self._pendentes().first()
+        self.assertContains(pagina, f'id="ocorrencia-{pendente.pk}"')
+        menu = {item['rotulo']: item['contagem'] for item in pagina.context['menu_lateral']}
+        self.assertEqual(menu['Ocorrências'], self._pendentes().count())
+
+        notificacoes = Notificacao.objects.filter(publico='motorista', destinatario=self.motorista.usuario)
+        chave = f'ocorrencia:{pendente.pk}:motorista:{self.motorista.usuario_id}'
+        self.assertIsNone(notificacoes.get(chave=chave).resolvida_em)
+        resposta = self.client.post(
+            reverse('justificar_ocorrencia_transporte', args=(pendente.pk,)),
+            {'justificativa': 'O ponto estava interditado.'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.client.get(reverse('notificacoes'))
+        self.assertIsNotNone(notificacoes.get(chave=chave).resolvida_em)
+        dados = self.client.get(reverse('api_notificacoes'), {'exibir': 'todas'}).json()
+        self.assertTrue(any(item['categoria'] == 'viagens' for item in dados['itens']))
+
+    def test_familia_recebe_aviso_da_ocorrencia_com_o_filho(self):
+        from django.urls import reverse
+        from transporte import apresentacao
+        from usuarios.models import Notificacao
+        apresentacao.garantir(self.agora)
+        ocorrencia = OcorrenciaTransporte.objects.filter(aluno__responsavel__usuario__email='resp@example.test').first()
+        self.assertIsNotNone(ocorrencia)
+        responsavel = ocorrencia.aluno.responsavel.usuario
+        self.client.force_login(responsavel)
+        self.client.get(reverse('notificacoes'))
+        aviso = Notificacao.objects.get(chave=f'ocorrencia:{ocorrencia.pk}:responsavel:{responsavel.pk}')
+        self.assertIn(ocorrencia.aluno.nome, aviso.titulo)
+
+    def test_encerrar_viagem_com_ocorrencias_abre_a_tela_para_justificar(self):
+        from django.urls import reverse
+        programacao = ProgramacaoTransporte.objects.filter(motorista=self.motorista).first()
+        viagem = Viagem.objects.create(
+            programacao=programacao, data=timezone.localdate(), horario_saida=time(15), extra=True,
+            motivo_extra='Teste', status=Viagem.STATUS_EM_ANDAMENTO,
+        )
+        Rota.objects.filter(motorista=self.motorista, ativa=True).delete()
+        Rota.objects.create(veiculo=viagem.programacao.veiculo, motorista=self.motorista, viagem=viagem,
+                            inicio=timezone.now() - timedelta(minutes=2), ativa=True)
+        Evento.objects.filter(viagem=viagem).delete()
+        OcorrenciaTransporte.objects.create(viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO, alerta_instituicao=True)
+        self.client.force_login(self.motorista.usuario)
+        resposta = self.client.post(reverse('finalizar_rota'))
+        self.assertRedirects(resposta, f"{reverse('ocorrencias_motorista')}?viagem={viagem.pk}")

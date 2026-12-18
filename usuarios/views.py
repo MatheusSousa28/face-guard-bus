@@ -30,8 +30,11 @@ from transporte.models import (
     ProgramacaoTransporte, Rota, Veiculo, Viagem,
 )
 from transporte.services import (
-    criar_vinculo_transporte, gerar_viagens_programadas, processar_rotas_sem_gps,
+    contar_alunos_a_bordo, criar_vinculo_transporte, gerar_viagens_programadas, processar_rotas_sem_gps,
 )
+from transporte.simulacao import MARCA as MARCA_DEMO, MARCA_REVISAO
+
+MARCAS_DEMO = (MARCA_DEMO, MARCA_REVISAO)
 from monitoramento.models import Evento, OcorrenciaTransporte
 from .dashboard import (
     contexto_dashboard_instituicao,
@@ -196,7 +199,7 @@ def painel_home(request):
         #busca a rota ativa (se existir)
         rota_ativa = Rota.objects.filter(
             motorista=motorista, ativa=True,
-        ).select_related('veiculo').first()
+        ).select_related('veiculo', 'viagem__programacao__rota').first()
         ultima_localizacao = (
             rota_ativa.coordenadas.order_by('-timestamp').first()
             if rota_ativa else None
@@ -221,12 +224,20 @@ def painel_home(request):
             'veiculos': veiculos,
             'viagens_programadas': viagens_programadas,
             'possui_programacao_transporte': possui_programacao_transporte,
-            'ocorrencias_motorista': (
-                OcorrenciaTransporte.objects.filter(
-                    viagem=rota_ativa.viagem, justificada_em__isnull=True,
-                ).order_by('-criada_em')
-                if rota_ativa and rota_ativa.viagem_id else []
+            'ocorrencias_pendentes': servico.ocorrencias_do_motorista(motorista).filter(justificativa='').count(),
+            'ocorrencias_da_viagem': (
+                OcorrenciaTransporte.objects.filter(viagem=rota_ativa.viagem, justificativa='').count()
+                if rota_ativa and rota_ativa.viagem_id else 0
             ),
+            # Viagens da operação de demonstração recebem a posição da simulação, não do celular.
+            'viagem_simulada': bool(
+                rota_ativa and rota_ativa.viagem_id and rota_ativa.viagem.motivo_extra in MARCAS_DEMO
+            ),
+            'linha_ativa': rota_ativa.viagem.programacao.rota if rota_ativa and rota_ativa.viagem_id else None,
+            'alunos_a_bordo': contar_alunos_a_bordo(rota_ativa) if rota_ativa else 0,
+            'concluidas_hoje': Viagem.objects.filter(
+                Viagem.do_motorista(motorista), data=hoje, status=Viagem.STATUS_CONCLUIDA,
+            ).count(),
         }
         return render(request, 'usuarios/home_motorista.html', contexto)
 
@@ -1117,10 +1128,7 @@ def tela_notificacoes(request):
         'periodos': servico.PERIODOS,
         'rotulo_aguardando': servico.rotulo_aguardando(request.user),
         'da_instituicao': da_instituicao,
-        'categorias': [
-            (valor, rotulo) for valor, rotulo in servico.Notificacao.CATEGORIAS
-            if da_instituicao or valor != 'ocorrencias'
-        ],
+        'categorias': servico.categorias(request.user),
     })
 
 

@@ -22,7 +22,9 @@ ENV AMBIENTE_PRODUCAO=True
 
 # Operação fictícia contínua para apresentações. Defina SIMULACAO_ATIVA=0 para desligar.
 ENV SIMULACAO_ATIVA=1
-ENV SIMULACAO_RESPONSAVEL=playwrightresponsavel@gmail.com
+# Contas da apresentação: um filho do responsável viaja no ônibus do motorista, sempre em viagem.
+ENV SIMULACAO_RESPONSAVEL=responsavel.037@example.test
+ENV SIMULACAO_MOTORISTA=motorista.003@example.test
 
 EXPOSE 7860
 CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py povoar_cenario_transporte --confirmar-dados-ficticios --permitir-banco-compartilhado --pular-se-ja-carregado && python manage.py aplicar_fotos_referencia_veiculos && (python manage.py povoar_cadastros_pendentes --confirmar-dados-ficticios || true) && (python manage.py gerar_miniaturas || true) && (python manage.py copiar_banco || true) && { python manage.py simular_operacao & exec gunicorn core.wsgi:application --bind 0.0.0.0:7860 --workers 1 --threads 8 --timeout 120; }"]

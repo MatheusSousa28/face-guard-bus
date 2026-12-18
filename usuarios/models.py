@@ -117,13 +117,17 @@ class Notificacao(models.Model):
 
     PUBLICO_INSTITUICAO = 'instituicao'
     PUBLICO_RESPONSAVEL = 'responsavel'
-    PUBLICOS = ((PUBLICO_INSTITUICAO, 'Instituição'), (PUBLICO_RESPONSAVEL, 'Responsável'))
+    PUBLICO_MOTORISTA = 'motorista'
+    PUBLICOS = (
+        (PUBLICO_INSTITUICAO, 'Instituição'), (PUBLICO_RESPONSAVEL, 'Responsável'),
+        (PUBLICO_MOTORISTA, 'Motorista'),
+    )
     CATEGORIAS = (('viagens', 'Viagens'), ('cadastros', 'Cadastros'), ('ocorrencias', 'Ocorrências'))
     NIVEIS = (('critico', 'Crítico'), ('importante', 'Importante'), ('informativo', 'Informativo'))
 
     chave = models.CharField(max_length=80, unique=True)
     publico = models.CharField(max_length=12, choices=PUBLICOS)
-    # Só nas do responsável; as da instituição são compartilhadas pela equipe.
+    # Só nas do responsável e do motorista; as da instituição são compartilhadas pela equipe.
     destinatario = models.ForeignKey(
         Usuario, null=True, blank=True, on_delete=models.CASCADE, related_name='notificacoes',
     )
