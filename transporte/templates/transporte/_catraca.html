@@ -1,4 +1,4 @@
-<section class="bg-gray-900 rounded-2xl p-4 sm:p-8 flex flex-col items-center gap-5 text-white">
+<section id="camera" class="scroll-mt-24 bg-gray-900 rounded-2xl p-4 sm:p-8 flex flex-col items-center gap-5 text-white">
     <p id="painel-status" role="status" aria-live="polite" class="rounded-xl border border-gray-600 bg-black/80 px-4 py-3 text-center text-sm font-bold sm:px-5 sm:text-base">
         Câmera desligada. Ative-a para registrar um evento demonstrativo.
     </p>
@@ -72,7 +72,16 @@
                 },
                 body: JSON.stringify({imagem: canvas.toDataURL('image/jpeg', 0.8)}),
             });
-            const result = await response.json();
+            let result;
+            try {
+                result = await response.json();
+            } catch (_) {
+                // O servidor respondeu, mas não com o resultado da leitura (erro interno, sessão expirada…).
+                status.textContent = response.status === 403
+                    ? 'Sua sessão expirou. Recarregue a página e tente de novo.'
+                    : `O servidor não conseguiu processar a captura (erro ${response.status}). Tente de novo.`;
+                return;
+            }
             if (!response.ok || result.status === 'erro') {
                 status.textContent = result.mensagem || 'Não foi possível registrar o evento.';
             } else if (result.status === 'sucesso') {
@@ -89,7 +98,7 @@
                 status.textContent = 'Nenhum rosto detectado. Ajuste a posição e tente novamente.';
             }
         } catch (error) {
-            status.textContent = 'Falha de comunicação com o sistema.';
+            status.textContent = 'Sem conexão com o sistema. Verifique a internet e tente de novo.';
         } finally {
             processing = false;
             buttonCapture.disabled = false;

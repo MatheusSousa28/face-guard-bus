@@ -207,3 +207,12 @@ if AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY:
     AWS_S3_FILE_OVERWRITE = False
 
     STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
+
+# Erros 500 vão para a saída do servidor, onde aparecem nos logs do Space.
+# Sem isso, com o modo de depuração desligado, o Django só tentaria mandá-los por e-mail.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'loggers': {'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False}},
+}

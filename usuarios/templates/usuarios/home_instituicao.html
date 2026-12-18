@@ -1,9 +1,6 @@
 {% extends 'base.html' %}
 {% block content %}
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 {% include 'transporte/_estilos_viagem.html' %}
-{% include 'transporte/_legenda_mapa.html' %}
 <style>
     /* Cores dos gráficos: paleta categórica validada para daltonismo, sempre na mesma ordem. */
     .painel-viz { --serie-1:#257de0; --serie-2:#f47230; --serie-3:#00b894; --serie-4:#f2a600; --serie-5:#6a4ce2; --critico:#e11d48; --grade:#eef2f7; }
@@ -13,8 +10,6 @@
     .painel-tooltip { position:absolute; z-index:20; pointer-events:none; width:max-content; max-width:15rem; border:1px solid #e2e8f0; border-radius:.75rem; background:#fff; padding:.6rem .75rem; box-shadow:0 12px 28px -10px rgb(15 23 42 / 35%); opacity:0; transition:opacity .12s ease; }
     .painel-tooltip[data-visivel="true"] { opacity:1; }
     .periodo-opcao[aria-checked="true"] { background:#fff; color:#1e3a8a; box-shadow:0 1px 3px rgb(15 23 42 / 15%); }
-    #mapa-painel { height:18rem; }
-    @media (min-width:1280px) { #mapa-painel { height:100%; min-height:22rem; } }
     @keyframes ao-vivo { 0% { box-shadow:0 0 0 0 #10b98166; } 100% { box-shadow:0 0 0 7px #10b98100; } }
     .ponto-ao-vivo { animation:ao-vivo 1.6s ease-out infinite; }
     @media (prefers-reduced-motion:reduce) { .ponto-ao-vivo { animation:none; } .painel-viz .barra, .painel-tooltip { transition:none; } }
@@ -44,27 +39,15 @@
         <div id="agora-indicadores" class="esboco-onda grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" aria-busy="true" aria-label="Indicadores de agora">
             {% for _ in '12345' %}<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm{% if forloop.last %} col-span-2 md:col-span-1{% endif %}"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-24"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-14"></span><span class="esboco mt-2 h-3 w-28"></span></article>{% endfor %}
         </div>
-        <div class="grid grid-cols-1 gap-4 xl:grid-cols-5">
-            <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm xl:col-span-3">
-                <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
-                    <div><h3 class="font-bold text-gray-900">Frota no mapa</h3><p class="text-xs text-gray-500">Última posição de cada ônibus em viagem.</p></div>
-                    <a href="{% url 'mapa_unificado' %}" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver no monitoramento</a>
-                </div>
-                <div class="relative">
-                    <div id="mapa-painel" class="z-0" role="region" aria-label="Mapa com os ônibus em viagem"></div>
-                    <div id="mapa-carregando" class="esboco absolute inset-0 z-[500] rounded-none" role="status" aria-label="Carregando mapa"></div>
-                    <p id="mapa-vazio" class="absolute inset-x-4 bottom-4 z-[500] hidden rounded-xl bg-white/95 p-3 text-center text-sm text-gray-600 shadow">Nenhum ônibus enviou posição agora.</p>
-                </div>
-            </div>
-            <div class="flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm xl:col-span-2">
+            <div class="flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm">
                 <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
                     <div><h3 class="font-bold text-gray-900">Viagens em andamento</h3><p id="ativas-resumo" class="text-xs text-gray-500">Carregando…</p></div>
+                    <a href="{% url 'mapa_unificado' %}" class="shrink-0 text-sm font-bold text-blue-700 hover:underline">Ver no monitoramento</a>
                 </div>
-                <div id="ativas-lista" class="rolagem-suave esboco-onda flex-1 space-y-2 overflow-y-auto p-3 xl:max-h-[22rem]" aria-busy="true">
+                <div id="ativas-lista" class="esboco-onda grid grid-cols-1 gap-2 p-3 md:grid-cols-2" aria-busy="true">
                     {% for _ in '1234' %}<div class="flex items-center gap-3 rounded-xl border border-gray-100 p-2.5"><span class="esboco h-9 w-1 rounded-full"></span><span class="min-w-0 flex-1 space-y-1.5"><span class="esboco h-3.5 w-2/3"></span><span class="esboco h-3 w-1/2"></span></span><span class="esboco h-5 w-16 rounded-full"></span></div>{% endfor %}
                 </div>
             </div>
-        </div>
     </section>
 
     {# Período: os números e gráficos mudam juntos com o filtro. #}
@@ -206,56 +189,20 @@
         ].join('');
     }
 
-    // ---------- Mapa da frota ----------
     const COR_GPS = {atualizado: '#059669', sem_sinal: '#d97706'};
-    const mapa = L.map('mapa-painel', {zoomControl: true, scrollWheelZoom: false, attributionControl: true}).setView([-15.79, -47.88], 12);
-    const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : ''), {
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20, referrerPolicy: 'strict-origin-when-cross-origin',
-    }).addTo(mapa);
-    mapa.on('focus', () => mapa.scrollWheelZoom.enable());
-    mapa.on('blur', () => mapa.scrollWheelZoom.disable());
-    const legendaMapa = faceguardLegendaMapa(mapa);
-    const simboloOnibus = cor => `<span style="display:block;width:28px;height:34px"><span style="display:block;transform:scale(.66);transform-origin:top left"><span class="fleet-bus-pin" style="background:${cor};display:grid"><span class="fleet-bus-glyph"></span></span></span></span>`;
-    legendaMapa.definir([{titulo: 'Ônibus em viagem', itens: [
-        {simbolo: simboloOnibus(COR_GPS.atualizado), rotulo: 'GPS atualizado', alvo: '[data-gps="atualizado"] .fleet-bus-pin'},
-        {simbolo: simboloOnibus(COR_GPS.sem_sinal), rotulo: 'Sem sinal há mais de 90 segundos', alvo: '[data-gps="sem_sinal"] .fleet-bus-pin'},
-    ]}]);
-    const marcadores = new Map();
-    let enquadrado = false;
-    function desenharMapa(posicoes) {
-        $('mapa-carregando').style.display = 'none';
-        $('mapa-vazio').classList.toggle('hidden', posicoes.length > 0);
-        const vistos = new Set();
-        posicoes.forEach(p => {
-            const status = p.gps_status === 'atualizado' ? 'atualizado' : 'sem_sinal';
-            const icone = L.divIcon({className: 'fleet-bus-marker', iconSize: [42, 50], iconAnchor: [21, 45],
-                html: `<div data-gps="${status}"><div class="fleet-bus-pin" style="background:${COR_GPS[status]}"><span class="fleet-bus-glyph"></span></div></div>`});
-            const texto = `<strong>${safe(p.placa)}</strong><br>${safe(p.motorista)}<br><span style="color:#64748b">${status === 'atualizado' ? 'GPS atualizado' : 'Sem sinal'} · ${safe(p.atualizado_em)}</span><br><a href="${URLS.mapa}?rota=${p.rota_id}" style="font-weight:700;color:#1d4ed8">Acompanhar viagem</a>`;
-            let m = marcadores.get(p.rota_id);
-            if (m) { m.setLatLng([p.latitude, p.longitude]); m.setIcon(icone); m.setPopupContent(texto); }
-            else { m = L.marker([p.latitude, p.longitude], {icon: icone, title: `${p.placa} · ${p.motorista}`, keyboard: true}).bindPopup(texto).addTo(mapa); marcadores.set(p.rota_id, m); }
-            vistos.add(p.rota_id);
-        });
-        marcadores.forEach((m, id) => { if (!vistos.has(id)) { m.remove(); marcadores.delete(id); } });
-        if (!enquadrado && posicoes.length) {
-            enquadrado = true;
-            mapa.fitBounds(L.latLngBounds(posicoes.map(p => [p.latitude, p.longitude])).pad(.25), {maxZoom: 15});
-        }
-    }
     function desenharAtivas(d) {
         const lista = $('ativas-lista'), nova = lista.getAttribute('aria-busy') === 'true';
         lista.setAttribute('aria-busy', 'false');
-        lista.className = `${nova ? 'surgir-lista ' : ''}rolagem-suave flex-1 space-y-2 overflow-y-auto p-3 xl:max-h-[22rem]`;
+        lista.className = `${nova ? 'surgir-lista ' : ''}grid grid-cols-1 gap-2 p-3 md:grid-cols-2`;
         const total = d.agora.viagens;
         $('ativas-resumo').textContent = total ? `${total} ${total === 1 ? 'viagem' : 'viagens'}${total > d.viagens_ativas.length ? `, as ${d.viagens_ativas.length} mais recentes` : ''}` : 'Nenhuma no momento';
         lista.innerHTML = d.viagens_ativas.length ? d.viagens_ativas.map(v => {
             const ok = v.gps === 'atualizado';
-            return `<a href="${URLS.mapa}?rota=${v.id}" class="flex items-center gap-3 rounded-xl border border-gray-200 py-2 pl-2 pr-3 transition hover:border-blue-300 hover:bg-blue-50/40 hover:shadow-sm">
+            return `<a href="${URLS.mapa}?rota=${v.id}" class="flex min-w-0 items-center gap-3 rounded-xl border border-gray-200 py-2 pl-2 pr-3 transition hover:border-blue-300 hover:bg-blue-50/40 hover:shadow-sm">
                 <span class="h-9 w-1 shrink-0 rounded-full" style="background:${COR_GPS[ok ? 'atualizado' : 'sem_sinal']}" aria-hidden="true"></span>
                 <span class="min-w-0 flex-1"><span class="flex items-center gap-2"><strong class="min-w-0 flex-1 truncate text-sm text-gray-900">#${v.id} · ${safe(v.placa)}</strong><span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${ok ? 'GPS atualizado' : 'Sem sinal'}</span></span>
                 <span class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-gray-500"><span class="min-w-0 truncate">${safe(v.linha)}</span><span aria-hidden="true">·</span><span class="shrink-0">${safe(v.inicio)}</span><span aria-hidden="true">·</span><span class="shrink-0">${v.embarcaram} ${v.embarcaram === 1 ? 'aluno' : 'alunos'}</span></span></span></a>`;
-        }).join('') : vazio('bus', 'Nenhuma viagem em andamento agora.<br>Elas aparecem aqui assim que o motorista iniciar.');
+        }).join('') : `<div class="md:col-span-2">${vazio('bus', 'Nenhuma viagem em andamento agora.<br>Elas aparecem aqui assim que o motorista iniciar.')}</div>`;
     }
 
     // ---------- Gráficos do período ----------
@@ -370,7 +317,6 @@
             $('painel-erro').classList.add('hidden');
             desenharAgora(d);
             desenharAtivas(d);
-            desenharMapa(d.posicoes);
             // Na atualização automática os gráficos só mudam se os números mudaram.
             const assinatura = JSON.stringify([d.totais, d.serie, d.situacao, d.ocorrencias_por_tipo, d.linhas]);
             if (!silencioso || assinatura !== raiz.dataset.assinatura) desenharPeriodo(d);

@@ -8,7 +8,7 @@ from django.utils import timezone
 from alunos.models import Aluno
 from usuarios.models import Instituicao, Motorista, RegistroAuditoria, Responsavel, Usuario
 from .models import (
-    Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
+    Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem, VinculoTransporte,
 )
 from .previsao import Trajeto, calcular_previsao, calcular_progresso, prever_pontos
 
@@ -46,6 +46,12 @@ class PrevisaoRotaTests(TestCase):
         programacao = ProgramacaoTransporte.objects.create(
             veiculo=veiculo, rota=planejada, motorista=cls.motorista, turno='manha',
             horario_saida=time(7), duracao_minutos=20, dias_semana=[0, 1, 2, 3, 4, 5, 6],
+        )
+        # O responsável acompanha a viagem pela reserva do filho nesta programação.
+        paradas = list(planejada.paradas.order_by('ordem'))
+        VinculoTransporte.objects.create(
+            aluno=aluno, programacao=programacao, dia_semana=timezone.localdate().weekday(),
+            ponto_embarque=paradas[1], ponto_desembarque=paradas[-1],
         )
         viagem = Viagem.objects.create(
             programacao=programacao, data=timezone.localdate(), horario_saida=time(7),

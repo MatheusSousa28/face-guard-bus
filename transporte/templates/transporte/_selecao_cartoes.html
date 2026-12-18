@@ -18,8 +18,11 @@
             const mostra = (!sentido || item.dataset.sentidoItem === sentido) && palavras.every(p => texto.includes(p));
             // O escolhido continua visível para não sumir da tela ao filtrar.
             const escolhido = item.querySelector('input:checked');
-            item.hidden = !mostra && !escolhido;
-            if (!item.hidden) visiveis++;
+            // Pelo estilo: o atributo hidden perde para a classe flex do cartão e ele continuaria na tela.
+            const esconde = !mostra && !escolhido;
+            item.hidden = esconde;
+            item.style.display = esconde ? 'none' : '';
+            if (!esconde) visiveis++;
         });
         const total = lista.querySelectorAll('[data-item]').length;
         if (contagem) contagem.textContent = visiveis === total

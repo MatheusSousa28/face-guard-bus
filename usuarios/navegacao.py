@@ -2,7 +2,6 @@
 
 from django.urls import reverse
 
-from transporte.models import Rota
 
 from . import notificacoes
 from .context_processors import preparar
@@ -33,7 +32,6 @@ HIERARQUIA = {
     'alterar_senha_propria': ('Alterar senha', 'editar_perfil'),
     'cadastro_aluno': ('Cadastrar aluno', 'home'),
     'editar_aluno_responsavel': ('Editar aluno', 'home'),
-    'simulador_catraca': ('Câmera de embarque', 'home'),
     'ocorrencias_motorista': ('Ocorrências', 'home'),
 }
 
@@ -52,7 +50,6 @@ GRUPOS = {
     },
     'painel_usuarios': {'painel_usuarios', 'usuario_novo', 'usuario_editar', 'usuario_senha'},
     'cadastro_aluno': {'cadastro_aluno', 'editar_aluno_responsavel'},
-    'simulador_catraca': {'simulador_catraca'},
     'editar_perfil': {'editar_perfil', 'alterar_senha_propria'},
 }
 
@@ -67,11 +64,8 @@ def _itens(usuario):
             ('editar_perfil', 'Meu perfil', 'user'),
         ]
     if hasattr(usuario, 'motorista'):
+        # A câmera fica dentro do cartão da viagem em andamento, no Início; não tem item próprio.
         itens = [('home', 'Início', 'home')]
-        if usuario.is_aprovado and Rota.objects.filter(
-            motorista=usuario.motorista, ativa=True, interrompida=False,
-        ).exists():
-            itens.append(('simulador_catraca', 'Câmera de embarque', 'camera'))
         if usuario.is_aprovado:
             itens += [('ocorrencias_motorista', 'Ocorrências', 'alert'), ('notificacoes', 'Notificações', 'bell')]
         return itens + [('editar_perfil', 'Meu perfil', 'user')]

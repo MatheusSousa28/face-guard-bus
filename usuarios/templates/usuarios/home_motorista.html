@@ -37,7 +37,7 @@
             <div class="flex items-start gap-3 bg-emerald-600 p-4 text-white sm:p-5">
                 <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15" aria-hidden="true"><svg class="h-6 w-6"><use href="#i-bus"/></svg></span>
                 <div class="min-w-0 flex-1">
-                    <p class="text-xs font-bold uppercase tracking-wide text-emerald-100">Viagem em andamento</p>
+                    <p class="flex flex-wrap items-center gap-x-2 text-xs font-bold uppercase tracking-wide text-emerald-100">Viagem em andamento<span class="rounded-full bg-white/20 px-2 py-0.5 normal-case tracking-normal text-white">Viagem #{{ rota_ativa.pk }}</span></p>
                     <h2 class="break-words font-display text-lg font-bold">{% if linha_ativa %}{{ linha_ativa.nome }}{% else %}{{ rota_ativa.veiculo.modelo }}{% endif %}</h2>
                     <p class="text-sm text-emerald-50">{% if linha_ativa %}{{ linha_ativa.get_sentido_display }} · {% endif %}{{ rota_ativa.veiculo.placa }}</p>
                 </div>
@@ -48,7 +48,11 @@
                 <div class="bg-white p-3"><dt class="text-xs text-gray-500">Ocorrências</dt><dd class="text-lg font-bold {% if ocorrencias_da_viagem %}text-amber-700{% else %}text-gray-900{% endif %}">{{ ocorrencias_da_viagem }}</dd></div>
             </dl>
             <div class="space-y-3 p-4 sm:p-5">
-                <p id="gps-status" role="status" class="flex items-center gap-2 text-sm {% if viagem_simulada %}text-blue-800{% else %}text-amber-700{% endif %}"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-signal"/></svg><span data-gps-texto>{% if viagem_simulada %}Posição enviada pela simulação da demonstração.{% else %}Solicitando permissão de localização…{% endif %}</span></p>
+                <div id="gps-status" role="status" aria-live="polite" class="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                    <svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-signal"/></svg>
+                    <div class="min-w-0 flex-1"><p data-gps-texto class="font-semibold">Pedindo acesso à localização do aparelho…</p><p data-gps-ajuda class="mt-1 hidden text-xs"></p>
+                        <button type="button" data-gps-tentar class="mt-2.5 hidden w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-bold text-rose-800 shadow-sm ring-1 ring-rose-300 hover:bg-rose-50 sm:w-auto"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pin"/></svg>Permitir localização</button></div>
+                </div>
                 <form action="{% url 'finalizar_rota' %}" method="POST">
                     {% csrf_token %}
                     <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-bold text-white shadow transition hover:bg-red-700 sm:w-auto"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-flag"/></svg>Encerrar viagem</button>
@@ -58,62 +62,89 @@
 
         {% include 'transporte/_catraca.html' %}
 
-        {% if not viagem_simulada %}
-            <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                    const statusGps = document.getElementById('gps-status');
-                    const statusTexto = statusGps.querySelector('[data-gps-texto]');
-                    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-                    let enviando = false;
-                    let intervaloGps = null;
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                const caixa = document.getElementById('gps-status');
+                const texto = caixa.querySelector('[data-gps-texto]');
+                const ajuda = caixa.querySelector('[data-gps-ajuda]');
+                const tentar = caixa.querySelector('[data-gps-tentar]');
+                const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+                const TONS = {
+                    ok: 'bg-emerald-50 text-emerald-900', aviso: 'bg-amber-50 text-amber-900', erro: 'bg-rose-50 text-rose-900',
+                };
+                let enviando = false, intervaloGps = null, ultimoEnvio = 0;
 
-                    function enviarLocalizacao() {
-                        if (enviando) return;
-                        if ("geolocation" in navigator) {
-                            enviando = true;
-                            navigator.geolocation.getCurrentPosition(
-                                async function(position) {
-                                    const dados = {
-                                        latitude: position.coords.latitude,
-                                        longitude: position.coords.longitude
-                                    };
-
-                                    try {
-                                        const response = await fetch('{% url "api_gps" %}', {
-                                            method: 'POST',
-                                            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
-                                            body: JSON.stringify(dados),
-                                        });
-                                        const resultado = await response.json();
-                                        if (!response.ok) throw new Error(resultado.mensagem || 'Falha ao enviar localização.');
-                                        statusTexto.textContent = `GPS atualizado às ${new Date().toLocaleTimeString()}`;
-                                        statusGps.className = 'flex items-center gap-2 text-sm text-green-700';
-                                    } catch (error) {
-                                        statusTexto.textContent = error.message;
-                                        statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
-                                    } finally {
-                                        enviando = false;
-                                    }
-                                },
-                                function(error) {
-                                    statusTexto.textContent = `Não foi possível obter GPS: ${error.message}`;
-                                    statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
-                                    enviando = false;
-                                },
-                                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-                            );
-                        } else {
-                            statusTexto.textContent = 'Este navegador não oferece geolocalização.';
-                            statusGps.className = 'flex items-center gap-2 text-sm text-red-700';
-                        }
-                    }
-
+                function mostrar(tom, mensagem, dica = '', botao = false) {
+                    caixa.className = `flex items-start gap-2 rounded-xl p-3 text-sm ${TONS[tom]}`;
+                    texto.textContent = mensagem;
+                    ajuda.textContent = dica;
+                    ajuda.classList.toggle('hidden', !dica);
+                    tentar.classList.toggle('hidden', !botao);
+                    tentar.classList.toggle('inline-flex', botao);
+                }
+                function parar() { clearInterval(intervaloGps); intervaloGps = null; }
+                function iniciar() {
+                    if (intervaloGps) return;
                     enviarLocalizacao();
                     intervaloGps = setInterval(enviarLocalizacao, 3000);
-                    window.addEventListener('pagehide', () => clearInterval(intervaloGps), {once: true});
-                });
-            </script>
-        {% endif %}
+                }
+
+                // Sem estas condições o navegador nem chega a pedir a localização.
+                if (!('geolocation' in navigator)) {
+                    mostrar('erro', 'Este aparelho ou navegador não oferece localização.', 'Use o navegador do celular (Chrome ou Safari) para a posição do ônibus aparecer no mapa.');
+                    return;
+                }
+                if (!window.isSecureContext) {
+                    mostrar('erro', 'A localização só funciona em endereço seguro (https).', 'Abra o sistema pelo endereço com https.');
+                    return;
+                }
+
+                function enviarLocalizacao() {
+                    if (enviando) return;
+                    enviando = true;
+                    navigator.geolocation.getCurrentPosition(async function(position) {
+                        try {
+                            const response = await fetch('{% url "api_gps" %}', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+                                body: JSON.stringify({latitude: position.coords.latitude, longitude: position.coords.longitude}),
+                            });
+                            const resultado = await response.json().catch(() => ({}));
+                            if (!response.ok) throw new Error(resultado.mensagem || 'O sistema não aceitou a localização.');
+                            ultimoEnvio = Date.now();
+                            const precisao = Math.round(position.coords.accuracy || 0);
+                            mostrar('ok', `GPS do aparelho enviado às ${new Date().toLocaleTimeString('pt-BR')}`, precisao ? `Precisão de cerca de ${precisao} m.` : '');
+                        } catch (error) {
+                            mostrar('erro', error.message || 'Sem conexão para enviar a localização.', 'O envio continua tentando a cada 3 segundos.');
+                        } finally {
+                            enviando = false;
+                        }
+                    }, function(error) {
+                        enviando = false;
+                        if (error.code === error.PERMISSION_DENIED) {
+                            parar();
+                            mostrar('erro', 'O acesso à localização foi negado.', 'Libere a localização para este site nas configurações do navegador (no cadeado ao lado do endereço) e toque em Permitir localização.', true);
+                        } else if (error.code === error.POSITION_UNAVAILABLE) {
+                            mostrar('aviso', 'Não foi possível descobrir a localização agora.', 'Confira se a localização (GPS) do celular está ligada.', !ultimoEnvio);
+                        } else {
+                            mostrar('aviso', 'O GPS está demorando para responder.', 'Tentando de novo…');
+                        }
+                    }, {enableHighAccuracy: true, timeout: 10000, maximumAge: 0});
+                }
+
+                tentar.addEventListener('click', () => { mostrar('aviso', 'Pedindo acesso à localização do aparelho…'); parar(); iniciar(); });
+                // Acompanha a permissão: se a pessoa liberar ou bloquear nas configurações, a tela reage.
+                navigator.permissions?.query({name: 'geolocation'}).then(permissao => {
+                    if (permissao.state === 'prompt') mostrar('aviso', 'Permita o acesso à localização para enviar a posição do ônibus.', 'O navegador vai perguntar: escolha Permitir.');
+                    permissao.onchange = () => {
+                        if (permissao.state === 'granted') { parar(); iniciar(); }
+                        else if (permissao.state === 'denied') { parar(); enviarLocalizacao(); }
+                    };
+                }).catch(() => {});
+                iniciar();
+                window.addEventListener('pagehide', parar, {once: true});
+            });
+        </script>
         {% endif %}
 
     {% else %}

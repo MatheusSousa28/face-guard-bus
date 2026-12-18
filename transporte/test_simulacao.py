@@ -400,3 +400,53 @@ class ApresentacaoTests(TestCase):
         self.client.force_login(self.motorista.usuario)
         resposta = self.client.post(reverse('finalizar_rota'))
         self.assertRedirects(resposta, f"{reverse('ocorrencias_motorista')}?viagem={viagem.pk}")
+        pagina = self.client.get(f"{reverse('ocorrencias_motorista')}?viagem={viagem.pk}")
+        # As ocorrências vêm agrupadas por viagem, com a recém-encerrada primeiro.
+        self.assertEqual(pagina.context['grupos_pendentes'][0]['viagem_id'], viagem.pk)
+        self.assertContains(pagina, f'id="grupo-p-{viagem.pk}"')
+
+    def test_responsavel_acompanha_a_viagem_reservada_antes_do_embarque(self):
+        from django.urls import reverse
+        from transporte import apresentacao
+        from transporte.models import VinculoTransporte
+        filho = Aluno.objects.get(nome=apresentacao.garantir(self.agora)['filho'])
+        simulacao.avancar(self.agora, responsavel_email='resp@example.test')
+        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        # Antes do embarque: nenhum evento do filho e um ônibus que não está entre os dele.
+        rota.eventos.filter(aluno=filho).delete()
+        filho.veiculos.clear()
+        self.assertTrue(VinculoTransporte.objects.filter(
+            aluno=filho, programacao=rota.viagem.programacao, dia_semana=rota.viagem.data.weekday(), ativo=True,
+        ).exists())
+        outra = Rota.objects.filter(ativa=True).exclude(pk=rota.pk).exclude(
+            viagem__programacao__vinculos_alunos__aluno=filho,
+        ).exclude(eventos__aluno__responsavel=filho.responsavel).first()
+        if outra:
+            filho.veiculos.add(outra.veiculo)  # só o ônibus autorizado não basta numa viagem programada
+
+        # GPS recente: a viagem do cenário (de dias atrás) não é dada como sem sinal.
+        from transporte.models import Localizacao
+        Localizacao.objects.create(rota=rota, latitude=-15.7, longitude=-47.8)
+        self.client.force_login(filho.responsavel.usuario)
+        dados = self.client.get(reverse('api_mapa_unificado'), {'contexto': 'ativas', 'parte': 'lista'}).json()
+        ids = {item['id'] for item in dados['rotas']}
+        self.assertIn(rota.pk, ids)
+        if outra:
+            self.assertNotIn(outra.pk, ids)
+        detalhes = self.client.get(reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': rota.pk}).json()
+        self.assertEqual([aluno['status'] for aluno in detalhes['rota']['alunos_previstos'] if aluno['id'] == filho.pk], ['Aguardando embarque'])
+
+    def test_viagem_com_gps_do_aparelho_nao_e_movida_pela_simulacao(self):
+        from transporte import apresentacao
+        from transporte.models import Localizacao
+        apresentacao.garantir(self.agora)
+        simulacao.avancar(self.agora, responsavel_email='resp@example.test')
+        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        with simulacao.datas_livres():
+            Localizacao.objects.create(rota=rota, latitude=-15.7, longitude=-47.8, timestamp=self.agora, do_aparelho=True)
+        antes = rota.coordenadas.count()
+        simulacao.avancar(self.agora + timedelta(seconds=30), responsavel_email='resp@example.test')
+        self.assertEqual(rota.coordenadas.count(), antes)
+        # Sem o celular por mais de três minutos, a simulação retoma a viagem.
+        simulacao.avancar(self.agora + timedelta(minutes=4), responsavel_email='resp@example.test')
+        self.assertGreater(rota.coordenadas.count(), antes)

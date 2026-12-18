@@ -155,6 +155,41 @@ class TransporteFluxosTests(TestCase):
         self.assertContains(response, 'setInterval(enviarLocalizacao, 3000)')
         self.assertContains(response, 'maximumAge: 0')
 
+    def test_camera_fica_so_dentro_da_viagem_em_andamento(self):
+        self.client.force_login(self.motorista_usuario)
+        self.assertNotContains(self.client.get(reverse('home')), 'Capturar embarque/desembarque')
+        self.assertRedirects(self.client.get(reverse('simulador_catraca')), reverse('home') + '#camera', fetch_redirect_response=False)
+
+        self.criar_rota()
+        response = self.client.get(reverse('home'))
+        self.assertContains(response, 'id="camera"')
+        self.assertNotContains(response, 'Câmera de embarque')
+
+    def test_reconhecimento_trava_so_a_viagem(self):
+        # No PostgreSQL, FOR UPDATE no lado anulável de um LEFT JOIN (o ônibus) derruba a leitura;
+        # o SQLite dos testes ignora a trava, então o teste confere como ela é pedida.
+        from django.db.models.query import QuerySet
+        original = QuerySet.select_for_update
+        pedidos = []
+
+        def registrar(queryset, *args, **kwargs):
+            pedidos.append((queryset.model, kwargs.get('of')))
+            return original(queryset, *args, **kwargs)
+        self.criar_rota()
+        self.client.force_login(self.motorista_usuario)
+        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
+        with patch.object(QuerySet, 'select_for_update', registrar), \
+             patch('transporte.views.face_recognition.load_image_file'), \
+             patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
+             patch('transporte.views.face_recognition.compare_faces', return_value=[False]):
+            response = self.client.post(
+                reverse('api_reconhecimento'), data=json.dumps({'imagem': captura}),
+                content_type='application/json',
+            )
+
+        self.assertEqual(response.json()['status'], 'desconhecido')
+        self.assertIn((Rota, ('self',)), pedidos)
+
     def test_tela_de_monitoramento_exibe_abas_e_carrega_contadores_dinamicos(self):
         rota = self.criar_rota()
         Evento.objects.create(rota=rota, aluno=self.aluno, tipo='embarque', autorizado=True)

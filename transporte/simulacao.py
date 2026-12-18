@@ -29,6 +29,7 @@ from transporte.services import TOLERANCIA_DESVIO_METROS, distancia_ate_trajeto
 from usuarios.models import Instituicao, Responsavel
 
 MARCA = 'Operação contínua de demonstração'
+GPS_DO_APARELHO = timedelta(minutes=3)
 MARCA_REVISAO = 'Revisão de segurança de demonstração'
 REVISAO_ESPERA = timedelta(minutes=2)  # intervalo até surgir outra revisão, depois de resolvida
 REVISAO_SEM_SINAL = timedelta(minutes=16)
@@ -813,7 +814,15 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
     if not _revisao_pendente(agora):
         _iniciar_revisao(agora, programacoes, responsavel_email)
     vivas = 0
+    # Viagem cujo motorista está mandando o GPS do próprio celular fica com ele: a simulação não a
+    # move nem cria embarques. Se o celular parar de mandar, a simulação retoma.
+    no_aparelho = set(Localizacao.objects.filter(
+        do_aparelho=True, timestamp__gte=agora - GPS_DO_APARELHO, rota__ativa=True,
+    ).values_list('rota_id', flat=True))
     for rota in _rotas_vivas().filter(interrompida=False):
+        if rota.pk in no_aparelho:
+            vivas += 1
+            continue
         programacao = rota.viagem.programacao
         duracao = programacao.duracao_minutos * 60
         segundos = (agora - rota.inicio).total_seconds()

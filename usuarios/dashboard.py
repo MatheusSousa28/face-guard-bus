@@ -237,6 +237,7 @@ def painel_instituicao(periodo):
 
     base = contexto_dashboard_instituicao()
     rotas_ativas = Rota.objects.filter(ativa=True, interrompida=False)
+    # Só para saber se o GPS de cada viagem está em dia; o mapa fica no monitoramento.
     posicoes = _posicoes_no_mapa(rotas_ativas, agora)
     a_bordo_por_rota = dict(
         Evento.objects.filter(rota__in=rotas_ativas, aluno__isnull=False)
@@ -330,7 +331,6 @@ def painel_instituicao(periodo):
             'atualizado_em': agora.strftime('%H:%M:%S'),
         },
         'viagens_ativas': viagens_ativas,
-        'posicoes': posicoes,
         'totais': atual,
         'anteriores': anterior,
         'serie': serie,

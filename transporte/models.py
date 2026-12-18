@@ -370,6 +370,8 @@ class Localizacao(models.Model):
     latitude = models.DecimalField(max_digits=9, decimal_places=6)
     longitude = models.DecimalField(max_digits=9, decimal_places=6)
     timestamp = models.DateTimeField(auto_now_add=True)
+    # Veio do GPS do celular do motorista (e não da simulação da demonstração).
+    do_aparelho = models.BooleanField(default=False)
 
     class Meta:
         verbose_name_plural = "Localizações"

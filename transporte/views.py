@@ -42,6 +42,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.db.models import Case, Count, Exists, OuterRef, Prefetch, Q, Subquery, When
+from django.db.models.functions import ExtractIsoWeekDay
 from monitoramento.models import Evento, OcorrenciaTransporte
 import base64
 from pathlib import Path
@@ -374,7 +375,7 @@ def receber_localizacao(request):
                     'mensagem': 'A viagem foi interrompida e aguarda revisão da instituição.',
                 }, status=409)
             return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma viagem ativa encontrada.'}, status=400)
-        localizacao = Localizacao.objects.create(rota=rota_ativa, latitude=lat, longitude=lng)
+        localizacao = Localizacao.objects.create(rota=rota_ativa, latitude=lat, longitude=lng, do_aparelho=True)
         ocorrencia_desvio = registrar_desvio_gps(rota_ativa, localizacao)
     return JsonResponse({
         'status': 'sucesso',
@@ -533,7 +534,9 @@ def api_reconhecimento(request):
     # Serializa eventos concorrentes para não registrar dois embarques no mesmo instante.
     with transaction.atomic():
         processar_rotas_sem_gps(motorista_id=request.user.motorista.pk)
-        rota_ativa = Rota.objects.select_for_update().filter(
+        # Trava só a viagem (of=self): o ônibus vem por LEFT JOIN, e o PostgreSQL recusa
+        # FOR UPDATE no lado anulável de um LEFT JOIN. O SQLite ignora a trava e escondia o erro.
+        rota_ativa = Rota.objects.select_for_update(of=('self',)).filter(
             pk=rota_ativa.pk, motorista=request.user.motorista,
             ativa=True, interrompida=False,
         ).select_related('veiculo').first()
@@ -631,13 +634,13 @@ def simulador_catraca(request):
     if not hasattr(request.user, 'motorista') or not request.user.is_aprovado:
         messages.error(request, 'Apenas motoristas aprovados podem operar a câmera.')
         return redirect('home')
+    # A câmera só existe dentro da viagem em andamento, no Início.
     processar_rotas_sem_gps(motorista_id=request.user.motorista.pk)
     if not Rota.objects.filter(
         motorista=request.user.motorista, ativa=True, interrompida=False,
     ).exists():
         messages.error(request, 'Inicie uma viagem antes de ativar a câmera.')
-        return redirect('home')
-    return render(request, 'transporte/catraca.html')
+    return redirect(reverse('home') + '#camera')
 
 # A listagem rola dentro do card do mapa; dez itens preenchem também os cards altos.
 ROTAS_POR_PAGINA = 10
@@ -970,11 +973,7 @@ def api_frota_mapa_unificada(request):
     )
     if is_responsavel and not is_admin:
         rotas = rotas.filter(
-            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-            | Exists(Evento.objects.filter(
-                rota_id=OuterRef('pk'),
-                aluno__responsavel=usuario.responsavel,
-            )),
+            _viagens_da_familia(responsavel=usuario.responsavel),
         ).distinct()
     # A tela carrega cada parte em separado: indicadores, lista, posições e detalhes.
     parte = request.GET.get('parte', '')
@@ -1005,10 +1004,7 @@ def api_frota_mapa_unificada(request):
     motorista_id = request.GET.get('motorista', '').strip()[:20]
     veiculo_id = request.GET.get('veiculo', '').strip()[:20]
     if aluno_id.isdigit():
-        aluno_rota = Q(veiculo__alunos_autorizados__id=aluno_id) | Exists(
-            Evento.objects.filter(rota_id=OuterRef('pk'), aluno_id=aluno_id)
-        )
-        rotas = rotas.filter(aluno_rota)
+        rotas = rotas.filter(_viagens_da_familia(aluno_id=int(aluno_id))).distinct()
     if motorista_id.isdigit() and (is_admin or not is_responsavel):
         rotas = rotas.filter(motorista_id=motorista_id)
     if veiculo_id.isdigit() and (is_admin or not is_responsavel):
@@ -1160,11 +1156,7 @@ def api_frota_mapa_unificada(request):
         ).filter(pk=route_id)
         if is_responsavel and not is_admin:
             rota = rota.filter(
-                Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-                | Exists(Evento.objects.filter(
-                    rota_id=OuterRef('pk'),
-                    aluno__responsavel=usuario.responsavel,
-                )),
+                _viagens_da_familia(responsavel=usuario.responsavel),
             )
         rota = rota.first()
     if route_id and rota is None:
@@ -1265,16 +1257,32 @@ def api_frota_mapa_unificada(request):
     })
 
 
+def _viagens_da_familia(responsavel=None, aluno_id=None):
+    """Viagens em que o aluno (ou um filho do responsável) vai, está ou esteve a bordo.
+
+    Vale a reserva na programação para o dia da semana da viagem, qualquer que seja o ônibus
+    que a faz hoje: o responsável acompanha desde a saída do primeiro ponto, antes do embarque.
+    Também entram as viagens em que ele embarcou e, nas avulsas, os ônibus autorizados do aluno.
+    """
+    alunos = Q(aluno__responsavel=responsavel) if responsavel is not None else Q(aluno_id=aluno_id)
+    reservada = Exists(VinculoTransporte.objects.filter(
+        alunos, ativo=True,
+        programacao_id=OuterRef('viagem__programacao_id'),
+        # dia_semana segue o weekday() do Python (segunda = 0); o dia ISO começa em 1.
+        dia_semana=ExtractIsoWeekDay(OuterRef('viagem__data')) - 1,
+    ))
+    embarcou = Exists(Evento.objects.filter(alunos, rota_id=OuterRef('pk')))
+    autorizado = (Q(veiculo__alunos_autorizados__responsavel=responsavel) if responsavel is not None
+                  else Q(veiculo__alunos_autorizados__id=aluno_id))
+    return reservada | embarcou | (Q(viagem__isnull=True) & autorizado)
+
+
 def _rota_visivel(usuario, rota_id):
     rotas = Rota.objects.filter(pk=rota_id)
     is_admin = hasattr(usuario, 'instituicao') or usuario.is_superuser
     if not is_admin:
         rotas = rotas.filter(
-            Q(veiculo__alunos_autorizados__responsavel=usuario.responsavel)
-            | Exists(Evento.objects.filter(
-                rota_id=OuterRef('pk'),
-                aluno__responsavel=usuario.responsavel,
-            )),
+            _viagens_da_familia(responsavel=usuario.responsavel),
         ).distinct()
     return rotas.first()
 
@@ -2770,6 +2778,8 @@ def _cartao_de_ocorrencia(ocorrencia, rotas):
         detalhes.append(('O que houve', 'O ônibus saiu do trajeto previsto por alguns minutos.'))
     return {
         'id': ocorrencia.pk,
+        'viagem_id': viagem.pk,
+        'data': viagem.data,
         'tipo': ocorrencia.get_tipo_display(),
         'icone': ICONES_OCORRENCIA.get(ocorrencia.tipo, 'alert'),
         'aluno': ocorrencia.aluno.nome if ocorrencia.aluno_id else '',
@@ -2809,13 +2819,31 @@ def ocorrencias_motorista(request):
     }
     foco = request.GET.get('foco', '')
     foco = int(foco) if foco.isdigit() else None
+    viagem_foco = request.GET.get('viagem', '')
+    viagem_foco = int(viagem_foco) if viagem_foco.isdigit() else None
     aba = 'justificadas' if foco and any(item.pk == foco for item in justificadas) else 'pendentes'
     return render(request, 'transporte/ocorrencias_motorista.html', {
-        'pendentes': [_cartao_de_ocorrencia(item, rotas) for item in pendentes],
-        'justificadas': [_cartao_de_ocorrencia(item, rotas) for item in justificadas],
+        'grupos_pendentes': _ocorrencias_por_viagem([_cartao_de_ocorrencia(item, rotas) for item in pendentes], viagem_foco),
+        'grupos_justificadas': _ocorrencias_por_viagem([_cartao_de_ocorrencia(item, rotas) for item in justificadas]),
+        'total_pendentes': len(pendentes),
+        'total_justificadas': len(justificadas),
         'foco': foco,
+        'viagem_foco': viagem_foco,
         'aba': aba,
     })
+
+
+def _ocorrencias_por_viagem(cartoes, viagem_foco=None):
+    """Junta as ocorrências de cada viagem; a viagem recém-encerrada vem primeiro."""
+    grupos = {}
+    for cartao in cartoes:
+        grupo = grupos.setdefault(cartao['viagem_id'], {
+            'viagem_id': cartao['viagem_id'], 'viagem': cartao['viagem'], 'data': cartao['data'],
+            'linha': cartao['linha'], 'sentido': cartao['sentido'], 'placa': cartao['placa'],
+            'em_andamento': cartao['em_andamento'], 'itens': [],
+        })
+        grupo['itens'].append(cartao)
+    return sorted(grupos.values(), key=lambda grupo: grupo['viagem_id'] != viagem_foco)
 
 
 @login_required(login_url='login')

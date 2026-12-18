@@ -100,7 +100,9 @@ def _mudancas(viagem, veiculo, motorista, horario):
 @transaction.atomic
 def alterar_viagem(viagem, veiculo, motorista, horario, motivo):
     """Grava a troca só nesta data, autoriza o motorista no ônibus se preciso e avisa as famílias."""
-    viagem = Viagem.objects.select_for_update().select_related(
+    # Trava só a viagem: ônibus e motorista próprios dela são opcionais (LEFT JOIN), e o
+    # PostgreSQL recusa FOR UPDATE no lado anulável de um LEFT JOIN.
+    viagem = Viagem.objects.select_for_update(of=('self',)).select_related(
         'programacao__rota', 'programacao__veiculo', 'programacao__motorista', 'veiculo', 'motorista',
     ).get(pk=viagem.pk)
     if not pode_alterar(viagem):

@@ -976,7 +976,7 @@ class GerenciamentoUsuariosTests(TestCase):
             self.assertEqual(dados['periodo']['granularidade'], granularidade)
             if pontos:
                 self.assertEqual(len(dados['serie']), pontos)
-            for chave in ('agora', 'totais', 'anteriores', 'situacao', 'ocorrencias_por_tipo', 'linhas', 'posicoes', 'viagens_ativas'):
+            for chave in ('agora', 'totais', 'anteriores', 'situacao', 'ocorrencias_por_tipo', 'linhas', 'viagens_ativas'):
                 self.assertIn(chave, dados)
         self.assertEqual(self.client.get(url, {'periodo': 'qualquer'}).json()['periodo']['chave'], '7')
         self.client.force_login(self.responsavel_usuario)

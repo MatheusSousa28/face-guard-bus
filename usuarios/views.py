@@ -32,9 +32,7 @@ from transporte.models import (
 from transporte.services import (
     contar_alunos_a_bordo, criar_vinculo_transporte, gerar_viagens_programadas, processar_rotas_sem_gps,
 )
-from transporte.simulacao import MARCA as MARCA_DEMO, MARCA_REVISAO
 
-MARCAS_DEMO = (MARCA_DEMO, MARCA_REVISAO)
 from monitoramento.models import Evento, OcorrenciaTransporte
 from .dashboard import (
     contexto_dashboard_responsavel,
@@ -191,7 +189,6 @@ def painel_home(request):
         # A página chega só com o esboço; os números vêm de api_dashboard_painel.
         return render(request, 'usuarios/home_instituicao.html', {
             'periodos': (('hoje', 'Hoje'), ('7', '7 dias'), ('30', '30 dias'), ('90', '90 dias')),
-            'carto_api_key': settings.CARTO_API_KEY,
         })
 
     elif hasattr(usuario, 'motorista'):
@@ -232,10 +229,6 @@ def painel_home(request):
             'ocorrencias_da_viagem': (
                 OcorrenciaTransporte.objects.filter(viagem=rota_ativa.viagem, justificativa='').count()
                 if rota_ativa and rota_ativa.viagem_id else 0
-            ),
-            # Viagens da operação de demonstração recebem a posição da simulação, não do celular.
-            'viagem_simulada': bool(
-                rota_ativa and rota_ativa.viagem_id and rota_ativa.viagem.motivo_extra in MARCAS_DEMO
             ),
             'linha_ativa': rota_ativa.viagem.programacao.rota if rota_ativa and rota_ativa.viagem_id else None,
             'alunos_a_bordo': contar_alunos_a_bordo(rota_ativa) if rota_ativa else 0,
