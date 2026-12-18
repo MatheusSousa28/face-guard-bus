@@ -63,10 +63,10 @@
         </div>
 
         <div class="rounded-2xl border border-gray-200 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm xl:col-span-2">
-            <div class="mb-4"><h2 class="font-display text-xl font-bold text-gray-900">Alertas recentes</h2><p class="mt-1 text-sm text-gray-500">Últimas faces desconhecidas e saídas de viagem.</p></div>
+            <div class="mb-4"><h2 class="font-display text-xl font-bold text-gray-900">Alertas recentes</h2><p class="mt-1 text-sm text-gray-500">Últimos desvios de trajeto e embarques sem reserva.</p></div>
             <div class="space-y-3">
                 {% for alerta in alertas_recentes %}
-                <a href="{% if alerta.tipo == 'desvio' %}{% url 'painel_gestao_transporte' %}?aba=ocorrencias{% else %}{% url 'mapa_unificado' %}?rota={{ alerta.rota_id }}{% endif %}" class="block rounded-xl border border-blue-100 bg-blue-50 p-3 transition hover:bg-blue-100">
+                <a href="{% url 'painel_gestao_transporte' %}?aba=ocorrencias&amp;filtro=todas&amp;q={{ alerta.busca|urlencode }}" class="block rounded-xl border border-blue-100 bg-blue-50 p-3 transition hover:bg-blue-100">
                     <span class="block font-semibold text-blue-950">{{ alerta.titulo }}</span><span class="mt-1 block text-sm text-gray-700">{{ alerta.veiculo.placa|default:'Veículo indisponível' }} · {{ alerta.data_hora|date:'d/m/Y H:i' }}</span>
                 </a>
                 {% empty %}<p class="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Nenhum alerta registrado.</p>{% endfor %}

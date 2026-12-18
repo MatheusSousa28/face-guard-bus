@@ -1,0 +1,166 @@
+{% extends 'base.html' %}
+{% load avatar %}
+{% block content %}
+{% with rota=programacao.rota %}
+<div class="mx-auto max-w-7xl">
+    <nav aria-label="Caminho" class="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-500">
+        <a href="{% url 'painel_gestao_transporte' %}" class="hover:text-blue-700 hover:underline">Transporte</a><span aria-hidden="true">/</span>
+        <a href="{{ voltar }}" class="hover:text-blue-700 hover:underline">Programações</a><span aria-hidden="true">/</span>
+        <span class="font-semibold text-gray-700">{{ programacao.horario_saida|time:'H:i' }} · {{ rota.nome }}</span>
+    </nav>
+    <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="flex min-w-0 items-start gap-4">
+            <span class="flex h-16 w-20 shrink-0 flex-col items-center justify-center rounded-2xl {% if programacao.ativa %}bg-blue-700 text-white{% else %}bg-gray-200 text-gray-600{% endif %}">
+                <span class="text-xl font-bold leading-tight">{{ programacao.horario_saida|time:'H:i' }}</span>
+                <span class="text-[11px] font-semibold uppercase leading-tight opacity-80">saída</span>
+            </span>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">{{ rota.nome }}</h1>
+                    <span class="rounded-full px-2.5 py-0.5 text-xs font-bold {% if rota.sentido == 'ida' %}bg-emerald-100 text-emerald-800{% else %}bg-violet-100 text-violet-800{% endif %}">{{ rota.get_sentido_display }}</span>
+                    {% if not programacao.ativa %}<span class="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-bold text-gray-700">Inativa</span>{% endif %}
+                </div>
+                <p class="mt-1 text-sm text-gray-600">{{ programacao.dias_resumo }} · {{ programacao.get_turno_display }} · {{ programacao.duracao_minutos }} min de viagem</p>
+            </div>
+        </div>
+        <a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>
+    </header>
+
+    <div class="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div class="space-y-5">
+            {# Quem opera e quando. #}
+            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="titulo-operacao">
+                <h2 id="titulo-operacao" class="font-bold text-gray-900">Operação</h2>
+                <dl class="mt-4 grid gap-4 sm:grid-cols-2">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-bus"/></svg></span>
+                        <div class="min-w-0"><dt class="text-xs text-gray-500">Ônibus</dt><dd class="truncate font-semibold text-gray-900"><span class="font-mono">{{ programacao.veiculo.placa }}</span> · {{ programacao.veiculo.modelo }}</dd><dd class="text-xs text-gray-500">{{ programacao.veiculo.capacidade }} lugares</dd></div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-user"/></svg></span>
+                        <div class="min-w-0"><dt class="text-xs text-gray-500">Motorista</dt><dd class="truncate font-semibold text-gray-900">{{ programacao.motorista.usuario.get_full_name }}</dd><dd class="truncate text-xs text-gray-500">{{ programacao.motorista.usuario.email }}</dd></div>
+                    </div>
+                </dl>
+                <div class="mt-5">
+                    <p class="text-xs text-gray-500">Dias de operação</p>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">{% for numero, nome in programacao.DIAS_SEMANA %}<span class="flex h-8 w-10 items-center justify-center rounded-lg text-xs font-bold {% if numero in programacao.dias_semana %}bg-blue-600 text-white{% else %}bg-gray-100 text-gray-400{% endif %}" title="{{ nome }}{% if numero not in programacao.dias_semana %}: não opera{% endif %}">{{ nome|slice:':3' }}</span>{% endfor %}</div>
+                </div>
+                <details class="group mt-5 rounded-xl border border-gray-100">
+                    <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-gray-800">Paradas do trajeto ({{ paradas|length }})<span class="text-xs font-normal text-blue-700 group-open:hidden">Mostrar</span><span class="hidden text-xs font-normal text-blue-700 group-open:inline">Ocultar</span></summary>
+                    <ol class="space-y-1.5 border-t border-gray-100 px-4 py-3 text-sm">
+                        {% for parada in paradas %}<li class="flex items-center gap-2"><span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-800">{{ parada.ordem }}</span><span class="truncate text-gray-700">{{ parada.nome }}</span></li>{% endfor %}
+                    </ol>
+                </details>
+            </section>
+
+            {# Lotação: o trecho mais cheio de cada dia, comparado com os lugares do ônibus. #}
+            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="titulo-lotacao">
+                <h2 id="titulo-lotacao" class="font-bold text-gray-900">Lotação por dia</h2>
+                <p class="mt-0.5 text-sm text-gray-500">Alunos no trecho mais cheio, de {{ programacao.veiculo.capacidade }} lugares.</p>
+                <ul class="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {% for dia in dias %}
+                    <li class="rounded-xl bg-gray-50 p-3">
+                        <div class="flex items-baseline justify-between text-sm"><span class="font-semibold text-gray-800">{{ dia.nome }}</span><span class="text-gray-600"><strong class="text-gray-900">{{ dia.pico }}</strong>/{{ programacao.veiculo.capacidade }}</span></div>
+                        <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-200" role="img" aria-label="{{ dia.percentual }}% ocupado"><div class="h-full rounded-full {% if dia.percentual >= 100 %}bg-red-600{% elif dia.percentual >= 80 %}bg-amber-500{% else %}bg-blue-600{% endif %}" style="width:{{ dia.percentual }}%"></div></div>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </section>
+
+            <section class="rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-alunos">
+                <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
+                    <div><h2 id="titulo-alunos" class="font-bold text-gray-900">Alunos com reserva</h2><p class="text-sm text-gray-500">{{ alunos|length }} aluno{{ alunos|length|pluralize }}</p></div>
+                </div>
+                {% if alunos %}
+                <ul class="max-h-[26rem] divide-y divide-gray-100 overflow-y-auto">
+                    {% for item in alunos %}
+                    <li class="flex items-center gap-3 px-5 py-3">
+                        <span class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-700 text-sm font-bold text-white" aria-hidden="true">{{ item.aluno.nome|iniciais }}{% if item.aluno.foto_perfil %}<img src="{{ item.aluno.foto_perfil|miniatura }}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate font-semibold text-gray-900">{{ item.aluno.nome }}</p>
+                            <p class="truncate text-sm text-gray-600">Sobe em {{ item.sobe.nome }} · desce em {{ item.desce.nome }}</p>
+                        </div>
+                        <span class="hidden shrink-0 flex-wrap justify-end gap-1 sm:flex" aria-label="Dias reservados">{% for dia in item.dias_curtos %}<span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">{{ dia }}</span>{% endfor %}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="p-5 text-sm text-gray-500">Nenhum aluno tem reserva nesta programação.</p>
+                {% endif %}
+            </section>
+
+            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="titulo-proximas">
+                <h2 id="titulo-proximas" class="font-bold text-gray-900">Próximas viagens</h2>
+                {% if proximas %}
+                <ul class="mt-3 divide-y divide-gray-100 text-sm">
+                    {% for viagem in proximas %}
+                    <li class="flex items-center justify-between gap-3 py-2">
+                        <span class="min-w-0 text-gray-800"><span class="font-semibold">{{ viagem.dia_curto }}, {{ viagem.data|date:'d/m' }}</span> às {{ viagem.horario_saida|time:'H:i' }}{% if viagem.extra %} · extra{% endif %}{% if viagem.alterada %} · <span class="font-semibold text-amber-800" title="{{ viagem.motivo_alteracao }}">alterada: {{ viagem.veiculo_efetivo.placa }}, {{ viagem.motorista_efetivo.usuario.first_name }}</span>{% endif %}</span>
+                        <span class="flex shrink-0 items-center gap-2">
+                            <span class="rounded-full px-2.5 py-0.5 text-xs font-bold {% if viagem.status == 'cancelada' %}bg-gray-200 text-gray-700{% elif viagem.status == 'em_andamento' %}bg-green-100 text-green-800{% else %}bg-blue-50 text-blue-800{% endif %}">{{ viagem.get_status_display }}</span>
+                            {% if viagem.status == 'programada' %}<a href="{% url 'editar_viagem' viagem.pk %}?voltar={{ aqui|urlencode }}" class="rounded-md px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">Alterar</a>{% endif %}
+                        </span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}<p class="mt-2 text-sm text-gray-500">Nenhuma viagem programada a partir de hoje.</p>{% endif %}
+            </section>
+        </div>
+
+        <aside class="space-y-5 lg:sticky lg:top-24">
+            {% if programacao.ativa %}
+            {% if em_andamento %}<p class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">Há uma viagem desta programação em andamento. Ela termina com o ônibus e o motorista atuais; as trocas valem a partir da próxima.</p>{% endif %}
+
+            {# Troca de ônibus: os indisponíveis aparecem com o motivo, sem dar para escolher. #}
+            <form method="post" action="{% url 'trocar_onibus_programacao' programacao.pk %}" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" data-confirm-title="Trocar o ônibus?" data-confirm-message="O ônibus escolhido assume a programação a partir da próxima viagem. As reservas dos alunos continuam iguais.">
+                {% csrf_token %}
+                <fieldset>
+                    <legend class="font-bold text-gray-900">Trocar ônibus</legend>
+                    <p class="mt-0.5 text-sm text-gray-500">Para quando o ônibus atual não puder rodar. Os alunos e o motorista continuam; o motorista passa a poder dirigir o novo ônibus.</p>
+                    <div data-required-group class="mt-3 max-h-72 space-y-2 overflow-y-auto p-0.5">
+                        {% for item in onibus %}
+                        <label class="flex items-center gap-3 rounded-xl border p-3 transition {% if item.motivo %}cursor-not-allowed border-gray-100 bg-gray-50{% else %}cursor-pointer border-gray-200 hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% endif %}">
+                            <input type="radio" name="veiculo" value="{{ item.veiculo.pk }}" {% if item.motivo %}disabled{% endif %} class="h-4 w-4 shrink-0 accent-blue-600">
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-semibold {% if item.motivo %}text-gray-500{% else %}text-gray-900{% endif %}"><span class="font-mono">{{ item.veiculo.placa }}</span> · {{ item.veiculo.modelo }}</span>
+                                <span class="block text-xs {% if item.motivo %}text-amber-800{% else %}text-gray-500{% endif %}">{% if item.motivo %}{{ item.motivo }}{% else %}{{ item.veiculo.capacidade }} lugares · livre no horário{% endif %}</span>
+                            </span>
+                        </label>
+                        {% empty %}<p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">Não há outro ônibus ativo.</p>{% endfor %}
+                    </div>
+                </fieldset>
+                {% if onibus %}<button type="submit" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-bus"/></svg>Trocar ônibus</button>{% endif %}
+            </form>
+
+            <form method="post" action="{% url 'trocar_motorista_programacao' programacao.pk %}" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" data-confirm-title="Trocar o motorista?" data-confirm-message="O motorista escolhido assume a programação a partir da próxima viagem. Horário, trajeto, ônibus e reservas continuam iguais.">
+                {% csrf_token %}<input type="hidden" name="voltar" value="{{ aqui }}">
+                <fieldset>
+                    <legend class="font-bold text-gray-900">Trocar motorista</legend>
+                    <p class="mt-0.5 text-sm text-gray-500">Não muda nada para as famílias. Quem ainda não dirige este ônibus passa a ter autorização.</p>
+                    <div data-required-group class="mt-3 max-h-72 space-y-2 overflow-y-auto p-0.5">
+                        {% for item in motoristas %}
+                        <label class="flex items-center gap-3 rounded-xl border p-3 transition {% if item.motivo %}cursor-not-allowed border-gray-100 bg-gray-50{% else %}cursor-pointer border-gray-200 hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% endif %}">
+                            <input type="radio" name="motorista" value="{{ item.motorista.pk }}" {% if item.motivo %}disabled{% endif %} class="h-4 w-4 shrink-0 accent-blue-600">
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-semibold {% if item.motivo %}text-gray-500{% else %}text-gray-900{% endif %}">{{ item.motorista.usuario.get_full_name }}</span>
+                                <span class="block text-xs {% if item.motivo %}text-amber-800{% else %}text-gray-500{% endif %}">{% if item.motivo %}{{ item.motivo }}{% elif item.autorizado %}Já dirige este ônibus{% else %}Será autorizado neste ônibus{% endif %}</span>
+                            </span>
+                        </label>
+                        {% empty %}<p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">Não há outro motorista aprovado.</p>{% endfor %}
+                    </div>
+                </fieldset>
+                {% if motoristas %}<button type="submit" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-user"/></svg>Trocar motorista</button>{% endif %}
+            </form>
+            {% endif %}
+
+            <section class="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="titulo-situacao">
+                <h2 id="titulo-situacao" class="font-bold text-gray-900">{% if programacao.ativa %}Desativar programação{% else %}Reativar programação{% endif %}</h2>
+                {% url 'alterar_status_programacao' programacao.pk as url_status %}
+                {% url 'migrar_reservas_programacao' programacao.pk as url_migrar %}
+                {% include 'transporte/gestao/_desativar.html' with item=programacao tipo='programação' url=url_status ativo=programacao.ativa url_migrar=url_migrar voltar_migrar=aqui %}
+            </section>
+        </aside>
+    </div>
+</div>
+{% endwith %}
+{% endblock %}

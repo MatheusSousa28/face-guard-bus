@@ -39,18 +39,22 @@ def validar_disponibilidade_programacao(programacao):
     if not programacao.veiculo.motoristas_autorizados.filter(pk=programacao.motorista_id).exists():
         raise ValidationError({'motorista': 'O motorista não está autorizado para este ônibus.'})
 
+    conflito_de_horario(programacao)
+
+
+def programacao_em_conflito(programacao):
+    """Programação ativa que usa o mesmo ônibus ou motorista em horário sobreposto, se houver."""
     conflitos = ProgramacaoTransporte.objects.filter(
         ativa=True,
     ).filter(
         Q(veiculo_id=programacao.veiculo_id) | Q(motorista_id=programacao.motorista_id),
-    )
+    ).select_related('rota')
     if programacao.pk:
         conflitos = conflitos.exclude(pk=programacao.pk)
     intervalos_novos = _intervalos_programacao(programacao)
-
     for existente in conflitos:
         intervalos_existentes = _intervalos_programacao(existente)
-        sobrepoe = any(
+        if any(
             (dia_novo + deslocamento_novo) % 7 == (dia_existente + deslocamento_existente) % 7
             and inicio_novo < fim_existente
             and inicio_existente < fim_novo
@@ -58,16 +62,23 @@ def validar_disponibilidade_programacao(programacao):
             for dia_existente in existente.dias_semana
             for deslocamento_novo, inicio_novo, fim_novo in intervalos_novos
             for deslocamento_existente, inicio_existente, fim_existente in intervalos_existentes
-        )
-        if not sobrepoe:
-            continue
-        if existente.veiculo_id == programacao.veiculo_id:
-            raise ValidationError(
-                f'O ônibus já está reservado na programação {existente} durante esse horário.'
-            )
+        ):
+            return existente
+    return None
+
+
+def conflito_de_horario(programacao):
+    """Impede que o ônibus ou o motorista estejam em duas programações ao mesmo tempo."""
+    existente = programacao_em_conflito(programacao)
+    if existente is None:
+        return
+    if existente.veiculo_id == programacao.veiculo_id:
         raise ValidationError(
-            f'O motorista já está reservado na programação {existente} durante esse horário.'
+            f'O ônibus já está reservado na programação {existente} durante esse horário.'
         )
+    raise ValidationError(
+        f'O motorista já está reservado na programação {existente} durante esse horário.'
+    )
 
 
 def calcular_ocupacao_trechos(programacao, dia_semana):
@@ -205,19 +216,26 @@ def gerar_viagens_programadas(data_inicio, data_fim=None):
     return novas
 
 
-def validar_conflito_viagem(programacao, data_viagem, horario_saida, excluding=None):
+def validar_conflito_viagem(programacao, data_viagem, horario_saida, excluding=None,
+                            veiculo_id=None, motorista_id=None, rotulo='A viagem extra'):
+    """Impede o mesmo ônibus ou motorista em duas viagens do dia ao mesmo tempo.
+
+    Vale o ônibus e o motorista de cada viagem no dia, inclusive os trocados só naquela data.
+    """
+    veiculo_id = veiculo_id or programacao.veiculo_id
+    motorista_id = motorista_id or programacao.motorista_id
     inicio = datetime.combine(data_viagem, horario_saida)
     fim = inicio + timedelta(minutes=programacao.duracao_minutos)
     viagens = Viagem.objects.filter(
         data=data_viagem,
         status__in=(Viagem.STATUS_PROGRAMADA, Viagem.STATUS_EM_ANDAMENTO),
-    ).select_related('programacao__veiculo', 'programacao__motorista')
+    ).select_related('programacao')
     if excluding is not None:
         viagens = viagens.exclude(pk=excluding.pk)
     for viagem in viagens:
         mesmo_recurso = (
-            viagem.programacao.veiculo_id == programacao.veiculo_id
-            or viagem.programacao.motorista_id == programacao.motorista_id
+            viagem.veiculo_efetivo_id == veiculo_id
+            or viagem.motorista_efetivo_id == motorista_id
         )
         if not mesmo_recurso:
             continue
@@ -226,9 +244,9 @@ def validar_conflito_viagem(programacao, data_viagem, horario_saida, excluding=N
             minutes=viagem.programacao.duracao_minutos,
         )
         if inicio < fim_existente and inicio_existente < fim:
-            recurso = 'ônibus' if viagem.programacao.veiculo_id == programacao.veiculo_id else 'motorista'
+            recurso = 'ônibus' if viagem.veiculo_efetivo_id == veiculo_id else 'motorista'
             raise ValidationError(
-                f'A viagem extra conflita com outra viagem programada para o mesmo {recurso}.'
+                f'{rotulo} conflita com outra viagem programada para o mesmo {recurso}.'
             )
 
 

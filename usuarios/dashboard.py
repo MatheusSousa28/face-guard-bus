@@ -11,32 +11,22 @@ from usuarios.models import Motorista, Responsavel
 
 
 def alertas_recentes_dashboard(limite=5):
-    """Faces desconhecidas e saídas de rota, da mais recente para a mais antiga."""
-    faces = Evento.objects.filter(tipo='desconhecido').select_related(
-        'rota__veiculo',
-    ).order_by('-data_hora', '-pk')[:limite]
-    desvios = OcorrenciaTransporte.objects.filter(
-        tipo=OcorrenciaTransporte.TIPO_DESVIO,
-    ).select_related('viagem__programacao__veiculo').order_by('-criada_em', '-pk')[:limite]
-    alertas = [
+    """Saídas de trajeto e embarques sem reserva, do mais recente para o mais antigo."""
+    ocorrencias = OcorrenciaTransporte.objects.filter(
+        tipo__in=(OcorrenciaTransporte.TIPO_DESVIO, OcorrenciaTransporte.TIPO_SEM_RESERVA),
+    ).select_related('viagem__programacao__veiculo', 'viagem__veiculo', 'aluno').order_by('-criada_em', '-pk')[:limite]
+    return [
         {
-            'tipo': 'face',
-            'titulo': 'Face não identificada',
-            'veiculo': evento.rota.veiculo if evento.rota else None,
-            'data_hora': evento.data_hora,
-            'rota_id': evento.rota_id,
-        }
-        for evento in faces
-    ] + [
-        {
-            'tipo': 'desvio',
-            'titulo': 'Ônibus fora do trajeto',
-            'veiculo': ocorrencia.viagem.programacao.veiculo,
+            'tipo': ocorrencia.tipo,
+            'titulo': 'Ônibus fora do trajeto' if ocorrencia.tipo == OcorrenciaTransporte.TIPO_DESVIO
+            else f'Embarque sem reserva · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id
+            else 'Embarque sem reserva',
+            'veiculo': ocorrencia.viagem.veiculo_efetivo,
             'data_hora': ocorrencia.criada_em,
+            'busca': ocorrencia.aluno.nome if ocorrencia.aluno_id else ocorrencia.viagem.veiculo_efetivo.placa,
         }
-        for ocorrencia in desvios
+        for ocorrencia in ocorrencias
     ]
-    return sorted(alertas, key=lambda alerta: alerta['data_hora'], reverse=True)[:limite]
 
 
 def contexto_dashboard_instituicao():
@@ -58,13 +48,12 @@ def contexto_dashboard_instituicao():
     )
 
     ultimo_evento_por_rota_aluno = Evento.objects.filter(
-        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'), autorizado=True,
+        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
     ).order_by('-data_hora', '-pk').values('pk')[:1]
     alunos_a_bordo = Evento.objects.filter(
         rota__ativa=True,
         aluno__isnull=False,
         aluno__deleted_at__isnull=True,
-        autorizado=True,
     ).annotate(ultimo_evento=Subquery(ultimo_evento_por_rota_aluno)).filter(
         pk=F('ultimo_evento'), tipo='embarque',
     ).values('aluno_id').distinct().count()
@@ -106,12 +95,12 @@ def contexto_dashboard_instituicao():
 def contexto_dashboard_responsavel(responsavel):
     """Dados e eventos limitados aos alunos do responsável autenticado."""
     ultimo_evento = Evento.objects.filter(
-        aluno_id=OuterRef('pk'), autorizado=True,
-    ).exclude(tipo='desconhecido').order_by('-data_hora', '-pk')
+        aluno_id=OuterRef('pk'),
+    ).order_by('-data_hora', '-pk')
     evento_em_rota_ativa = Evento.objects.filter(
-        aluno_id=OuterRef('pk'), autorizado=True,
+        aluno_id=OuterRef('pk'),
         rota__ativa=True, rota__interrompida=False,
-    ).exclude(tipo='desconhecido').order_by('-data_hora', '-pk')
+    ).order_by('-data_hora', '-pk')
 
     alunos = list(
         Aluno.objects.filter(responsavel=responsavel, deleted_at__isnull=True)
@@ -147,7 +136,6 @@ def tendencia_eventos_dashboard(dias=7):
         data_hora__gte=inicio_ts,
         data_hora__lt=fim_ts,
         tipo__in=('embarque', 'desembarque'),
-        autorizado=True,
     ).annotate(
         dia=TruncDate('data_hora', tzinfo=timezone.get_current_timezone()),
     ).values('dia', 'tipo').annotate(

@@ -595,12 +595,13 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.client.force_login(self.instituicao)
         url = reverse('painel_gestao_transporte')
 
-        # O painel gera as viagens da semana antes de contar.
-        livre = self.client.get(url, {'aba': 'programacoes'})
+        # O painel gera as viagens da semana; a tela da programação mostra o impacto.
+        self.client.get(url, {'aba': 'programacoes'})
+        livre = self.client.get(reverse('programacao_detalhe', args=[self.programacao.pk]))
         futuras = Viagem.objects.filter(
             programacao=self.programacao, data__gte=hoje, status=Viagem.STATUS_PROGRAMADA,
         ).count()
-        item = next(p for p in livre.context['pagina'] if p.pk == self.programacao.pk)
+        item = livre.context['programacao']
         self.assertGreater(futuras, 0)
         self.assertEqual((item.viagens_futuras, item.alunos_reservados), (futuras, 0))
         self.assertContains(livre, f'{futuras} viagens programadas a partir de hoje serão canceladas.')
@@ -610,6 +611,8 @@ class GestaoProgramacaoTransporteTests(TestCase):
         trajeto = next(r for r in bloqueada.context['pagina'] if r.pk == self.programacao.rota_id)
         self.assertEqual(trajeto.alunos_reservados, 1)
         self.assertContains(bloqueada, 'Não é possível desativar agora')
+        # No trajeto, cada programação com alunos leva à migração, sem as do mesmo trajeto.
+        self.assertContains(bloqueada, reverse('migrar_reservas_programacao', args=[self.programacao.pk]) + '?de_trajeto=1')
 
     def test_marcar_todas_as_ocorrencias_como_vistas(self):
         viagem = Viagem.objects.create(
@@ -720,7 +723,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
 
         alertas = contexto_dashboard_instituicao()['alertas_recentes']
 
-        self.assertEqual([alerta['tipo'] for alerta in alertas], ['desvio'])
+        self.assertEqual([alerta['tipo'] for alerta in alertas], ['desvio_rota'])
         self.assertEqual(alertas[0]['veiculo'], self.programacao.veiculo)
 
     def test_justificativa_de_ocorrencia_so_e_permitida_ao_motorista_escalado(self):
@@ -766,7 +769,8 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.assertContains(lista, f'Ponto {self.parada_a.ordem}: </span>{self.parada_a.nome}')
         self.assertContains(lista, f'Ponto {self.parada_b.ordem}: </span>{self.parada_b.nome}')
         self.assertContains(lista, 'do ponto previsto')
-        self.assertContains(lista, f'?rota={execucao.pk}&amp;ocorrencia={ocorrencia.pk}')
+        # Só o desvio de rota abre o mapa; as demais são para ciência da instituição.
+        self.assertNotContains(lista, f'?rota={execucao.pk}&amp;ocorrencia={ocorrencia.pk}')
         self.assertContains(lista, 'Marcar como lida')
 
         dados = self.client.get(
@@ -780,6 +784,82 @@ class GestaoProgramacaoTransporteTests(TestCase):
             reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': execucao.pk, 'ocorrencia': ocorrencia.pk + 99},
         ).json()
         self.assertIsNone(outra['ocorrencia'])
+
+    def test_aluno_reconhecido_sem_reserva_embarca_e_gera_ocorrencia_com_a_viagem_reservada(self):
+        dia = timezone.localdate().weekday()
+        self.programacao.dias_semana = [dia]
+        self.programacao.save(update_fields=['dias_semana'])
+        outro_veiculo = Veiculo.objects.create(modelo='Outro', capacidade=10, placa='OUT1234', cor='Branco')
+        outro_motorista = Motorista.objects.create(
+            usuario=Usuario.objects.create_user(
+                username='outro-mot@example.test', email='outro-mot@example.test', password='SenhaForte123!',
+            ),
+            cpf='99988877766',
+        )
+        outro_veiculo.motoristas_autorizados.add(outro_motorista)
+        outra_programacao = ProgramacaoTransporte.objects.create(
+            veiculo=outro_veiculo, rota=self.rota, motorista=outro_motorista,
+            turno=ProgramacaoTransporte.TURNO_MANHA, horario_saida=time(9, 0),
+            duracao_minutos=60, dias_semana=[dia],
+        )
+        criar_vinculo_transporte(
+            aluno=self.aluno_b, programacao=outra_programacao, dia_semana=dia,
+            ponto_embarque=self.parada_a, ponto_desembarque=self.parada_d,
+        )
+        self.aluno_b.dados_faciais = json.dumps([0.2] * 128)
+        self.aluno_b.save(update_fields=['dados_faciais'])
+        reservada = Viagem.objects.create(
+            programacao=outra_programacao, data=timezone.localdate(), horario_saida=time(9, 0),
+        )
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=timezone.localdate(), horario_saida=time(7, 0),
+        )
+        execucao = Rota.objects.create(
+            veiculo=self.veiculo, motorista=self.motorista, viagem=viagem,
+            inicio=timezone.now(), ativa=True,
+        )
+        Localizacao.objects.create(
+            rota=execucao, latitude=self.parada_b.latitude, longitude=self.parada_b.longitude,
+        )
+        self.client.force_login(self.motorista_usuario)
+        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'teste').decode('ascii')
+
+        with patch('transporte.views.face_recognition.load_image_file'), \
+             patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
+             patch('transporte.views.face_recognition.compare_faces', return_value=[True]):
+            embarque = self.client.post(
+                reverse('api_reconhecimento'), data=json.dumps({'imagem': captura}),
+                content_type='application/json',
+            ).json()
+            Evento.objects.filter(rota=execucao).update(data_hora=timezone.now() - timedelta(seconds=15))
+            desembarque = self.client.post(
+                reverse('api_reconhecimento'), data=json.dumps({'imagem': captura}),
+                content_type='application/json',
+            ).json()
+
+        self.assertEqual((embarque['status'], embarque['tipo'], embarque['aluno']), ('sem_reserva', 'embarque', 'Aluno B'))
+        self.assertEqual((desembarque['status'], desembarque['tipo']), ('sem_reserva', 'desembarque'))
+        self.assertEqual(
+            list(Evento.objects.filter(rota=execucao).order_by('data_hora', 'pk').values_list('tipo', 'autorizado')),
+            [('embarque', False), ('desembarque', False)],
+        )
+        # Uma ocorrência só, no embarque, com a viagem que ele deveria ter pegado.
+        ocorrencia = OcorrenciaTransporte.objects.get(viagem=viagem)
+        self.assertEqual(ocorrencia.tipo, OcorrenciaTransporte.TIPO_SEM_RESERVA)
+        self.assertEqual(ocorrencia.aluno, self.aluno_b)
+        self.assertEqual(ocorrencia.viagem_reservada, reservada)
+        self.assertEqual(ocorrencia.parada_prevista, self.parada_a)
+        self.assertEqual(ocorrencia.parada_detectada, self.parada_b)
+        self.assertTrue(ocorrencia.alerta_instituicao)
+
+        self.client.force_login(self.instituicao)
+        lista = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'ocorrencias'})
+        self.assertContains(lista, 'Embarque sem reserva')
+        self.assertContains(lista, 'Viagem reservada para o dia')
+        self.assertContains(lista, 'saída 09:00')
+        self.assertContains(lista, 'OUT1234')
+        self.assertContains(lista, 'Embarcou em Ponto B')
+        self.assertNotContains(lista, 'Ver a viagem no mapa')
 
     def test_reconhecimento_registra_divergencia_e_alerta_na_terceira_ocorrencia(self):
         dia = timezone.localdate().weekday()

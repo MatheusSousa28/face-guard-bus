@@ -7,7 +7,6 @@ class Evento(models.Model):
     TIPO_EVENTO_CHOICES = (
         ('embarque', 'Embarque'),
         ('desembarque', 'Desembarque'),
-        ('desconhecido', 'Face Desconhecida'), #caso a imagem facial do aluno não seja reconhecida
     )
     data_hora = models.DateTimeField(auto_now_add=True)
     
@@ -17,7 +16,7 @@ class Evento(models.Model):
         Viagem, on_delete=models.SET_NULL, null=True, blank=True, related_name='eventos',
     )
     
-    #aluno reconhecido. Se o tipo for 'desconhecido', este campo pode ficar nulo.
+    #aluno reconhecido.
     aluno = models.ForeignKey(Aluno, on_delete=models.CASCADE, null=True, blank=True, related_name='eventos')
     
     tipo = models.CharField(max_length=20, choices=TIPO_EVENTO_CHOICES)
@@ -25,7 +24,7 @@ class Evento(models.Model):
     #para salvar a foto que a câmera tirou no momento
     foto_capturada = models.ImageField(upload_to='capturas_camera/', null=True, blank=True)
     
-    #flag para saber se o embarque foi autorizado
+    #falso quando o aluno passou pela câmera numa viagem em que não tinha reserva
     autorizado = models.BooleanField(default=False)
     parada_prevista = models.ForeignKey(
         ParadaRota, on_delete=models.SET_NULL, null=True, blank=True,
@@ -51,9 +50,9 @@ class OcorrenciaTransporte(models.Model):
     TIPO_DESVIO = 'desvio_rota'
     TIPO_EMBARQUE_DIVERGENTE = 'embarque_divergente'
     TIPO_DESEMBARQUE_DIVERGENTE = 'desembarque_divergente'
-    TIPO_FACE = 'face_desconhecida'
+    TIPO_SEM_RESERVA = 'embarque_sem_reserva'
     TIPOS = (
-        (TIPO_FACE, 'Face não reconhecida'),
+        (TIPO_SEM_RESERVA, 'Embarque sem reserva'),
         (TIPO_EMBARQUE_DIVERGENTE, 'Embarque em ponto diferente do previsto'),
         (TIPO_DESEMBARQUE_DIVERGENTE, 'Desembarque em ponto diferente do previsto'),
         (TIPO_DESVIO, 'Desvio de rota'),
@@ -76,6 +75,10 @@ class OcorrenciaTransporte(models.Model):
     parada_detectada = models.ForeignKey(
         ParadaRota, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='ocorrencias_detectadas',
+    )
+    # No embarque sem reserva: a viagem que o aluno tinha reservada no mesmo dia e sentido.
+    viagem_reservada = models.ForeignKey(
+        Viagem, on_delete=models.SET_NULL, null=True, blank=True, related_name='ocorrencias_reserva',
     )
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)

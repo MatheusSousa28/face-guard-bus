@@ -112,12 +112,25 @@ def montar_opcoes(com_vagas=True, ignorar_aluno=None):
     return {'programacoes': dados, 'pontos': pontos, 'trajetos': trajetos}
 
 
-def local_da_escola(ignorar_rota=None):
-    """Local da escola: o fim dos trajetos de ida e o começo dos de volta.
+def local_da_escola():
+    """Local da escola: o registro LocalEscola ou, antes de existir, o deduzido dos trajetos.
 
-    A instituição não guarda endereço; o ponto em que mais trajetos encostam (num raio de
-    MESMO_PONTO_METROS) é a escola. Sem trajetos, devolve None.
+    A primeira vez que dá para deduzir, o local é gravado; dali em diante só muda pela
+    tela "Local da escola". Sem registro nem trajetos, devolve None.
     """
+    from .models import LocalEscola
+    registro = LocalEscola.atual()
+    if registro is None:
+        deduzido = deduzir_local_da_escola()
+        if deduzido is None:
+            return None
+        registro = LocalEscola(nome=deduzido['nome'], latitude=round(deduzido['lat'], 6), longitude=round(deduzido['lng'], 6))
+        registro.save()
+    return {'nome': registro.nome, 'lat': float(registro.latitude), 'lng': float(registro.longitude)}
+
+
+def deduzir_local_da_escola(ignorar_rota=None):
+    """O ponto em que mais trajetos encostam (fim das idas, começo das voltas), num raio de MESMO_PONTO_METROS."""
     from .models import RotaPlanejada
     pontas = []
     rotas = RotaPlanejada.objects.prefetch_related('paradas')

@@ -77,8 +77,12 @@
                 status.textContent = result.mensagem || 'Não foi possível registrar o evento.';
             } else if (result.status === 'sucesso') {
                 status.textContent = `${result.tipo}: ${result.aluno} — registrado.`;
+            } else if (result.status === 'sem_reserva') {
+                status.textContent = result.tipo === 'embarque'
+                    ? `${result.aluno} não tem reserva nesta viagem. Embarque registrado e instituição avisada.`
+                    : `${result.aluno}: desembarque registrado.`;
             } else if (result.status === 'desconhecido') {
-                status.textContent = 'Face não reconhecida. O alerta demonstrativo foi registrado para a instituição.';
+                status.textContent = 'Rosto não reconhecido. Ajuste a posição e tente novamente.';
             } else if (result.status === 'carencia') {
                 status.textContent = `${result.aluno}: aguarde alguns segundos antes de capturar novamente.`;
             } else if (result.status === 'nenhum_rosto') {

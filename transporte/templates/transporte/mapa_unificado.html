@@ -197,7 +197,6 @@
     </div>
     <section id="detalhes-rota" data-recolhido class="route-detail-card mt-4 scroll-mt-24 hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm"></section>
     {% if user.instituicao or user.is_superuser %}
-    <div id="alertas-rota" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"></div>
     {% endif %}
 </div>
 <dialog id="imagens-revisao" class="m-auto w-[min(48rem,94vw)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/80" aria-labelledby="imagens-revisao-titulo">
@@ -243,6 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // O trajeto previsto fica por baixo: só aparece onde o caminho percorrido não o cobre.
     mapa.createPane('previsto').style.zIndex=385;
     mapa.createPane('trajeto').style.zIndex=390;
+    mapa.createPane('desvio').style.zIndex=392;
     mapa.createPane('setas').style.zIndex=395;
     const layerArrows=L.layerGroup().addTo(mapa);
     const layerUser=L.layerGroup().addTo(mapa);
@@ -591,7 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('vazio-ativas').classList.toggle('hidden',!semAtivas);
         $('vazio-historico').classList.toggle('hidden',!semHistorico);
         $('vazio-historico').classList.toggle('flex',semHistorico);
-        ['indicadores','monitoring-layout','detalhes-rota','alertas-rota'].forEach(id=>{
+        ['indicadores','monitoring-layout','detalhes-rota'].forEach(id=>{
             if($(id))$(id).style.display=semHistorico?'none':'';
         });
         if(semAtivas){$('lista-rotas').innerHTML='';$('mensagem-mapa').textContent='';}
@@ -1016,24 +1016,23 @@ document.addEventListener('DOMContentLoaded', () => {
         for(let i=from;i<line.length;i++){const d=distanceMeters(point,line[i]);if(d<distance){distance=d;best=i;}}
         return {index:best,distance};
     }
-    // Trechos previstos que o ônibus deixou de seguir: de onde saiu até onde voltou (ou até onde está).
-    function skippedStretches(planned,path,tolerance) {
+    // Partes do percurso feito que ficaram fora do corredor do trajeto previsto. Cada parte
+    // começa e termina no último ponto ainda dentro do corredor, para a linha sair do trajeto e voltar a ele.
+    function offRouteStretches(planned,path,tolerance) {
         const stretches=[];
-        let exit=0, off=[];
-        const close=end=>{if(off.length>1&&end>exit)stretches.push(planned.slice(exit,end+1));off=[];};
-        path.forEach(point=>{
-            // Procura primeiro adiante, para não confundir ida e volta pela mesma rua.
-            let i=exit;
-            while(i<planned.length&&distanceMeters(point,planned[i])>tolerance)i++;
-            if(i===planned.length){
-                if(nearestIndex(point,planned).distance>tolerance)off.push(point);
-                return;
+        let current=null;
+        path.forEach((point,index)=>{
+            const off=nearestIndex(point,planned).distance>tolerance;
+            if(off){
+                if(!current)current=index>0?[path[index-1]]:[];
+                current.push(point);
+            }else if(current){
+                current.push(point);
+                if(current.length>2)stretches.push(current);
+                current=null;
             }
-            while(i+1<planned.length&&distanceMeters(point,planned[i+1])<=distanceMeters(point,planned[i]))i++;
-            close(i);
-            exit=i;
         });
-        if(off.length)close(nearestIndex(off[off.length-1],planned,exit).index);
+        if(current&&current.length>1)stretches.push(current);
         return stretches;
     }
     function drawPlanned(data) {
@@ -1045,15 +1044,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // Contorno claro para o tracejado aparecer sobre o satélite.
         line(path,'#fff',5,true);
         line(path,'#111827',2.5,true);
-        const stretches=skippedStretches(planned,traveled,data.tolerancia_trajeto_metros||80), red=new Set(stretches.flat());
-        // A legenda só cita o tracejado escuro se ele sobrar visível fora do percorrido e do vermelho.
-        if(planned.some(point=>!red.has(point)&&(!traveled.length||nearestIndex(point,traveled).distance>25)))kinds.add('planned');
-        stretches.forEach(stretch=>{
+        // A legenda só cita o tracejado escuro se ele sobrar visível fora do percorrido.
+        if(planned.some(point=>!traveled.length||nearestIndex(point,traveled).distance>25))kinds.add('planned');
+        offRouteStretches(planned,traveled,data.tolerancia_trajeto_metros||80).forEach(stretch=>{
             const points=stretch.map(point=>[point.latitude,point.longitude]);
-            // Borda branca contínua para o vermelho se destacar mesmo sobre fundo vermelho.
-            line(points,'#fff',7,false);
-            line(points,'#dc2626',4,true);
-            kinds.add('skipped');
+            // Borda branca para o vermelho se destacar sobre o satélite e sobre a cor da viagem.
+            L.polyline(points,{pane:'desvio',color:'#fff',weight:10,opacity:1,interactive:false}).addTo(plannedLayer);
+            L.polyline(points,{pane:'desvio',color:'#dc2626',weight:6,opacity:1,interactive:false,lineCap:'round',lineJoin:'round'}).addTo(plannedLayer);
+            kinds.add('offroute');
         });
         return kinds;
     }
@@ -1207,7 +1205,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const embarque=o.tipo==='embarque_divergente', desembarque=o.tipo==='desembarque_divergente';
         return {
             previsto:embarque?'Embarque previsto':desembarque?'Desembarque previsto':'Ponto previsto',
-            real:embarque?'Embarcou aqui':desembarque?'Desembarcou aqui':o.tipo==='face_desconhecida'?'Face não reconhecida aqui':'Desvio registrado aqui',
+            real:embarque?'Embarcou aqui':desembarque?'Desembarcou aqui':o.tipo==='embarque_sem_reserva'?'Embarcou sem reserva aqui':'Desvio registrado aqui',
         };
     }
     function drawOccurrence(data) {
@@ -1296,7 +1294,7 @@ document.addEventListener('DOMContentLoaded', () => {
             route.push(item(arrowSvg(arrowStyle(color)),'Sentido do ônibus','.gps-seta'));
         }
         if(kinds.has('planned'))route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>','Trajeto previsto'));
-        if(kinds.has('skipped'))route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>','Trecho não seguido (desvio)'));
+        if(kinds.has('offroute'))route.push(item('<i class="h-1.5 w-7 rounded bg-red-600"></i>','Percurso fora do trajeto (desvio)'));
         if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(data.rota.id)))route.push(item(busSymbol(color),'Ônibus','.fleet-bus-pin'));
         const occurrence=data.ocorrencia?occurrenceTexts(data.ocorrencia):null;
         const occurrenceItems=occurrence?[
@@ -1364,8 +1362,7 @@ document.addEventListener('DOMContentLoaded', () => {
          ${reviewSection(r.revisao)}
          <div class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">${avatar(r.motorista_foto,r.motorista,'h-12 w-12')}<div><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Motorista</p><p class="font-semibold text-slate-900">${safe(r.motorista)}</p></div><div class="ml-auto grid grid-cols-2 gap-x-5 gap-y-1 text-xs sm:grid-cols-3"><span class="inline-flex items-center gap-1">${ico('clock','h-3.5 w-3.5')} ${safe(r.inicio||'Início n/d')}</span><span class="inline-flex items-center gap-1">${ico('hourglass','h-3.5 w-3.5')} ${duration(r.duracao_segundos)}</span><span data-selected-gps-status class="inline-flex items-center gap-1">${ico('signal','h-3.5 w-3.5')} ${gpsLabel(r)}</span><span class="inline-flex items-center gap-1">${ico('flag','h-3.5 w-3.5')} ${safe(r.fim||'Em andamento')}</span></div>${r.ativa&&!r.interrompida?`<div class="flex w-full items-center gap-3 border-t border-slate-200 pt-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico('flag')}</span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Chegada estimada ao destino</p><p data-eta="${r.id}" class="break-words text-sm font-semibold text-slate-900">${arrivalAtDestination(data)}</p></div></div>`:''}</div>
           <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">${[['user-plus','Embarques',r.embarques,'#1e3a8a','registros'],['user-minus','Desembarques',r.desembarques,'#1d4ed8','registros'],['users','A bordo',`${r.passageiros_presentes ?? board.length}/${maximumCapacity}`,'#0ea5e9','presentes / capacidade máxima'],['ticket','Vagas reservadas',`${r.vagas_reservadas ?? 0}/${maximumCapacity}`,'#3b82f6','vínculos / capacidade máxima'],['child','Alunos na execução',r.total_alunos,'#0369a1','alunos únicos com eventos']].map(([icon,label,value,accent,description])=>`<article class="rounded-xl border border-gray-100 border-b-4 bg-white p-3 shadow-sm" style="border-bottom-color:${accent}"><div class="flex items-center justify-between"><span class="text-xs text-gray-500">${label}</span><span class="text-gray-500">${ico(icon,'h-4 w-4')}</span></div><p class="mt-1 text-xl font-bold">${value}</p><p class="mt-0.5 text-[10px] text-gray-500">${description}</p></article>`).join('')}</div>
-        ${detailTabsHtml(currentDetailTabs)}
-        ${r.ocorrencias?`<p class="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">${r.ocorrencias} ocorrência(s) de face desconhecida registradas.</p>`:''}`;
+        ${detailTabsHtml(currentDetailTabs)}`;
         const segments=$('detalhes-rota').querySelector('[data-trechos]');
         if(segments)segments.scrollTop=segmentsScroll;
         if(sameRoute)$('detalhes-rota').querySelectorAll('[data-lista-aba]').forEach(box=>{const list=box.querySelector('.lista-aba-itens');if(list)list.scrollTop=listScroll.get(box.dataset.listaAba)||0;});
@@ -1389,8 +1386,6 @@ document.addEventListener('DOMContentLoaded', () => {
             b.classList.toggle('bg-blue-50',isSelected);
             b.classList.toggle('shadow-sm',isSelected);
         });
-        const alert = $('alertas-rota');
-        if(alert){alert.classList.toggle('hidden',!data.alertas.length);alert.innerHTML=data.alertas.length?`<strong>Alertas de face desconhecida</strong><ul class="mt-2 list-disc pl-5">${data.alertas.map(a=>`<li>Captura às ${safe(a.hora)}</li>`).join('')}</ul>`:'';}
     }
     let reviewImages=[];
     function reviewSection(review) {
@@ -1864,7 +1859,6 @@ document.addEventListener('DOMContentLoaded', () => {
         layerBuses.clearLayers();
         $('detalhes-rota').classList.add('hidden');
         $('legenda-mapa').innerHTML='';
-        $('alertas-rota')?.classList.add('hidden');
         clearRouteLayers();
         counters.route++;
         lastSelectedRouteData=null;

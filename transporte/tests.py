@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from alunos.models import Aluno
-from monitoramento.models import Evento
+from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte.models import Localizacao, Rota, Veiculo
 from usuarios.monitoramento import tempo_decorrido_pt
 from usuarios.models import Instituicao, Motorista, Responsavel
@@ -909,7 +909,7 @@ class TransporteFluxosTests(TestCase):
             ['desembarque', 'embarque'],
         )
 
-    def test_reconhecimento_de_face_desconhecida_cria_alerta_sem_salvar_imagem(self):
+    def test_rosto_nao_reconhecido_so_avisa_a_camera_sem_registrar_nada(self):
         rota = self.criar_rota()
         self.client.force_login(self.motorista_usuario)
         captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
@@ -921,9 +921,9 @@ class TransporteFluxosTests(TestCase):
                 content_type='application/json',
             )
 
-        evento = Evento.objects.get(rota=rota, tipo='desconhecido')
         self.assertEqual(response.json()['status'], 'desconhecido')
-        self.assertFalse(evento.foto_capturada)
+        self.assertFalse(Evento.objects.filter(rota=rota).exists())
+        self.assertFalse(OcorrenciaTransporte.objects.exists())
 
     def test_reconhecimento_rejeita_captura_com_multiplos_rostos(self):
         rota = self.criar_rota()
@@ -955,7 +955,7 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(len(payload['eventos']), 1)
         self.assertEqual(payload['eventos'][0]['aluno'], self.aluno.nome)
 
-    def test_instituicao_ve_alerta_desconhecido_e_parada_estimada(self):
+    def test_instituicao_ve_parada_estimada(self):
         rota = self.criar_rota()
         inicio = timezone.now() - timedelta(minutes=6)
         Rota.objects.filter(pk=rota.pk).update(inicio=inicio)
@@ -966,14 +966,12 @@ class TransporteFluxosTests(TestCase):
             Localizacao.objects.filter(pk=ponto.pk).update(
                 timestamp=inicio + timedelta(minutes=minuto)
             )
-        Evento.objects.create(rota=rota, tipo='desconhecido', autorizado=False)
         self.client.force_login(self.instituicao_usuario)
 
         response = self.client.get(reverse('api_mapa_unificado'), {'rota': rota.id})
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual(len(payload['alertas']), 1)
         self.assertEqual(len(payload['paradas']), 1)
         self.assertEqual(payload['paradas'][0]['duracao_minutos'], 4)
 

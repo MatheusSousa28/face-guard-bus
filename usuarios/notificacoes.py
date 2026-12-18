@@ -131,10 +131,10 @@ def _desejadas_da_instituicao(agora):
 
     ocorrencias = OcorrenciaTransporte.objects.filter(
         alerta_instituicao=True, criada_em__gte=limite,
-    ).select_related('viagem__programacao__veiculo', 'aluno')
+    ).select_related('viagem__programacao__veiculo', 'viagem__veiculo', 'aluno')
     gestao = reverse('painel_gestao_transporte')
     for ocorrencia in ocorrencias:
-        veiculo = ocorrencia.viagem.programacao.veiculo if ocorrencia.viagem_id else None
+        veiculo = ocorrencia.viagem.veiculo_efetivo if ocorrencia.viagem_id else None
         yield {
             'chave': f'ocorrencia:{ocorrencia.pk}', 'categoria': 'ocorrencias', 'nivel': 'importante',
             'titulo': ocorrencia.get_tipo_display() + (f' · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id else ''),
@@ -149,10 +149,10 @@ def _desejadas_da_instituicao(agora):
 def _alunos_a_bordo(responsavel, limite):
     """Viagens interrompidas em que algum aluno do responsável estava a bordo, com os nomes."""
     ultimo_na_rota = Evento.objects.filter(
-        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'), autorizado=True,
-    ).exclude(tipo='desconhecido').order_by('-data_hora', '-pk').values('pk')[:1]
+        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
+    ).order_by('-data_hora', '-pk').values('pk')[:1]
     eventos = Evento.objects.filter(
-        aluno__responsavel=responsavel, tipo='embarque', autorizado=True, rota__interrompida=True,
+        aluno__responsavel=responsavel, tipo='embarque', rota__interrompida=True,
     ).filter(
         Q(rota__ativa=True) | Q(rota__interrompida_em__gte=limite) | Q(rota__resolvida_em__gte=limite),
     ).annotate(ultimo=Subquery(ultimo_na_rota)).filter(pk=F('ultimo')).values_list('rota_id', 'aluno__nome')
@@ -316,3 +316,25 @@ def cadastros_pendentes():
         Aluno.objects.filter(is_aprovado=False, deleted_at__isnull=True).count()
         + Responsavel.objects.filter(usuario__is_aprovado=False, deleted_at__isnull=True).count()
     )
+
+
+def avisar_responsaveis(avisos, chave, agora=None):
+    """Grava avisos avulsos para as famílias, como a troca de linha de um aluno.
+
+    ``avisos`` é uma lista de (aluno, título, mensagem). Eles não nascem do estado do
+    sistema, então a sincronização não os recria nem os apaga; somem com a retenção.
+    """
+    agora = agora or timezone.now()
+    novas = []
+    for aluno, titulo, mensagem in avisos:
+        if not aluno.responsavel_id:
+            continue
+        novas.append(Notificacao(
+            chave=f'{chave}:{aluno.pk}:{agora.timestamp():.6f}'[:80],
+            publico=Notificacao.PUBLICO_RESPONSAVEL, destinatario_id=aluno.responsavel.usuario_id,
+            categoria='viagens', nivel='importante', titulo=titulo[:160], mensagem=mensagem[:500],
+            url=reverse('home'), texto_busca=normalizar(f'{titulo} {mensagem}')[:700],
+            requer_acao=False, criada_em=agora,
+        ))
+    Notificacao.objects.bulk_create(novas)
+    return len(novas)

@@ -15,7 +15,7 @@ from django.core.cache import cache
 from .models import (
     ImagemRevisao,
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Localizacao,
-    Veiculo, Viagem, VinculoTransporte,
+    Veiculo, Viagem, VinculoTransporte, resumo_dias,
 )
 from .simulacao import MARCA as MARCA_DEMO
 from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_perfil, url_miniatura
@@ -82,15 +82,16 @@ def iniciar_rota(request):
             viagem = None
             if viagem_id:
                 viagem = Viagem.objects.select_for_update().filter(
+                    Viagem.do_motorista(motorista),
                     pk=viagem_id,
-                    programacao__motorista=motorista,
                     programacao__ativa=True,
-                    programacao__veiculo__ativo=True,
-                    programacao__veiculo__motoristas_autorizados=motorista,
                     data=timezone.localdate(),
                     status=Viagem.STATUS_PROGRAMADA,
-                ).select_related('programacao__veiculo').first()
-                veiculo = viagem.programacao.veiculo if viagem else None
+                ).select_related('programacao__veiculo', 'veiculo').first()
+                veiculo = viagem.veiculo_efetivo if viagem else None
+                # O ônibus do dia precisa estar ativo e liberado para este motorista.
+                if veiculo and not (veiculo.ativo and veiculo.motoristas_autorizados.filter(pk=motorista.pk).exists()):
+                    veiculo = None
             else:
                 # O bloqueio evita duas solicitações simultâneas iniciando o mesmo veículo.
                 veiculo = motorista.veiculos.select_for_update().filter(
@@ -385,6 +386,60 @@ def monitoramento_instituicao(request):
     ).select_related('veiculo', 'motorista')
     return render(request, 'transporte/monitoramento_geral.html', {'rotas': rotas_ativas})
 
+def _aluno_da_face(alunos, encoding):
+    """Primeiro aluno da lista cujo cadastro facial corresponde à captura."""
+    for aluno in alunos:
+        if not aluno.dados_faciais:
+            continue
+        try:
+            dados_brutos = json.loads(aluno.dados_faciais) if isinstance(aluno.dados_faciais, str) else aluno.dados_faciais
+            conhecido_encoding = np.asarray(dados_brutos, dtype=float)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if conhecido_encoding.shape != (128,):
+            continue
+        if face_recognition.compare_faces([conhecido_encoding], encoding, tolerance=0.5)[0]:
+            return aluno
+    return None
+
+
+def _posicao_recente(rota):
+    """Última posição do GPS, se tiver chegado nos últimos três minutos."""
+    ultima = rota.coordenadas.order_by('-timestamp', '-pk').first()
+    if ultima and timezone.now() - ultima.timestamp <= timedelta(minutes=3):
+        return ultima
+    return None
+
+
+def _local_detectado(rota, posicao):
+    """Onde a câmera registrou o aluno: a posição do GPS e a parada a até 150 m dela."""
+    dados = {'latitude_detectada': posicao.latitude, 'longitude_detectada': posicao.longitude}
+    paradas = list(rota.viagem.programacao.rota.paradas.all()) if rota.viagem_id else []
+    if paradas:
+        def distancia_ate_parada(parada):
+            return distancia_entre_coordenadas(
+                posicao.latitude, posicao.longitude, parada.latitude, parada.longitude,
+            )
+        mais_perto = min(paradas, key=distancia_ate_parada)
+        if distancia_ate_parada(mais_perto) <= 150:
+            dados['parada_detectada'] = mais_perto
+    return dados
+
+
+def _reserva_do_dia(aluno, viagem):
+    """Reserva do aluno no mesmo dia e sentido da viagem que ele pegou, e a viagem dessa reserva."""
+    vinculo = VinculoTransporte.objects.filter(
+        aluno=aluno, dia_semana=viagem.data.weekday(), ativo=True,
+        programacao__rota__sentido=viagem.programacao.rota.sentido,
+    ).exclude(programacao_id=viagem.programacao_id).select_related('ponto_embarque').order_by('pk').first()
+    if not vinculo:
+        return None, None
+    reservada = Viagem.objects.filter(programacao_id=vinculo.programacao_id, data=viagem.data).order_by(
+        Case(When(status=Viagem.STATUS_CANCELADA, then=1), default=0), 'extra', 'horario_saida', 'pk',
+    ).first()
+    return vinculo, reservada
+
+
 #api que detecta a face do aluno no embarque/desembarque
 @login_required(login_url='login')
 def api_reconhecimento(request):
@@ -456,20 +511,15 @@ def api_reconhecimento(request):
         alunos_autorizados = rota_ativa.veiculo.alunos_autorizados.filter(
             is_aprovado=True, deleted_at__isnull=True,
         )
-    aluno_reconhecido = None
-    for aluno in alunos_autorizados:
-        if not aluno.dados_faciais:
-            continue
-        try:
-            dados_brutos = json.loads(aluno.dados_faciais) if isinstance(aluno.dados_faciais, str) else aluno.dados_faciais
-            conhecido_encoding = np.asarray(dados_brutos, dtype=float)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            continue
-        if conhecido_encoding.shape != (128,):
-            continue
-        if face_recognition.compare_faces([conhecido_encoding], encoding_atual, tolerance=0.5)[0]:
-            aluno_reconhecido = aluno
-            break
+    aluno_reconhecido = _aluno_da_face(alunos_autorizados, encoding_atual)
+    # Fora das reservas, procura entre os demais alunos: quem embarcou sem reserva também é registrado.
+    if not aluno_reconhecido and rota_ativa.viagem_id:
+        aluno_reconhecido = _aluno_da_face(
+            Aluno.objects.filter(is_aprovado=True, deleted_at__isnull=True).exclude(
+                pk__in=alunos_autorizados.values('pk'),
+            ),
+            encoding_atual,
+        )
 
     # Serializa eventos concorrentes para não registrar dois embarques no mesmo instante.
     with transaction.atomic():
@@ -485,25 +535,16 @@ def api_reconhecimento(request):
             pk=aluno_reconhecido.pk, is_aprovado=True, deleted_at__isnull=True,
         ).exists():
             aluno_reconhecido = None
-        if aluno_reconhecido and rota_ativa.viagem_id and not VinculoTransporte.objects.filter(
+        if not aluno_reconhecido:
+            # Rosto que não bate com nenhum aluno: só o aviso na câmera, sem registro.
+            return JsonResponse({'status': 'desconhecido'})
+        vinculo = VinculoTransporte.objects.filter(
             aluno=aluno_reconhecido,
             programacao=rota_ativa.viagem.programacao,
             dia_semana=timezone.localdate().weekday(),
             ativo=True,
-        ).exists():
-            aluno_reconhecido = None
-
-        if not aluno_reconhecido:
-            evento_desconhecido = Evento.objects.create(
-                rota=rota_ativa, viagem=rota_ativa.viagem,
-                tipo='desconhecido', autorizado=False,
-            )
-            if rota_ativa.viagem_id:
-                OcorrenciaTransporte.objects.create(
-                    viagem=rota_ativa.viagem, evento=evento_desconhecido,
-                    tipo=OcorrenciaTransporte.TIPO_FACE, alerta_instituicao=True,
-                )
-            return JsonResponse({'status': 'desconhecido'})
+        ).select_related('ponto_embarque', 'ponto_desembarque').first() if rota_ativa.viagem_id else None
+        sem_reserva = bool(rota_ativa.viagem_id) and not vinculo
 
         ultimo_evento = Evento.objects.filter(
             rota=rota_ativa, aluno=aluno_reconhecido,
@@ -520,47 +561,36 @@ def api_reconhecimento(request):
             'viagem': rota_ativa.viagem,
             'aluno': aluno_reconhecido,
             'tipo': tipo_evento,
-            'autorizado': True,
+            'autorizado': not sem_reserva,
         }
-        vinculo = None
-        posicao_evento = None
-        if rota_ativa.viagem_id:
-            vinculo = VinculoTransporte.objects.filter(
-                aluno=aluno_reconhecido,
-                programacao=rota_ativa.viagem.programacao,
-                dia_semana=timezone.localdate().weekday(),
-                ativo=True,
-            ).select_related('ponto_embarque', 'ponto_desembarque').first()
+        parada_prevista = None
         if vinculo:
             parada_prevista = (
                 vinculo.ponto_embarque if tipo_evento == 'embarque'
                 else vinculo.ponto_desembarque
             )
             evento_kwargs['parada_prevista'] = parada_prevista
-            ultima_posicao = rota_ativa.coordenadas.order_by('-timestamp', '-pk').first()
-            if (
-                ultima_posicao
-                and timezone.now() - ultima_posicao.timestamp <= timedelta(minutes=3)
-            ):
-                posicao_evento = ultima_posicao
-                evento_kwargs['latitude_detectada'] = ultima_posicao.latitude
-                evento_kwargs['longitude_detectada'] = ultima_posicao.longitude
-                paradas = list(rota_ativa.viagem.programacao.rota.paradas.all())
-                if paradas:
-                    def distancia_ate_parada(parada):
-                        return distancia_entre_coordenadas(
-                            ultima_posicao.latitude, ultima_posicao.longitude,
-                            parada.latitude, parada.longitude,
-                        )
-                    parada_detectada = min(paradas, key=distancia_ate_parada)
-                    if distancia_ate_parada(parada_detectada) <= 150:
-                        evento_kwargs['parada_detectada'] = parada_detectada
-            else:
-                parada_detectada = None
-        else:
-            parada_prevista = parada_detectada = None
+        posicao_evento = _posicao_recente(rota_ativa) if vinculo or sem_reserva else None
+        if posicao_evento:
+            evento_kwargs.update(_local_detectado(rota_ativa, posicao_evento))
 
         evento = Evento.objects.create(**evento_kwargs)
+        if sem_reserva:
+            if tipo_evento == 'embarque':
+                vinculo_reservado, viagem_reservada = _reserva_do_dia(aluno_reconhecido, rota_ativa.viagem)
+                OcorrenciaTransporte.objects.create(
+                    viagem=rota_ativa.viagem,
+                    evento=evento,
+                    aluno=aluno_reconhecido,
+                    tipo=OcorrenciaTransporte.TIPO_SEM_RESERVA,
+                    viagem_reservada=viagem_reservada,
+                    parada_prevista=vinculo_reservado.ponto_embarque if vinculo_reservado else None,
+                    parada_detectada=evento.parada_detectada,
+                    latitude=evento.latitude_detectada,
+                    longitude=evento.longitude_detectada,
+                    alerta_instituicao=True,
+                )
+            return JsonResponse({'status': 'sem_reserva', 'tipo': tipo_evento, 'aluno': aluno_reconhecido.nome})
         if vinculo and posicao_evento and (
             not evento.parada_detectada_id
             or evento.parada_detectada_id != parada_prevista.pk
@@ -661,9 +691,7 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
     """Trajeto, eventos, alunos e revisão de uma viagem, como o mapa os desenha."""
     url_imagem = url_miniatura
     pontos = list(Localizacao.objects.filter(rota=rota).order_by('timestamp'))
-    eventos_qs = Evento.objects.filter(
-        rota=rota, autorizado=True,
-    ).select_related('aluno').exclude(tipo='desconhecido')
+    eventos_qs = Evento.objects.filter(rota=rota).select_related('aluno')
     if is_responsavel and not is_admin:
         eventos_qs = eventos_qs.filter(aluno__responsavel=usuario.responsavel)
     eventos = list(eventos_qs.order_by('data_hora'))
@@ -676,17 +704,6 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
         if abs((ponto.timestamp - evento.data_hora).total_seconds()) > 180:
             return None
         return ponto
-
-    alertas_json = []
-    if is_admin:
-        desconhecidos = Evento.objects.filter(rota=rota, tipo='desconhecido').order_by('data_hora')
-        for evento in desconhecidos:
-            ponto = ponto_proximo_do_evento(evento)
-            alertas_json.append({
-                'hora': timezone.localtime(evento.data_hora).strftime('%H:%M:%S'),
-                'latitude': float(ponto.latitude) if ponto else None,
-                'longitude': float(ponto.longitude) if ponto else None,
-            })
 
     def distancia_metros(a, b):
         raio = 6371000
@@ -864,7 +881,6 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
             'alunos_previstos': alunos_previstos,
             'ocupacao_trechos': ocupacao_trechos_json,
             'passageiros_presentes': len(alunos_abordo),
-            'ocorrencias': sum(1 for evento in Evento.objects.filter(rota=rota, tipo='desconhecido')),
         },
         'trajeto': [{
             'id': p.pk,
@@ -875,7 +891,6 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
         'eventos': eventos_json, 'paradas': paradas, 'pontos_trecho': pontos_trecho_json,
         'trajeto_previsto': rota.viagem.programacao.rota.trajeto if rota.viagem_id else [],
         'tolerancia_trajeto_metros': TOLERANCIA_DESVIO_METROS,
-        'alertas': alertas_json,
         'alunos_abordo': alunos_abordo,
         'posicao_atual': ({
             'latitude': float(pontos[-1].latitude),
@@ -907,7 +922,6 @@ def api_frota_mapa_unificada(request):
             | Exists(Evento.objects.filter(
                 rota_id=OuterRef('pk'),
                 aluno__responsavel=usuario.responsavel,
-                autorizado=True,
             )),
         ).distinct()
     # A tela carrega cada parte em separado: indicadores, lista, posições e detalhes.
@@ -937,7 +951,7 @@ def api_frota_mapa_unificada(request):
     veiculo_id = request.GET.get('veiculo', '').strip()[:20]
     if aluno_id.isdigit():
         aluno_rota = Q(veiculo__alunos_autorizados__id=aluno_id) | Exists(
-            Evento.objects.filter(rota_id=OuterRef('pk'), aluno_id=aluno_id, autorizado=True)
+            Evento.objects.filter(rota_id=OuterRef('pk'), aluno_id=aluno_id)
         )
         rotas = rotas.filter(aluno_rota)
     if motorista_id.isdigit() and (is_admin or not is_responsavel):
@@ -1010,10 +1024,10 @@ def api_frota_mapa_unificada(request):
                 interrompida=True, resolvida_em__isnull=False,
             ).count()
             resumo['embarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
+                rota__in=rotas_filtradas, tipo='embarque',
             ).count()
             resumo['desembarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
+                rota__in=rotas_filtradas, tipo='desembarque',
             ).count()
         if somente_resumo:
             return resposta_resumo(total_historico)
@@ -1075,10 +1089,10 @@ def api_frota_mapa_unificada(request):
         pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
         if not somente_lista:
             resumo['embarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='embarque', autorizado=True,
+                rota__in=rotas_filtradas, tipo='embarque',
             ).count()
             resumo['desembarques'] = Evento.objects.filter(
-                rota__in=rotas_filtradas, tipo='desembarque', autorizado=True,
+                rota__in=rotas_filtradas, tipo='desembarque',
             ).count()
             ultimo_evento_aluno = Evento.objects.filter(
                 rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
@@ -1109,7 +1123,6 @@ def api_frota_mapa_unificada(request):
                 | Exists(Evento.objects.filter(
                     rota_id=OuterRef('pk'),
                     aluno__responsavel=usuario.responsavel,
-                    autorizado=True,
                 )),
             )
         rota = rota.first()
@@ -1194,7 +1207,6 @@ def api_frota_mapa_unificada(request):
             'trajeto': [],
             'eventos': [],
             'paradas': [],
-            'alertas': [],
             'alunos_abordo': [],
             'posicao_atual': None,
         })
@@ -1221,7 +1233,6 @@ def _rota_visivel(usuario, rota_id):
             | Exists(Evento.objects.filter(
                 rota_id=OuterRef('pk'),
                 aluno__responsavel=usuario.responsavel,
-                autorizado=True,
             )),
         ).distinct()
     return rotas.first()
@@ -1783,8 +1794,9 @@ def _voltar_painel(request):
     origem = request.META.get('HTTP_REFERER', '')
     if url_has_allowed_host_and_scheme(origem, allowed_hosts={request.get_host()}):
         partes = urlsplit(origem)
-        if partes.path == painel:
-            return redirect(f'{painel}?{partes.query}' if partes.query else painel)
+        # Também as telas dentro da gestão, como a de uma programação.
+        if partes.path.startswith(painel):
+            return redirect(f'{partes.path}?{partes.query}' if partes.query else partes.path)
     return redirect(painel)
 
 
@@ -1815,7 +1827,7 @@ def _itens_gestao(aba, filtro, termo, hoje):
     if aba == 'viagens':
         itens = _viagens_do_painel().select_related(
             'programacao__veiculo', 'programacao__rota', 'programacao__motorista__usuario',
-            'execucao',
+            'execucao', 'veiculo', 'motorista__usuario',
         )
         if filtro == 'proximas':
             itens = itens.filter(data__gt=hoje, data__lte=hoje + timedelta(days=7))
@@ -1869,14 +1881,16 @@ def _itens_gestao(aba, filtro, termo, hoje):
             itens = itens.filter(ativa=filtro == 'ativos')
         return itens.filter(nome__icontains=termo) if termo else itens
     itens = _ocorrencias_recentes(hoje).select_related(
-        'viagem__programacao__veiculo', 'viagem__programacao__rota', 'viagem__execucao', 'aluno',
+        'viagem__programacao__veiculo', 'viagem__programacao__rota', 'viagem__execucao', 'aluno', 'viagem__veiculo',
         'parada_prevista', 'parada_detectada', 'evento',
+        'viagem_reservada__programacao__rota', 'viagem_reservada__programacao__veiculo',
     ).order_by('-criada_em', '-pk')
     if filtro == 'pendentes':
         itens = itens.filter(alerta_instituicao=True, instituicao_vista=False)
     if termo:
         itens = itens.filter(
             Q(viagem__programacao__veiculo__placa__icontains=termo)
+            | Q(viagem__veiculo__placa__icontains=termo)
             | Q(aluno__nome__icontains=termo)
         )
     return itens
@@ -1894,7 +1908,7 @@ def _anotar_lotacao(viagens):
         reservas[programacao_id, dia] = total
     for viagem in viagens:
         viagem.reservados = reservas[viagem.programacao_id, viagem.data.weekday()]
-        capacidade = viagem.programacao.veiculo.capacidade
+        capacidade = viagem.veiculo_efetivo.capacidade
         viagem.lotacao_percentual = min(100, round(100 * viagem.reservados / capacidade)) if capacidade else 0
 
 
@@ -1952,6 +1966,28 @@ def _ocorrencia_no_mapa(rota, ocorrencia_id):
     }
 
 
+def _anotar_linhas_do_aluno(alunos):
+    """Resumo curto das reservas: a linha mais usada na ida e na volta, e quantas outras há.
+
+    Os nomes das linhas são longos; a lista mostra só a principal de cada sentido e o
+    detalhe completo (linhas e dias) fica na dica e na tela de edição.
+    """
+    for aluno in alunos:
+        por_sentido = {RotaPlanejada.SENTIDO_IDA: defaultdict(set), RotaPlanejada.SENTIDO_VOLTA: defaultdict(set)}
+        for vinculo in aluno.vinculos_ativos:
+            rota = vinculo.programacao.rota
+            por_sentido[rota.sentido][rota.nome].add(vinculo.dia_semana)
+        aluno.linhas = []
+        for sentido, rotulo in ((RotaPlanejada.SENTIDO_IDA, 'Ida'), (RotaPlanejada.SENTIDO_VOLTA, 'Volta')):
+            linhas = sorted(por_sentido[sentido].items(), key=lambda item: (-len(item[1]), item[0]))
+            aluno.linhas.append({
+                'sentido': rotulo,
+                'nome': linhas[0][0] if linhas else '',
+                'outras': len(linhas) - 1,
+                'detalhe': '; '.join(f'{nome} ({resumo_dias(dias)})' for nome, dias in linhas),
+            })
+
+
 def _anotar_ocorrencias(ocorrencias):
     """Distância entre o ponto previsto e o local real, para a comparação não depender só do nome."""
     for ocorrencia in ocorrencias:
@@ -1990,13 +2026,22 @@ def _anotar_impacto(itens, campo, hoje):
     ).values_list('programacao_id').annotate(total=Count('pk')).order_by():
         viagens[dono[programacao_id]] += total
     alunos = defaultdict(set)
+    por_programacao = defaultdict(set)
     for programacao_id, aluno_id in VinculoTransporte.objects.filter(
         programacao_id__in=dono, ativo=True,
     ).values_list('programacao_id', 'aluno_id'):
         alunos[dono[programacao_id]].add(aluno_id)
+        por_programacao[programacao_id].add(aluno_id)
+    # No trajeto, as programações que ainda têm alunos, para migrar cada uma.
+    com_reservas = defaultdict(list)
+    if campo != 'programacao':
+        for programacao in ProgramacaoTransporte.objects.filter(pk__in=por_programacao).order_by('horario_saida', 'pk'):
+            programacao.alunos_reservados = len(por_programacao[programacao.pk])
+            com_reservas[programacao.rota_id].append(programacao)
     for item in itens:
         item.viagens_futuras = viagens[item.pk]
         item.alunos_reservados = len(alunos[item.pk])
+        item.programacoes_com_reservas = com_reservas[item.pk]
 
 
 @login_required(login_url='login')
@@ -2068,11 +2113,12 @@ def painel_gestao_transporte(request):
         _anotar_lotacao(itens_da_pagina)
     elif aba == 'ocorrencias':
         _anotar_ocorrencias(itens_da_pagina)
-    elif aba in ('programacoes', 'trajetos'):
-        _anotar_impacto(itens_da_pagina, 'programacao' if aba == 'programacoes' else 'rota', hoje)
+    elif aba == 'alunos':
+        _anotar_linhas_do_aluno(itens_da_pagina)
+    elif aba == 'trajetos':
+        # A programação mostra o impacto na tela dela; o trajeto, na gaveta da lista.
+        _anotar_impacto(itens_da_pagina, 'rota', hoje)
     pagina.object_list = itens_da_pagina
-    if aba == 'programacoes':
-        contexto['veiculos_ativos'] = list(Veiculo.objects.filter(ativo=True).order_by('modelo', 'placa'))
     if aba == 'viagens':
         contexto['programacoes_ativas'] = ProgramacaoTransporte.objects.filter(
             ativa=True, veiculo__ativo=True,
@@ -2172,7 +2218,8 @@ def _ler_trajeto(request):
     if trajeto_recebido:
         try:
             trajeto = json.loads(trajeto_recebido)
-            if not isinstance(trajeto, list) or not 2 <= len(trajeto) <= 500:
+            # Caminhos pelas ruas têm algumas centenas de pontos; o limite só barra envios absurdos.
+            if not isinstance(trajeto, list) or not 2 <= len(trajeto) <= 3000:
                 raise ValueError
             convertido = []
             for coordenada in trajeto:
@@ -2598,8 +2645,9 @@ def justificar_ocorrencia_transporte(request, ocorrencia_id):
         return JsonResponse({'erro': 'Informe uma justificativa de até 500 caracteres.'}, status=400)
     with transaction.atomic():
         ocorrencia = OcorrenciaTransporte.objects.select_for_update().filter(
+            Q(viagem__motorista=request.user.motorista)
+            | Q(viagem__motorista__isnull=True, viagem__programacao__motorista=request.user.motorista),
             pk=ocorrencia_id,
-            viagem__programacao__motorista=request.user.motorista,
         ).first()
         if not ocorrencia:
             return JsonResponse({'erro': 'Ocorrência não encontrada.'}, status=404)

@@ -6,7 +6,24 @@
             <h2 class="truncate font-bold text-gray-900">{{ aluno.nome }}</h2>
             {% if not aluno.vinculos_ativos %}<span class="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Sem transporte definido</span>{% endif %}
         </div>
-        <p class="mt-1 flex min-w-0 items-center gap-1 text-sm text-gray-600"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-route"/></svg><span class="truncate">{% if aluno.vinculos_ativos %}{% regroup aluno.vinculos_ativos|dictsort:"programacao_id" by programacao as grupos %}{% for grupo in grupos %}{{ grupo.grouper.rota.nome }} ({{ grupo.grouper.veiculo.placa }}){% if not forloop.last %} · {% endif %}{% endfor %}{% else %}Nenhuma viagem reservada{% endif %}</span></p>
+        {% if aluno.vinculos_ativos %}
+        {# Uma linha por sentido, a ida primeiro: só a linha mais usada; as demais viram "+N" e ficam na dica. #}
+        <ul class="mt-1 space-y-0.5 text-sm" aria-label="Linhas reservadas">
+            {% for linha in aluno.linhas %}
+            <li class="flex min-w-0 items-center gap-2"{% if linha.detalhe %} title="{{ linha.sentido }}: {{ linha.detalhe }}"{% endif %}>
+                <span class="w-12 shrink-0 rounded-md px-1.5 py-0.5 text-center text-[11px] font-bold {% if linha.sentido == 'Ida' %}bg-blue-50 text-blue-800{% else %}bg-indigo-50 text-indigo-800{% endif %}">{{ linha.sentido }}</span>
+                {% if linha.nome %}
+                <span class="min-w-0 truncate text-gray-700">{{ linha.nome }}</span>
+                {% if linha.outras %}<span class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] font-bold text-gray-600"><span aria-hidden="true">+{{ linha.outras }}</span><span class="sr-only">e mais {{ linha.outras }} linha{{ linha.outras|pluralize }} em outros dias</span></span>{% endif %}
+                {% else %}
+                <span class="text-gray-400">Sem {{ linha.sentido|lower }}</span>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="mt-1 flex min-w-0 items-center gap-1 text-sm text-gray-600"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-route"/></svg><span class="truncate">Nenhuma viagem reservada</span></p>
+        {% endif %}
     </div>
     {# Abre a tela de reservas, a mesma da aprovação; ao salvar, volta para esta lista como estava. #}
     <a href="{% url 'editar_reservas_aluno' aluno.pk %}" data-voltar title="Editar reservas" aria-label="Editar reservas de {{ aluno.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {% if aluno.vinculos_ativos %}border border-blue-200 text-blue-700 hover:bg-blue-50{% else %}bg-blue-600 text-white hover:bg-blue-700{% endif %} transition"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>

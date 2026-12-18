@@ -1,4 +1,4 @@
-{% with programacao=viagem.programacao rota=viagem.programacao.rota %}
+{% with programacao=viagem.programacao rota=viagem.programacao.rota veiculo=viagem.veiculo_efetivo motorista=viagem.motorista_efetivo %}
 <li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5">
     <span class="flex h-14 w-16 shrink-0 flex-col items-center justify-center rounded-xl {% if viagem.status == 'em_andamento' %}bg-blue-600 text-white{% elif viagem.status == 'cancelada' %}bg-gray-100 text-gray-400 line-through{% else %}bg-blue-50 text-blue-800{% endif %}">
         <span class="text-base font-bold leading-tight">{{ viagem.horario_saida|time:'H:i' }}</span>
@@ -9,11 +9,12 @@
             <h2 class="truncate font-bold text-gray-900">{{ rota.nome }}</h2>
             <span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">{{ rota.get_sentido_display }}</span>
             {% if viagem.extra %}<span class="rounded-md bg-violet-100 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Extra</span>{% endif %}
+            {% if viagem.alterada %}<span class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900" title="{{ viagem.motivo_alteracao }}">Alterada</span>{% endif %}
         </div>
         <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ programacao.veiculo.placa }}</span></span>
-            <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ programacao.motorista.usuario.get_full_name }}</span></span>
-            <span class="inline-flex items-center gap-1 {% if viagem.lotacao_percentual >= 90 %}font-semibold text-amber-800{% endif %}" title="Alunos com reserva nesta viagem e lugares no ônibus"><svg class="h-4 w-4 {% if viagem.lotacao_percentual >= 90 %}text-amber-600{% else %}text-gray-400{% endif %}" aria-hidden="true"><use href="#i-users"/></svg>{{ viagem.reservados }}/{{ programacao.veiculo.capacidade }}<span class="sr-only"> alunos reservados</span></span>
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ veiculo.placa }}</span></span>
+            <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ motorista.usuario.get_full_name }}</span></span>
+            <span class="inline-flex items-center gap-1 {% if viagem.lotacao_percentual >= 90 %}font-semibold text-amber-800{% endif %}" title="Alunos com reserva nesta viagem e lugares no ônibus"><svg class="h-4 w-4 {% if viagem.lotacao_percentual >= 90 %}text-amber-600{% else %}text-gray-400{% endif %}" aria-hidden="true"><use href="#i-users"/></svg>{{ viagem.reservados }}/{{ veiculo.capacidade }}<span class="sr-only"> alunos reservados</span></span>
         </p>
     </div>
     {% include 'transporte/gestao/_status_viagem.html' %}
@@ -23,20 +24,22 @@
         <dl class="grid grid-cols-2 gap-4">
             <div><dt class="text-xs text-gray-500">Data</dt><dd class="text-sm font-semibold text-gray-900">{{ viagem.data|date:'d/m/Y' }}</dd></div>
             <div><dt class="text-xs text-gray-500">Saída e duração</dt><dd class="text-sm font-semibold text-gray-900">{{ viagem.horario_saida|time:'H:i' }} · {{ programacao.duracao_minutos }} min</dd></div>
-            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.veiculo.modelo }} · <span class="font-mono">{{ programacao.veiculo.placa }}</span></dd></div>
-            <div><dt class="text-xs text-gray-500">Motorista</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.motorista.usuario.get_full_name }}</dd></div>
+            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900">{{ veiculo.modelo }} · <span class="font-mono">{{ veiculo.placa }}</span></dd></div>
+            <div><dt class="text-xs text-gray-500">Motorista</dt><dd class="text-sm font-semibold text-gray-900">{{ motorista.usuario.get_full_name }}</dd></div>
             <div class="col-span-2"><dt class="text-xs text-gray-500">Turno</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.get_turno_display }}</dd></div>
         </dl>
         <div class="rounded-xl border border-gray-200 p-4">
-            <div class="flex items-baseline justify-between gap-3"><p class="text-sm font-semibold text-gray-900">Lotação reservada</p><p class="text-sm text-gray-600"><strong class="text-gray-900">{{ viagem.reservados }}</strong> de {{ programacao.veiculo.capacidade }} lugares</p></div>
+            <div class="flex items-baseline justify-between gap-3"><p class="text-sm font-semibold text-gray-900">Lotação reservada</p><p class="text-sm text-gray-600"><strong class="text-gray-900">{{ viagem.reservados }}</strong> de {{ veiculo.capacidade }} lugares</p></div>
             <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-label="Lotação reservada" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ viagem.lotacao_percentual }}"><div class="h-full rounded-full {% if viagem.lotacao_percentual >= 90 %}bg-amber-500{% else %}bg-blue-600{% endif %}" style="width:{{ viagem.lotacao_percentual }}%"></div></div>
             <p class="mt-2 text-xs text-gray-500">Alunos com reserva para {{ viagem.data|date:'d/m' }}. Quem embarca de fato aparece no mapa durante a viagem.</p>
         </div>
+        {% if viagem.alterada %}<p class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><strong class="block text-xs font-semibold uppercase tracking-wide">Alterada só nesta data</strong>{{ viagem.motivo_alteracao }}</p>{% endif %}
         {% if viagem.motivo_extra %}<p class="rounded-xl border border-violet-100 bg-violet-50 p-3 text-sm text-violet-900"><strong class="block text-xs font-semibold uppercase tracking-wide">Motivo da viagem extra</strong>{{ viagem.motivo_extra }}</p>{% endif %}
         {% if viagem.execucao %}
         <a href="{% url 'mapa_unificado' %}?rota={{ viagem.execucao.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>{% if viagem.status == 'em_andamento' %}Acompanhar no mapa{% else %}Ver percurso no mapa{% endif %}</a>
         {% endif %}
         {% if viagem.status == 'programada' %}
+        <a href="{% url 'editar_viagem' viagem.pk %}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Alterar esta viagem</a>
         <form method="post" action="{% url 'cancelar_viagem' viagem.pk %}" class="space-y-3 rounded-xl border border-gray-200 p-4">
             {% csrf_token %}
             <label class="block text-sm font-semibold text-gray-900">Cancelar esta viagem

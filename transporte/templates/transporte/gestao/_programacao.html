@@ -16,32 +16,6 @@
             <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ programacao.motorista.usuario.get_full_name }}</span></span>
         </p>
     </div>
-    <button type="button" data-abrir data-titulo="{{ rota.nome }} · {{ rota.get_sentido_display }}" data-sub="{{ programacao.dias_resumo }} às {{ programacao.horario_saida|time:'H:i' }}" title="Ver detalhes" aria-label="Ver detalhes da programação {{ rota.nome }} das {{ programacao.horario_saida|time:'H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
-    <template data-gaveta>
-        <dl class="grid grid-cols-2 gap-4">
-            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.veiculo.modelo }} · <span class="font-mono">{{ programacao.veiculo.placa }}</span></dd></div>
-            <div><dt class="text-xs text-gray-500">Motorista</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.motorista.usuario.get_full_name }}</dd></div>
-            <div><dt class="text-xs text-gray-500">Turno</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.get_turno_display }}</dd></div>
-            <div><dt class="text-xs text-gray-500">Saída e duração</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.horario_saida|time:'H:i' }} · {{ programacao.duracao_minutos }} min</dd></div>
-        </dl>
-        <div>
-            <p class="text-xs text-gray-500">Dias de operação</p>
-            <div class="mt-1.5 flex gap-1.5">{% for numero, nome in programacao.DIAS_SEMANA %}<span class="flex h-8 w-9 items-center justify-center rounded-lg text-xs font-bold {% if numero in programacao.dias_semana %}bg-blue-600 text-white{% else %}bg-gray-100 text-gray-400{% endif %}" title="{{ nome }}{% if numero not in programacao.dias_semana %}: não opera{% endif %}">{{ nome|slice:':3' }}</span>{% endfor %}</div>
-        </div>
-        {% if programacao.ativa %}
-        <form method="post" action="{% url 'trocar_onibus_programacao' programacao.pk %}" class="rounded-xl border border-gray-200 p-4">
-            {% csrf_token %}
-            <label class="block text-sm font-semibold text-gray-900">Trocar ônibus
-                <span class="mt-0.5 block text-xs font-normal text-gray-500">Use quando o ônibus atual não puder rodar. Vale a partir da próxima viagem; os alunos continuam vinculados e o motorista é mantido.</span>
-                <select name="veiculo" required class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal">
-                    <option value="">Escolha o ônibus substituto</option>
-                    {% for veiculo in veiculos_ativos %}{% if veiculo.pk != programacao.veiculo_id %}<option value="{{ veiculo.pk }}">{{ veiculo.modelo }} · {{ veiculo.placa }} · {{ veiculo.capacidade }} lugares</option>{% endif %}{% endfor %}
-                </select>
-            </label>
-            <button type="submit" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-bus"/></svg>Trocar ônibus</button>
-        </form>
-        {% endif %}
-        {% url 'alterar_status_programacao' programacao.pk as url_status %}{% include 'transporte/gestao/_desativar.html' with item=programacao tipo='programação' url=url_status ativo=programacao.ativa busca=rota.nome %}
-    </template>
+    <a href="{% url 'programacao_detalhe' programacao.pk %}" data-voltar title="Ver programação" aria-label="Ver programação {{ rota.nome }} das {{ programacao.horario_saida|time:'H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></a>
 </li>
 {% endwith %}

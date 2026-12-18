@@ -1,6 +1,6 @@
-{% with programacao=ocorrencia.viagem.programacao pendente=ocorrencia.alerta_instituicao %}
+{% with programacao=ocorrencia.viagem.programacao veiculo=ocorrencia.viagem.veiculo_efetivo pendente=ocorrencia.alerta_instituicao %}
 <li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5">
-    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'face_desconhecida' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'face_desconhecida' %}i-camera{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% elif ocorrencia.tipo == 'embarque_divergente' %}i-user-plus{% else %}i-user-minus{% endif %}"/></svg></span>
+    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'embarque_sem_reserva' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'embarque_sem_reserva' %}i-ticket{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% elif ocorrencia.tipo == 'embarque_divergente' %}i-user-plus{% else %}i-user-minus{% endif %}"/></svg></span>
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 class="truncate font-bold text-gray-900">{{ ocorrencia.get_tipo_display }}</h2>
@@ -9,16 +9,16 @@
         </div>
         <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
             <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-clock"/></svg>{{ ocorrencia.criada_em|date:'d/m H:i' }}</span>
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ programacao.veiculo.placa }}</span></span>
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ veiculo.placa }}</span></span>
             {% if ocorrencia.aluno %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-child"/></svg><span class="truncate">{{ ocorrencia.aluno.nome }}</span></span>{% endif %}
         </p>
     </div>
-    <button type="button" data-abrir data-titulo="{{ ocorrencia.get_tipo_display }}" data-sub="{{ programacao.veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m/Y H:i' }}" title="Analisar" aria-label="Analisar ocorrência: {{ ocorrencia.get_tipo_display }}, {{ ocorrencia.criada_em|date:'d/m H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {% if pendente and not ocorrencia.instituicao_vista %}bg-green-600 text-white hover:bg-green-700{% else %}border border-blue-200 text-blue-700 hover:bg-blue-50{% endif %} transition"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
+    <button type="button" data-abrir data-titulo="{{ ocorrencia.get_tipo_display }}" data-sub="{{ veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m/Y H:i' }}" title="Analisar" aria-label="Analisar ocorrência: {{ ocorrencia.get_tipo_display }}, {{ ocorrencia.criada_em|date:'d/m H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {% if pendente and not ocorrencia.instituicao_vista %}bg-green-600 text-white hover:bg-green-700{% else %}border border-blue-200 text-blue-700 hover:bg-blue-50{% endif %} transition"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <template data-gaveta>
         <dl class="grid grid-cols-2 gap-4">
-            <div class="col-span-2"><dt class="text-xs text-gray-500">Viagem</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.rota.nome }} · {{ programacao.rota.get_sentido_display }} · {{ ocorrencia.viagem.horario_saida|time:'H:i' }}</dd></div>
+            {% if ocorrencia.tipo != 'embarque_sem_reserva' %}<div class="col-span-2"><dt class="text-xs text-gray-500">Viagem</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.rota.nome }} · {{ programacao.rota.get_sentido_display }} · {{ ocorrencia.viagem.horario_saida|time:'H:i' }}</dd></div>{% endif %}
             <div><dt class="text-xs text-gray-500">Registrada em</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.criada_em|date:'d/m/Y H:i' }}</dd></div>
-            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900"><span class="font-mono">{{ programacao.veiculo.placa }}</span> · {{ programacao.veiculo.modelo }}</dd></div>
+            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900"><span class="font-mono">{{ veiculo.placa }}</span> · {{ veiculo.modelo }}</dd></div>
             {% if ocorrencia.aluno %}<div class="col-span-2"><dt class="text-xs text-gray-500">Aluno</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.aluno.nome }}</dd></div>{% endif %}
         </dl>
         {% if ocorrencia.tipo == 'embarque_divergente' or ocorrencia.tipo == 'desembarque_divergente' %}
@@ -37,12 +37,40 @@
             </div>
         </section>
         {% endif %}
+        {% if ocorrencia.tipo == 'embarque_sem_reserva' %}
+        {# A viagem que o aluno pegou ao lado da que ele tinha reservada para o mesmo dia e sentido. #}
+        {% with pegou=ocorrencia.viagem reservada=ocorrencia.viagem_reservada %}
+        <section aria-label="Comparação entre a viagem reservada e a viagem que o aluno pegou" class="space-y-2 text-sm">
+            <div class="rounded-xl border border-green-200 bg-green-50 p-3">
+                <p class="text-xs font-bold uppercase tracking-wide text-green-800">Viagem reservada para o dia</p>
+                {% if reservada %}
+                <p class="mt-1 font-semibold text-gray-900">{{ reservada.programacao.rota.nome }}</p>
+                <p class="mt-0.5 text-gray-700">{{ reservada.programacao.rota.get_sentido_display }} · saída {{ reservada.horario_saida|time:'H:i' }} · <span class="font-mono font-semibold">{{ reservada.veiculo_efetivo.placa }}</span></p>
+                {% if ocorrencia.parada_prevista %}<p class="mt-0.5 text-gray-700">Embarque em {{ ocorrencia.parada_prevista.nome }}</p>{% endif %}
+                {% if reservada.status == 'cancelada' %}<p class="mt-1 font-semibold text-amber-800">Essa viagem foi cancelada.</p>{% endif %}
+                {% elif ocorrencia.parada_prevista %}
+                {# Reserva sem viagem criada para o dia: mostra a linha e o ponto da reserva. #}
+                <p class="mt-1 font-semibold text-gray-900">{{ ocorrencia.parada_prevista.rota.nome }}</p>
+                <p class="mt-0.5 text-gray-700">{{ ocorrencia.parada_prevista.rota.get_sentido_display }} · embarque em {{ ocorrencia.parada_prevista.nome }}</p>
+                {% else %}
+                <p class="mt-1 font-semibold text-gray-900">Nenhuma reserva neste dia e sentido</p>
+                {% endif %}
+            </div>
+            <div class="rounded-xl border border-red-200 bg-red-50 p-3">
+                <p class="text-xs font-bold uppercase tracking-wide text-red-800">Viagem que pegou</p>
+                <p class="mt-1 font-semibold text-gray-900">{{ pegou.programacao.rota.nome }}</p>
+                <p class="mt-0.5 text-gray-700">{{ pegou.programacao.rota.get_sentido_display }} · saída {{ pegou.horario_saida|time:'H:i' }} · <span class="font-mono font-semibold">{{ pegou.veiculo_efetivo.placa }}</span></p>
+                <p class="mt-0.5 text-gray-700">{% if ocorrencia.parada_detectada %}Embarcou em {{ ocorrencia.parada_detectada.nome }}{% elif ocorrencia.latitude is not None %}Embarcou fora dos pontos do trajeto{% else %}Local do embarque não registrado{% endif %}</p>
+            </div>
+        </section>
+        {% endwith %}
+        {% endif %}
         <div class="rounded-xl p-3 text-sm {% if ocorrencia.justificativa %}border border-green-100 bg-green-50 text-green-900{% else %}bg-gray-50 text-gray-600{% endif %}">
             <p class="text-xs font-semibold uppercase tracking-wide">Justificativa do motorista</p>
             <p class="mt-1">{% if ocorrencia.justificativa %}{{ ocorrencia.justificativa }}{% else %}O motorista ainda não justificou.{% endif %}</p>
         </div>
-        {% if ocorrencia.viagem.execucao %}<a href="{% url 'mapa_unificado' %}?rota={{ ocorrencia.viagem.execucao.pk }}&amp;ocorrencia={{ ocorrencia.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Ver a viagem no mapa</a>
-        {% else %}<p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">A viagem ainda não começou, então não há trajeto para mostrar no mapa.</p>{% endif %}
+        {% if ocorrencia.tipo == 'desvio_rota' %}{% if ocorrencia.viagem.execucao %}<a href="{% url 'mapa_unificado' %}?rota={{ ocorrencia.viagem.execucao.pk }}&amp;ocorrencia={{ ocorrencia.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Ver a viagem no mapa</a>
+        {% else %}<p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">A viagem ainda não começou, então não há trajeto para mostrar no mapa.</p>{% endif %}{% endif %}
         {% if pendente and not ocorrencia.instituicao_vista %}<button type="button" data-marcar-vista="{% url 'marcar_ocorrencia_transporte_vista' ocorrencia.pk %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-green-700 disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check"/></svg>Marcar como lida</button>{% endif %}
     </template>
 </li>

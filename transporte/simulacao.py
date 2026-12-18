@@ -19,10 +19,12 @@ from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
+from transporte.desvios_demo import consultar_osrm, desvio_da_rota, tentou_ha_pouco
 from transporte.models import (
     ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota,
     RotaPlanejada, Veiculo, Viagem, VinculoTransporte,
 )
+from transporte.services import TOLERANCIA_DESVIO_METROS, distancia_ate_trajeto
 from usuarios.models import Instituicao, Responsavel
 
 MARCA = 'Operação contínua de demonstração'
@@ -30,6 +32,9 @@ MARCA_REVISAO = 'Revisão de segurança de demonstração'
 REVISAO_ESPERA = timedelta(minutes=2)  # intervalo até surgir outra revisão, depois de resolvida
 REVISAO_SEM_SINAL = timedelta(minutes=16)
 CHAVE = 'operacao_demo_preparada'
+CHAVE_DESVIOS = 'desvios_realistas_v1'
+# Nas viagens com desvio o GPS é gravado mais vezes, para a linha seguir as ruas do caminho alternativo.
+PASSO_DESVIO = 5
 ROTAS_AO_VIVO = 4
 PARADA_SEGUNDOS = 40
 TOTAL_PARADAS = 6
@@ -95,14 +100,22 @@ def chegada_na_parada(ordem, duracao):
     return (ordem - 1) * (andando / trechos + PARADA_SEGUNDOS)
 
 
-def posicao(trajeto, segundos, duracao):
+def posicao(trajeto, segundos, duracao, desvio=None):
     trechos = TOTAL_PARADAS - 1
     andando = max(duracao - PARADA_SEGUNDOS * trechos, 60) / trechos
     indice, resto = divmod(max(segundos, 0), andando + PARADA_SEGUNDOS)
     if indice >= trechos:
         return tuple(trajeto[-1])
     avanco = max(resto - PARADA_SEGUNDOS, 0) / andando
-    return _ponto(trajeto, (indice + avanco) / trechos)
+    fracao = (indice + avanco) / trechos
+    if desvio:
+        # No trecho desviado, o ônibus anda pelo caminho alternativo no mesmo intervalo de tempo.
+        de = _comprimento(trajeto[:desvio['de'] + 1])
+        ate = _comprimento(trajeto[:desvio['ate'] + 1])
+        alvo = _comprimento(trajeto) * fracao
+        if de <= alvo <= ate and ate > de:
+            return _ponto(desvio['caminho'], (alvo - de) / (ate - de))
+    return _ponto(trajeto, fracao)
 
 
 def _decimal(valor):
@@ -269,7 +282,7 @@ def _eventos(rota, viagem, vinculos, duracao, ate, ja=frozenset()):
     return novos
 
 
-def _pontos(rota, trajeto, duracao, de, ate, passo=30):
+def _pontos(rota, trajeto, duracao, de, ate, passo=30, desvio=None):
     sorteio = random.Random(f'gps-{rota.pk}-{de}')
     instantes = list(range(int(de), int(ate) + 1, passo))
     if instantes and instantes[-1] != int(ate):
@@ -281,8 +294,25 @@ def _pontos(rota, trajeto, duracao, de, ate, passo=30):
             longitude=_decimal(lon + sorteio.uniform(-3e-5, 3e-5)),
         )
         for segundos in instantes
-        for lat, lon in [posicao(trajeto, segundos, duracao)]
+        for lat, lon in [posicao(trajeto, segundos, duracao, desvio)]
     ]
+
+
+def _ocorrencia_de_desvio(rota, viagem, trajeto, pontos, justificativa='', motorista=None):
+    """Registra o desvio como o sistema faria: na terceira posição seguida fora do corredor."""
+    seguidas = 0
+    for ponto in sorted(pontos, key=lambda item: item.timestamp):
+        distancia = distancia_ate_trajeto(float(ponto.latitude), float(ponto.longitude), trajeto) or 0
+        seguidas = seguidas + 1 if distancia > TOLERANCIA_DESVIO_METROS else 0
+        if seguidas == 3:
+            return OcorrenciaTransporte.objects.create(
+                viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+                latitude=ponto.latitude, longitude=ponto.longitude,
+                alerta_instituicao=True, instituicao_vista=bool(justificativa), criada_em=ponto.timestamp,
+                justificativa=justificativa, justificada_por=motorista if justificativa else None,
+                justificada_em=ponto.timestamp + timedelta(minutes=12) if justificativa else None,
+            )
+    return None
 
 
 @transaction.atomic
@@ -341,8 +371,14 @@ def gerar_historico(dias=1, agora=None):
                 vinculos = _vinculos(programacao, data)
                 # Na interrompida nada é registrado depois que o sinal se perde.
                 gravado = duracao // 2 if revisada else duracao
-                pontos += _pontos(rota, trajeto, duracao, 0, gravado)
+                desvio = None if revisada or random.Random(f'desvio-{programacao.pk}-{data}').random() >= 0.012 \
+                    else desvio_da_rota(programacao.rota, calcular=False)
+                pontos_rota = _pontos(rota, trajeto, duracao, 0, gravado, PASSO_DESVIO if desvio else 30, desvio)
+                pontos += pontos_rota
                 eventos += _eventos(rota, viagem, vinculos, duracao, gravado if revisada else duracao + 60)
+                if desvio:
+                    _ocorrencia_de_desvio(rota, viagem, trajeto, pontos_rota,
+                                          sorteio.choice(JUSTIFICATIVAS), programacao.motorista)
                 if not revisada:
                     _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao)
 
@@ -355,17 +391,10 @@ def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
     momento = rota.inicio + timedelta(seconds=duracao * sorteio.uniform(0.2, 0.8))
     chance = sorteio.random()
     if chance < 0.008:
-        Evento.objects.create(rota=rota, viagem=viagem, tipo='desconhecido', data_hora=momento)
-    elif chance < 0.02:
-        lat, lon = posicao(programacao.rota.trajeto, (momento - rota.inicio).total_seconds(), duracao)
-        OcorrenciaTransporte.objects.create(
-            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
-            latitude=_decimal(lat + 0.0035), longitude=_decimal(lon),
-            alerta_instituicao=True, instituicao_vista=True, criada_em=momento,
-            justificativa=sorteio.choice(JUSTIFICATIVAS),
-            justificada_por=programacao.motorista, justificada_em=momento + timedelta(minutes=12),
-        )
-    elif chance < 0.032 and vinculos:
+        ocorrencia = _embarque_sem_reserva(rota, viagem, list(programacao.rota.paradas.order_by('ordem')), momento)
+        if ocorrencia:
+            OcorrenciaTransporte.objects.filter(pk=ocorrencia.pk).update(instituicao_vista=True)
+    elif chance < 0.02 and vinculos:
         vinculo = sorteio.choice(vinculos)
         outra = programacao.rota.paradas.exclude(pk=vinculo.ponto_embarque_id).order_by('ordem').first()
         OcorrenciaTransporte.objects.create(
@@ -375,6 +404,95 @@ def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
             justificativa='Responsável pediu o embarque em outro ponto.',
             justificada_por=programacao.motorista, justificada_em=momento + timedelta(minutes=8),
         )
+
+
+def _embarque_sem_reserva(rota, viagem, paradas, momento):
+    """Um aluno com reserva em outra viagem do mesmo sentido embarca nesta, como a câmera registraria."""
+    sentido = viagem.programacao.rota.sentido
+    reservados = VinculoTransporte.objects.filter(
+        programacao_id=viagem.programacao_id, dia_semana=viagem.data.weekday(), ativo=True,
+    ).values('aluno_id')
+    vinculo = VinculoTransporte.objects.filter(
+        dia_semana=viagem.data.weekday(), ativo=True, programacao__rota__sentido=sentido,
+        aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+        # Só quem tem a viagem reservada já criada, para o card comparar as duas.
+        programacao__viagens__data=viagem.data,
+    ).exclude(programacao_id=viagem.programacao_id).exclude(aluno_id__in=reservados).exclude(
+        aluno__in=Evento.objects.filter(rota=rota).values('aluno_id'),
+    ).select_related('aluno', 'ponto_embarque').order_by('pk').distinct().first()
+    if not vinculo or not paradas:
+        return None
+    reservada = Viagem.objects.filter(programacao_id=vinculo.programacao_id, data=viagem.data).order_by(
+        'extra', 'horario_saida', 'pk',
+    ).first()
+    parada = paradas[min(1, len(paradas) - 1)]
+    evento = Evento.objects.create(
+        rota=rota, viagem=viagem, aluno=vinculo.aluno, tipo='embarque', autorizado=False,
+        data_hora=momento, parada_detectada=parada,
+        latitude_detectada=parada.latitude, longitude_detectada=parada.longitude,
+    )
+    return OcorrenciaTransporte.objects.create(
+        viagem=viagem, evento=evento, aluno=vinculo.aluno, tipo=OcorrenciaTransporte.TIPO_SEM_RESERVA,
+        viagem_reservada=reservada, parada_prevista=vinculo.ponto_embarque, parada_detectada=parada,
+        latitude=parada.latitude, longitude=parada.longitude,
+        alerta_instituicao=True, criada_em=momento,
+    )
+
+
+def garantir_desvios_realistas(consultar=consultar_osrm, por_vez=2):
+    """Calcula aos poucos os desvios por ruas reais e troca os desvios antigos por dois deles.
+
+    Os antigos eram um ponto solto ao lado do trajeto, com o GPS seguindo a linha normal.
+    A cada chamada calcula no máximo ``por_vez`` trajetos (cada um consulta o OSRM algumas
+    vezes), fora de transação, para não segurar a simulação; a troca é feita uma vez só.
+    """
+    programacoes = list(programacoes_demo())
+    rotas = {p.rota_id: p.rota for p in programacoes if len(p.rota.trajeto) > 1}
+    desvios, calculados = {}, 0
+    for rota_id, rota in rotas.items():
+        desvio = desvio_da_rota(rota, calcular=False)
+        if not desvio and calculados < por_vez and not tentou_ha_pouco(rota):
+            calculados += 1
+            desvio = desvio_da_rota(rota, consultar)
+        if desvio:
+            desvios[rota_id] = desvio
+    marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE_DESVIOS)
+    if marcador.aplicado or len(desvios) < 2:
+        return 0
+    with transaction.atomic(), datas_livres():
+        OcorrenciaTransporte.objects.filter(
+            tipo=OcorrenciaTransporte.TIPO_DESVIO, viagem__programacao__in=programacoes,
+        ).exclude(viagem__execucao__ativa=True).delete()
+        recentes = Rota.objects.filter(
+            viagem__programacao__in=programacoes, viagem__programacao__rota_id__in=desvios,
+            viagem__extra=False,  # as contínuas são apagadas no dia seguinte
+            ativa=False, interrompida=False, inicio__isnull=False, fim__isnull=False,
+        ).select_related('viagem__programacao__rota', 'viagem__programacao__motorista').order_by('-inicio', '-pk')
+        escolhidas, usadas = [], set()
+        for rota in recentes[:300]:
+            rota_id = rota.viagem.programacao.rota_id
+            if rota_id not in usadas:
+                escolhidas.append(rota)
+                usadas.add(rota_id)
+            if len(escolhidas) == 2:
+                break
+        for indice, rota in enumerate(escolhidas):
+            programacao = rota.viagem.programacao
+            trajeto = programacao.rota.trajeto
+            duracao = (rota.fim - rota.inicio).total_seconds()
+            rota.coordenadas.all().delete()
+            pontos = Localizacao.objects.bulk_create(
+                _pontos(rota, trajeto, duracao, 0, duracao, PASSO_DESVIO, desvios[programacao.rota_id]),
+            )
+            # A mais recente fica pendente, para a apresentação; a outra já vem justificada.
+            _ocorrencia_de_desvio(
+                rota, rota.viagem, trajeto, pontos,
+                JUSTIFICATIVAS[0] if indice else '', programacao.motorista,
+            )
+    if escolhidas:
+        marcador.aplicado = True
+        marcador.save(update_fields=['aplicado'])
+    return len(escolhidas)
 
 
 # Ao vivo ---------------------------------------------------------------------
@@ -480,8 +598,9 @@ def _executar(viagem, programacao, inicio, agora):
     """Coloca a viagem na rua, já com o caminho percorrido desde a saída."""
     duracao = programacao.duracao_minutos * 60
     percorrido = max((agora - inicio).total_seconds(), 0)
+    # Se a viagem do dia foi passada a outro ônibus ou motorista, a simulação usa esses.
     rota = Rota.objects.create(
-        veiculo=programacao.veiculo, motorista=programacao.motorista, viagem=viagem,
+        veiculo=viagem.veiculo_efetivo, motorista=viagem.motorista_efetivo, viagem=viagem,
         inicio=inicio, ativa=True,
     )
     with datas_livres():
@@ -496,16 +615,20 @@ def _iniciar_programadas(programacoes, agora):
     """Começa, no horário, as viagens das programações do dia."""
     hoje = timezone.localtime(agora).date()
     for programacao in programacoes:
-        saida = timezone.make_aware(datetime.combine(hoje, programacao.horario_saida))
-        fim = saida + timedelta(minutes=programacao.duracao_minutos)
-        if (hoje.weekday() not in programacao.dias_semana or len(programacao.rota.trajeto) < 2
-                or not saida <= agora < fim):
+        if hoje.weekday() not in programacao.dias_semana or len(programacao.rota.trajeto) < 2:
             continue
         viagem = Viagem.objects.filter(programacao=programacao, data=hoje, extra=False).first()
+        # Vale o horário, o ônibus e o motorista da viagem do dia, que podem ter sido trocados.
+        saida = timezone.make_aware(datetime.combine(hoje, viagem.horario_saida if viagem else programacao.horario_saida))
+        fim = saida + timedelta(minutes=programacao.duracao_minutos)
+        if not saida <= agora < fim:
+            continue
         if viagem and (viagem.status != Viagem.STATUS_PROGRAMADA or Rota.objects.filter(viagem=viagem).exists()):
             continue
+        veiculo_id = viagem.veiculo_efetivo_id if viagem else programacao.veiculo_id
+        motorista_id = viagem.motorista_efetivo_id if viagem else programacao.motorista_id
         ocupadas = Rota.objects.filter(
-            Q(veiculo_id=programacao.veiculo_id) | Q(motorista_id=programacao.motorista_id), ativa=True,
+            Q(veiculo_id=veiculo_id) | Q(motorista_id=motorista_id), ativa=True,
         ).select_related('viagem')
         # A viagem programada tem preferência sobre uma contínua; outra ocupação é respeitada.
         if any(not r.viagem or r.viagem.motivo_extra != MARCA for r in ocupadas):
@@ -530,8 +653,8 @@ def _revisao_pendente(agora):
 def _iniciar_revisao(agora, programacoes, responsavel_email=''):
     """Põe no ar uma rota interrompida, com os filhos do responsável de teste a bordo.
 
-    Deixa também avisos ainda não vistos (desvio, ponto divergente e face não
-    reconhecida) para mostrar o ciclo das notificações.
+    Deixa também avisos ainda não vistos (desvio, ponto divergente e embarque sem
+    reserva) para mostrar o ciclo das notificações.
     """
     ocupadas = Rota.objects.filter(ativa=True)
     veiculos = set(ocupadas.values_list('veiculo_id', flat=True))
@@ -569,7 +692,10 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
     )) if responsavel else []
     momento = lambda fracao: inicio + timedelta(seconds=parado * fracao)  # noqa: E731
     with datas_livres():
-        Localizacao.objects.bulk_create(_pontos(rota, trajeto, duracao, 0, parado, 20))
+        desvio = desvio_da_rota(programacao.rota, calcular=False)
+        pontos_rota = Localizacao.objects.bulk_create(
+            _pontos(rota, trajeto, duracao, 0, parado, PASSO_DESVIO if desvio else 20, desvio),
+        )
         vinculos = [v for v in _vinculos(programacao, viagem.data)
                     if v.aluno in filhos or not _faltou(v.aluno_id, viagem.data)]
         Evento.objects.bulk_create(_eventos(rota, viagem, vinculos, duracao, parado + 1))
@@ -584,12 +710,8 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
             )
         embarque = (rota.eventos.filter(tipo='embarque', aluno__in=filhos).first()
                     or rota.eventos.filter(tipo='embarque').first())
-        lat, lon = posicao(trajeto, parado * 0.5, duracao)
-        OcorrenciaTransporte.objects.create(
-            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
-            latitude=_decimal(lat + 0.0035), longitude=_decimal(lon),
-            alerta_instituicao=True, criada_em=momento(0.5),
-        )
+        if desvio:
+            _ocorrencia_de_desvio(rota, viagem, trajeto, pontos_rota)
         if embarque and len(paradas) > 1:
             outra = paradas[1] if embarque.parada_prevista_id == paradas[0].pk else paradas[0]
             Evento.objects.filter(pk=embarque.pk).update(
@@ -602,13 +724,7 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
                 latitude=outra.latitude, longitude=outra.longitude,
                 alerta_instituicao=True, criada_em=momento(0.3),
             )
-        face = Evento.objects.create(
-            rota=rota, viagem=viagem, tipo='desconhecido', autorizado=False, data_hora=momento(0.4),
-        )
-        OcorrenciaTransporte.objects.create(
-            viagem=viagem, evento=face, tipo=OcorrenciaTransporte.TIPO_FACE,
-            alerta_instituicao=True, criada_em=momento(0.4),
-        )
+        _embarque_sem_reserva(rota, viagem, paradas, momento(0.4))
     return rota
 
 

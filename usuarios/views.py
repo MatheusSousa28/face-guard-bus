@@ -205,10 +205,10 @@ def painel_home(request):
         #busca veículos autorizados para o motorista
         veiculos = motorista.veiculos.all()
         viagens_programadas = Viagem.objects.filter(
-            programacao__motorista=motorista,
+            Viagem.do_motorista(motorista),
             data=hoje,
             status=Viagem.STATUS_PROGRAMADA,
-        ).select_related('programacao__veiculo', 'programacao__rota').order_by(
+        ).select_related('programacao__veiculo', 'programacao__rota', 'veiculo').order_by(
             'horario_saida', 'pk',
         )
         possui_programacao_transporte = ProgramacaoTransporte.objects.filter(

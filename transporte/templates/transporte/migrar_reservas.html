@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% load avatar %}
+{% block content %}
+<div class="mx-auto max-w-7xl">
+    <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0">
+            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Migrar reservas</h1>
+            <p class="mt-1 text-sm text-gray-600">
+                {{ total_alunos }} aluno{{ total_alunos|pluralize }} com reserva em <strong class="text-gray-900">{{ origem.rota.nome }}</strong>
+                ({{ origem.rota.get_sentido_display|lower }}, saída {{ origem.horario_saida|time:'H:i' }}, {{ origem.dias_resumo }}).
+                Escolha outra programação do mesmo sentido e turno; cada aluno vai para o ponto equivalente, a até 150 m do atual.
+            </p>
+        </div>
+        <a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>
+    </header>
+
+    {% if not total_alunos %}
+    <p class="mt-6 rounded-2xl border border-green-200 bg-green-50 p-5 text-sm font-semibold text-green-900">Esta programação não tem mais alunos com reserva. Já é possível desativá-la.</p>
+    {% elif not destinos %}
+    <p class="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">Nenhuma outra programação ativa de {{ origem.rota.get_sentido_display|lower }} no turno {{ origem.get_turno_display|lower }}{% if de_trajeto %} em outro trajeto{% endif %}. Cadastre uma programação compatível ou ajuste as reservas de cada aluno na aba Reservas.</p>
+    {% else %}
+    <div class="mt-6 grid items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
+        <nav aria-label="Programações que podem receber os alunos" class="space-y-2 lg:sticky lg:top-24">
+            <h2 class="px-1 text-sm font-bold uppercase tracking-wide text-gray-500">Destino</h2>
+            {% for destino in destinos %}
+            <a href="?destino={{ destino.pk }}&amp;voltar={{ voltar|urlencode }}{% if de_trajeto %}&amp;de_trajeto=1{% endif %}" {% if destino.pk == escolhido.pk %}aria-current="true"{% endif %}
+               class="flex gap-3 rounded-xl border p-3 transition {% if destino.pk == escolhido.pk %}border-blue-600 bg-blue-50/60 ring-1 ring-blue-600{% else %}border-gray-200 bg-white hover:border-blue-300{% endif %}">
+                <span class="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-blue-700 text-white"><span class="text-sm font-bold leading-tight">{{ destino.horario_saida|time:'H:i' }}</span><span class="text-[10px] font-semibold uppercase leading-tight text-blue-100">saída</span></span>
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate font-semibold text-gray-900">{{ destino.rota.nome }}</span>
+                    <span class="block truncate text-xs text-gray-500"><span class="font-mono font-semibold text-gray-700">{{ destino.veiculo.placa }}</span> · {{ destino.veiculo.capacidade }} lugares · {{ destino.dias_resumo }}</span>
+                    <span class="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                        {% if destino.alunos_migram %}<span class="rounded-full bg-green-100 px-2 py-0.5 text-green-800">{{ destino.alunos_migram }} aluno{{ destino.alunos_migram|pluralize }} {{ destino.alunos_migram|pluralize:"cabe,cabem" }}</span>{% endif %}
+                        {% if not destino.alunos_migram %}<span class="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">Nenhum aluno cabe</span>{% elif destino.alunos_ficam %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{{ destino.alunos_ficam }} com dias que não cabem</span>{% endif %}
+                    </span>
+                </span>
+            </a>
+            {% endfor %}
+        </nav>
+
+        <section class="rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-previa">
+            <div class="border-b border-gray-100 p-5">
+                <h2 id="titulo-previa" class="text-lg font-bold text-gray-900">Prévia: {{ escolhido.rota.nome }} às {{ escolhido.horario_saida|time:'H:i' }}</h2>
+                <p class="mt-0.5 text-sm text-gray-600">{{ escolhido.veiculo.modelo }} <span class="font-mono font-semibold">{{ escolhido.veiculo.placa }}</span> · {{ escolhido.motorista.usuario.get_full_name }} · {{ escolhido.dias_resumo }}</p>
+            </div>
+            <ul class="max-h-[34rem] divide-y divide-gray-100 overflow-y-auto">
+                {% for linha in resumo %}
+                <li class="flex gap-3 px-5 py-3">
+                    <span class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-700 text-sm font-bold text-white" aria-hidden="true">{{ linha.aluno.nome|iniciais }}{% if linha.aluno.foto_perfil %}<img src="{{ linha.aluno.foto_perfil|miniatura }}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                    <div class="min-w-0 flex-1 space-y-1 text-sm">
+                        <p class="font-semibold text-gray-900">{{ linha.aluno.nome }}</p>
+                        {% for grupo in linha.migram %}
+                        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-700"><span class="rounded-md bg-green-100 px-1.5 py-0.5 text-[11px] font-bold text-green-800">{{ grupo.dias|join:', ' }}</span><span>Sobe em {{ grupo.embarque.nome }} · desce em {{ grupo.desembarque.nome }}</span></p>
+                        {% endfor %}
+                        {% for fica in linha.ficam %}
+                        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-900"><span class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold">{{ fica.dias|join:', ' }}</span><span>Fica na atual: {{ fica.motivo }}</span></p>
+                        {% endfor %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            <form method="post" data-custom-submit-validation="true" class="flex flex-col gap-3 border-t border-gray-100 p-5 sm:flex-row sm:items-center sm:justify-between"
+                  data-confirm-title="Migrar as reservas?" data-confirm-message="{{ escolhido.alunos_migram }} aluno{{ escolhido.alunos_migram|pluralize }} {{ escolhido.alunos_migram|pluralize:'passa,passam' }} para {{ escolhido.rota.nome }} às {{ escolhido.horario_saida|time:'H:i' }}. As famílias recebem um aviso com a nova linha e o horário.">
+                {% csrf_token %}
+                <input type="hidden" name="destino" value="{{ escolhido.pk }}"><input type="hidden" name="voltar" value="{{ voltar }}">{% if de_trajeto %}<input type="hidden" name="de_trajeto" value="1">{% endif %}
+                <p class="text-sm text-gray-600">{% if escolhido.alunos_migram %}As famílias recebem um aviso com a nova linha e o horário.{% else %}Nenhum aluno cabe nesta programação. Escolha outra.{% endif %}</p>
+                <button type="submit" {% if not escolhido.alunos_migram %}disabled{% endif %} class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-users"/></svg>{% if escolhido.alunos_migram %}Migrar {{ escolhido.alunos_migram }} aluno{{ escolhido.alunos_migram|pluralize }}{% else %}Migrar reservas{% endif %}</button>
+            </form>
+        </section>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

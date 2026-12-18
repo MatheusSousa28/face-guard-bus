@@ -5,10 +5,26 @@ from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
-from transporte import simulacao
+from transporte import desvios_demo, simulacao
 from transporte.models import (
-    Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
+    ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem,
 )
+from transporte.services import TOLERANCIA_DESVIO_METROS, distancia_ate_trajeto
+
+
+def desvio_falso(pontos):
+    """Faz as vezes do OSRM: vai do início ao ponto de passagem e dele ao fim, em linha reta."""
+    return [list(ponto) for ponto in pontos]
+
+
+def guardar_desvios_de_teste():
+    """Desvio guardado para cada trajeto: sai do primeiro ponto, passa 1 km a leste e volta no segundo."""
+    for rota in RotaPlanejada.objects.all():
+        a, b = rota.trajeto[0], rota.trajeto[1]
+        ConfiguracaoFrota.objects.create(chave=f'desvio-rota-{rota.pk}', aplicado=True, dados={
+            'de': 0, 'ate': 1, 'pontos': len(rota.trajeto),
+            'caminho': [a, [a[0], a[1] + 0.01], [b[0], b[1] + 0.01], b],
+        })
 from usuarios.models import Motorista, Responsavel, Usuario
 
 
@@ -118,6 +134,7 @@ class SimulacaoTests(TestCase):
         ).exists())
 
     def test_rota_em_revisao_leva_o_filho_do_responsavel_e_avisos_nao_vistos(self):
+        guardar_desvios_de_teste()
         simulacao.avancar(self.agora + timedelta(hours=2), responsavel_email='resp@example.test')
 
         rota = Rota.objects.get(ativa=True, interrompida=True)
@@ -129,7 +146,7 @@ class SimulacaoTests(TestCase):
         tipos = set(OcorrenciaTransporte.objects.filter(
             viagem=rota.viagem, alerta_instituicao=True, instituicao_vista=False,
         ).values_list('tipo', flat=True))
-        self.assertEqual(tipos, {'desvio_rota', 'embarque_divergente', 'face_desconhecida'})
+        self.assertEqual(tipos, {'desvio_rota', 'embarque_divergente', 'embarque_sem_reserva'})
 
         # Resolvida a revisão, outra só surge depois da espera.
         agora = self.agora + timedelta(hours=2, minutes=5)
@@ -179,3 +196,51 @@ class SimulacaoTests(TestCase):
 
         viagem.refresh_from_db()
         self.assertEqual(viagem.status, Viagem.STATUS_CANCELADA)
+
+    # Desvios por ruas reais ---------------------------------------------------
+    def test_calcula_desvio_que_sai_do_corredor_e_volta(self):
+        trajeto = [[-15.80, -47.90 + i * 0.002] for i in range(25)]  # cerca de 5 km para leste
+
+        desvio = desvios_demo.calcular_desvio(trajeto, desvio_falso)
+
+        self.assertIsNotNone(desvio)
+        self.assertLess(desvio['de'], desvio['ate'])
+        for ponta, indice in ((desvio['caminho'][0], desvio['de']), (desvio['caminho'][-1], desvio['ate'])):
+            self.assertLess(simulacao._metros(ponta, trajeto[indice]), 1)
+        self.assertGreater(max(distancia_ate_trajeto(*p, trajeto) for p in desvio['caminho']), TOLERANCIA_DESVIO_METROS)
+
+    def test_descarta_caminho_que_faz_retorno(self):
+        trajeto = [[-15.80, -47.90 + i * 0.002] for i in range(25)]
+
+        def com_retorno(pontos):
+            a, via, b = pontos
+            # Vai ao ponto de passagem, segue mais um pouco e volta pela mesma pista.
+            alem = [via[0] + 0.002, via[1]]
+            return [list(a), list(via), alem, [via[0] + 0.00005, via[1] + 0.0001], list(b)]
+
+        self.assertIsNone(desvios_demo.calcular_desvio(trajeto, com_retorno))
+
+    def test_troca_os_desvios_antigos_por_dois_com_gps_fora_do_trajeto(self):
+        guardar_desvios_de_teste()
+        antigo = OcorrenciaTransporte.objects.create(
+            viagem=Rota.objects.filter(ativa=False).first().viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO,
+        )
+
+        self.assertEqual(simulacao.garantir_desvios_realistas(desvio_falso), 2)
+
+        self.assertFalse(OcorrenciaTransporte.objects.filter(pk=antigo.pk).exists())
+        desvios = OcorrenciaTransporte.objects.filter(tipo=OcorrenciaTransporte.TIPO_DESVIO)
+        self.assertEqual(desvios.count(), 2)
+        # Uma pendente para mostrar, outra já justificada pelo motorista.
+        self.assertEqual(sorted(bool(o.justificativa) for o in desvios), [False, True])
+        for ocorrencia in desvios:
+            trajeto = ocorrencia.viagem.programacao.rota.trajeto
+            fora = [
+                p for p in ocorrencia.viagem.execucao.coordenadas.all()
+                if distancia_ate_trajeto(float(p.latitude), float(p.longitude), trajeto) > TOLERANCIA_DESVIO_METROS
+            ]
+            self.assertGreaterEqual(len(fora), 3)
+            # O GPS volta ao trajeto e a viagem termina no destino.
+            self.assertLess(self._distancia_do_destino(ocorrencia.viagem.execucao), 30)
+        # Feito uma vez só.
+        self.assertEqual(simulacao.garantir_desvios_realistas(desvio_falso), 0)

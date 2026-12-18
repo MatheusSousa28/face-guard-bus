@@ -73,6 +73,17 @@ class ParadaRota(models.Model):
         return f'{self.rota}: {self.ordem}. {self.nome}'
 
 
+def resumo_dias(dias):
+    """Dias da semana abreviados: 'Seg a Sex' para a semana útil completa."""
+    dias = sorted(set(dias or []))
+    if dias == [0, 1, 2, 3, 4]:
+        return 'Seg a Sex'
+    if dias == list(range(7)):
+        return 'Todos os dias'
+    nomes = ('Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom')
+    return ', '.join(nomes[dia] for dia in dias if dia in range(7))
+
+
 class ProgramacaoTransporte(models.Model):
     TURNO_MANHA = 'manha'
     TURNO_TARDE = 'tarde'
@@ -131,13 +142,7 @@ class ProgramacaoTransporte(models.Model):
     @property
     def dias_resumo(self):
         """Dias de operação abreviados: 'Seg a Sex' para a semana útil completa."""
-        dias = sorted(set(self.dias_semana or []))
-        if dias == [0, 1, 2, 3, 4]:
-            return 'Seg a Sex'
-        if dias == list(range(7)):
-            return 'Todos os dias'
-        nomes = ('Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom')
-        return ', '.join(nomes[dia] for dia in dias if dia in range(7))
+        return resumo_dias(self.dias_semana)
 
     def __str__(self):
         return f'{self.rota} · {self.veiculo} · {self.get_turno_display()}'
@@ -216,6 +221,14 @@ class Viagem(models.Model):
     )
     motivo_cancelamento = models.CharField(max_length=500, blank=True)
     motivo_extra = models.CharField(max_length=500, blank=True)
+    # Troca só deste dia (ônibus quebrado, motorista de folga). Vazio usa o da programação.
+    veiculo = models.ForeignKey(
+        'Veiculo', null=True, blank=True, on_delete=models.PROTECT, related_name='viagens_avulsas',
+    )
+    motorista = models.ForeignKey(
+        'usuarios.Motorista', null=True, blank=True, on_delete=models.PROTECT, related_name='viagens_avulsas',
+    )
+    motivo_alteracao = models.CharField(max_length=500, blank=True)
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -244,10 +257,65 @@ class Viagem(models.Model):
     def __str__(self):
         return f'{self.programacao} · {self.data:%d/%m/%Y} · {self.get_status_display()}'
 
+    # O ônibus e o motorista que de fato fazem esta viagem.
+    @property
+    def veiculo_efetivo(self):
+        return self.veiculo if self.veiculo_id else self.programacao.veiculo
+
+    @property
+    def veiculo_efetivo_id(self):
+        return self.veiculo_id or self.programacao.veiculo_id
+
+    @property
+    def motorista_efetivo(self):
+        return self.motorista if self.motorista_id else self.programacao.motorista
+
+    @property
+    def motorista_efetivo_id(self):
+        return self.motorista_id or self.programacao.motorista_id
+
+    @property
+    def alterada(self):
+        return bool(self.veiculo_id or self.motorista_id or self.motivo_alteracao)
+
+    @staticmethod
+    def do_motorista(motorista):
+        """Filtro das viagens que o motorista dirige: as dele na programação e as passadas a ele no dia."""
+        return Q(motorista=motorista) | Q(motorista__isnull=True, programacao__motorista=motorista)
+
+
+class LocalEscola(models.Model):
+    """Onde fica a escola: fim de toda ida e começo de toda volta.
+
+    Registro único do sistema. As contas da instituição são da equipe, não a escola,
+    por isso o local não mora em perfil nenhum.
+    """
+    nome = models.CharField(max_length=120)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'local da escola'
+        verbose_name_plural = 'local da escola'
+
+    def __str__(self):
+        return self.nome
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # sempre o mesmo registro
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def atual(cls):
+        return cls.objects.filter(pk=1).first()
+
 
 class ConfiguracaoFrota(models.Model):
     chave = models.CharField(max_length=80, primary_key=True)
     aplicado = models.BooleanField(default=False)
+    # Dados guardados junto com a marca, como o desvio calculado de um trajeto da demonstração.
+    dados = models.JSONField(default=dict, blank=True)
 
 class Rota(models.Model):
     # Execução legada mantida para preservar o histórico e os fluxos existentes.

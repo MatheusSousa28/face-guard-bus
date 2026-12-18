@@ -124,7 +124,7 @@
                     <select name="viagem_id" required class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 focus:border-blue-500 focus:ring-blue-500">
                         <option value="" disabled selected>Selecione a viagem</option>
                         {% for viagem in viagens_programadas %}
-                        <option value="{{ viagem.pk }}">{{ viagem.horario_saida|time:'H:i' }} · {{ viagem.programacao.rota }} · {{ viagem.programacao.veiculo.placa }} · {{ viagem.programacao.get_turno_display }}</option>
+                        <option value="{{ viagem.pk }}">{{ viagem.horario_saida|time:'H:i' }} · {{ viagem.programacao.rota }} · {{ viagem.veiculo_efetivo.placa }} · {{ viagem.programacao.get_turno_display }}</option>
                         {% endfor %}
                     </select>
                     {% elif possui_programacao_transporte %}
