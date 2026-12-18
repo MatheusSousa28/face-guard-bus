@@ -57,6 +57,8 @@ class Command(BaseCommand):
                         proxima_manutencao = time.monotonic() + 900
                         if simulacao.garantir_desvios_realistas():
                             self.stdout.write('Desvios de demonstração traçados por ruas reais.')
+                        if simulacao.garantir_embarques_sem_reserva():
+                            self.stdout.write('Embarques sem reserva de demonstração criados.')
                     rodando = True
             except Exception as erro:  # o laço não pode morrer por uma falha passageira
                 self.stderr.write(f'Falha na simulação: {erro}')

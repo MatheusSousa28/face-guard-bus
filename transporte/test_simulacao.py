@@ -244,3 +244,21 @@ class SimulacaoTests(TestCase):
             self.assertLess(self._distancia_do_destino(ocorrencia.viagem.execucao), 30)
         # Feito uma vez só.
         self.assertEqual(simulacao.garantir_desvios_realistas(desvio_falso), 0)
+
+    def test_cria_embarques_sem_reserva_uma_vez_para_a_apresentacao(self):
+        OcorrenciaTransporte.objects.filter(tipo=OcorrenciaTransporte.TIPO_SEM_RESERVA).delete()
+
+        criadas = simulacao.garantir_embarques_sem_reserva()
+
+        self.assertGreater(criadas, 0)
+        ocorrencias = OcorrenciaTransporte.objects.filter(tipo=OcorrenciaTransporte.TIPO_SEM_RESERVA)
+        self.assertEqual(ocorrencias.count(), criadas)
+        for ocorrencia in ocorrencias:
+            # O card compara a viagem reservada com a que o aluno pegou.
+            self.assertIsNotNone(ocorrencia.viagem_reservada)
+            self.assertNotEqual(ocorrencia.viagem_reservada.programacao_id, ocorrencia.viagem.programacao_id)
+            self.assertFalse(ocorrencia.evento.autorizado)
+        self.assertEqual(len({o.viagem.programacao.rota_id for o in ocorrencias}), criadas)
+        # Um aluno diferente em cada uma.
+        self.assertEqual(len({o.aluno_id for o in ocorrencias}), criadas)
+        self.assertEqual(simulacao.garantir_embarques_sem_reserva(), 0)

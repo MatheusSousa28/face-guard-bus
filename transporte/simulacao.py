@@ -33,6 +33,7 @@ REVISAO_ESPERA = timedelta(minutes=2)  # intervalo até surgir outra revisão, d
 REVISAO_SEM_SINAL = timedelta(minutes=16)
 CHAVE = 'operacao_demo_preparada'
 CHAVE_DESVIOS = 'desvios_realistas_v1'
+CHAVE_SEM_RESERVA = 'embarques_sem_reserva_v1'
 # Nas viagens com desvio o GPS é gravado mais vezes, para a linha seguir as ruas do caminho alternativo.
 PASSO_DESVIO = 5
 ROTAS_AO_VIVO = 4
@@ -406,8 +407,11 @@ def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
         )
 
 
-def _embarque_sem_reserva(rota, viagem, paradas, momento):
-    """Um aluno com reserva em outra viagem do mesmo sentido embarca nesta, como a câmera registraria."""
+def _embarque_sem_reserva(rota, viagem, paradas, momento, evitar=()):
+    """Um aluno com reserva em outra viagem do mesmo sentido embarca nesta, como a câmera registraria.
+
+    O aluno varia conforme a viagem, para não ser sempre o mesmo; ``evitar`` tira alunos já usados.
+    """
     sentido = viagem.programacao.rota.sentido
     reservados = VinculoTransporte.objects.filter(
         programacao_id=viagem.programacao_id, dia_semana=viagem.data.weekday(), ativo=True,
@@ -419,9 +423,11 @@ def _embarque_sem_reserva(rota, viagem, paradas, momento):
         programacao__viagens__data=viagem.data,
     ).exclude(programacao_id=viagem.programacao_id).exclude(aluno_id__in=reservados).exclude(
         aluno__in=Evento.objects.filter(rota=rota).values('aluno_id'),
-    ).select_related('aluno', 'ponto_embarque').order_by('pk').distinct().first()
-    if not vinculo or not paradas:
+    ).exclude(aluno_id__in=list(evitar)).select_related('aluno', 'ponto_embarque').order_by('pk').distinct()
+    candidatos = list(vinculo[:60])
+    if not candidatos or not paradas:
         return None
+    vinculo = candidatos[viagem.pk % len(candidatos)]
     reservada = Viagem.objects.filter(programacao_id=vinculo.programacao_id, data=viagem.data).order_by(
         'extra', 'horario_saida', 'pk',
     ).first()
@@ -493,6 +499,44 @@ def garantir_desvios_realistas(consultar=consultar_osrm, por_vez=2):
         marcador.aplicado = True
         marcador.save(update_fields=['aplicado'])
     return len(escolhidas)
+
+
+def garantir_embarques_sem_reserva(quantidade=3):
+    """Cria, uma vez, embarques sem reserva em viagens recentes para a apresentação.
+
+    O histórico gerado antes desse tipo existir não tem nenhum, e o sorteio diário é raro.
+    Usa viagens já concluídas de trajetos diferentes; as duas mais recentes ficam pendentes.
+    """
+    marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE_SEM_RESERVA)
+    if marcador.aplicado:
+        return 0
+    programacoes = list(programacoes_demo())
+    recentes = Rota.objects.filter(
+        viagem__programacao__in=programacoes, viagem__extra=False,
+        ativa=False, interrompida=False, inicio__isnull=False, fim__isnull=False,
+    ).select_related('viagem__programacao__rota').order_by('-inicio', '-pk')
+    criadas, usadas = [], set()
+    with transaction.atomic(), datas_livres():
+        for rota in recentes[:300]:
+            viagem = rota.viagem
+            if viagem.programacao.rota_id in usadas:
+                continue
+            paradas = list(viagem.programacao.rota.paradas.order_by('ordem'))
+            momento = rota.inicio + (rota.fim - rota.inicio) * 0.25
+            ocorrencia = _embarque_sem_reserva(rota, viagem, paradas, momento, evitar={o.aluno_id for o in criadas})
+            if not ocorrencia:
+                continue
+            usadas.add(viagem.programacao.rota_id)
+            criadas.append(ocorrencia)
+            if len(criadas) == quantidade:
+                break
+        # A mais antiga já aparece como vista, para a lista ter os dois estados.
+        if len(criadas) > 2:
+            OcorrenciaTransporte.objects.filter(pk=criadas[-1].pk).update(instituicao_vista=True)
+    if criadas:
+        marcador.aplicado = True
+        marcador.save(update_fields=['aplicado'])
+    return len(criadas)
 
 
 # Ao vivo ---------------------------------------------------------------------
