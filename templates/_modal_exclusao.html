@@ -1,0 +1,94 @@
+{% comment %}Pop-up único de exclusão com número de confirmação, usado em todo o sistema.
+   Uso: window.faceguardConfirmarExclusao({nome, codigo, rotulo, descricao, executar}).
+   `executar` é assíncrona; se lançar erro, a mensagem aparece no próprio pop-up.{% endcomment %}
+<div id="modal-exclusao" class="fixed inset-0 z-[120] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-exclusao-titulo" aria-describedby="modal-exclusao-descricao">
+    <div class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <button type="button" data-fechar-exclusao title="Fechar" aria-label="Fechar" class="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-800">
+            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+        <div class="flex items-center gap-3 pr-10">
+            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-trash"/></svg></span>
+            <h2 id="modal-exclusao-titulo" class="text-xl font-bold text-gray-900">Confirmar exclusão</h2>
+        </div>
+        <p id="modal-exclusao-descricao" class="mt-4 text-gray-700">Você está prestes a excluir <strong data-exclusao-nome class="break-words text-gray-900"></strong>.</p>
+        <p data-exclusao-extra class="mt-2 hidden text-sm text-gray-600"></p>
+        <label for="modal-exclusao-campo" class="mt-5 block text-sm text-gray-600">Digite o número <strong data-exclusao-codigo class="rounded-md bg-red-50 px-1.5 py-0.5 font-mono text-base text-red-700"></strong> para confirmar.</label>
+        <input id="modal-exclusao-campo" data-no-counter type="text" inputmode="numeric" autocomplete="off" class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-center font-mono text-lg tracking-[0.3em] focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200">
+        <p class="mt-1 text-right text-xs text-gray-500" aria-live="polite" data-exclusao-contador>0/0</p>
+        <p data-exclusao-erro class="mt-2 hidden rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700" role="alert"></p>
+        <button type="button" data-confirmar-exclusao disabled class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-3 font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40">
+            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-trash"/></svg><span data-exclusao-rotulo>Excluir</span>
+        </button>
+    </div>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById('modal-exclusao');
+    const campo = document.getElementById('modal-exclusao-campo');
+    const botao = modal.querySelector('[data-confirmar-exclusao]');
+    const rotulo = modal.querySelector('[data-exclusao-rotulo]');
+    const contador = modal.querySelector('[data-exclusao-contador]');
+    const erro = modal.querySelector('[data-exclusao-erro]');
+    let atual = null, focoAnterior = null;
+
+    const confere = () => Boolean(atual) && campo.value === atual.codigo;
+    const atualizar = () => {
+        contador.textContent = `${campo.value.length}/${atual ? atual.codigo.length : 0}`;
+        botao.disabled = !confere();
+    };
+    const fechar = () => {
+        if (botao.getAttribute('aria-busy') === 'true') return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.classList.remove('overflow-hidden');
+        atual = null;
+        focoAnterior?.focus?.();
+    };
+
+    window.faceguardConfirmarExclusao = ({nome = '', codigo, rotulo: texto = 'Excluir', descricao = '', executar}) => {
+        atual = {codigo: String(codigo ?? Math.floor(1000 + Math.random() * 9000)), texto, executar};
+        focoAnterior = document.activeElement;
+        modal.querySelector('[data-exclusao-nome]').textContent = nome;
+        modal.querySelector('[data-exclusao-codigo]').textContent = atual.codigo;
+        const extra = modal.querySelector('[data-exclusao-extra]');
+        extra.textContent = descricao;
+        extra.classList.toggle('hidden', !descricao);
+        rotulo.textContent = texto;
+        campo.value = '';
+        campo.maxLength = atual.codigo.length;
+        erro.classList.add('hidden');
+        botao.removeAttribute('aria-busy');
+        atualizar();
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.classList.add('overflow-hidden');
+        campo.focus();
+    };
+    window.faceguardFecharExclusao = fechar;
+
+    const confirmar = async () => {
+        if (!confere() || botao.getAttribute('aria-busy') === 'true') return;
+        botao.disabled = true;
+        botao.setAttribute('aria-busy', 'true');
+        rotulo.textContent = 'Excluindo…';
+        erro.classList.add('hidden');
+        try {
+            await atual.executar?.();
+            botao.removeAttribute('aria-busy');
+            fechar();
+        } catch (falha) {
+            botao.removeAttribute('aria-busy');
+            erro.textContent = falha?.message || 'Não foi possível excluir. Tente novamente.';
+            erro.classList.remove('hidden');
+            rotulo.textContent = atual?.texto || 'Excluir';
+            atualizar();
+        }
+    };
+    campo.addEventListener('input', () => { campo.value = campo.value.replace(/\D/g, ''); erro.classList.add('hidden'); atualizar(); });
+    campo.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); confirmar(); } });
+    botao.addEventListener('click', confirmar);
+    modal.querySelector('[data-fechar-exclusao]').addEventListener('click', fechar);
+    modal.addEventListener('click', event => { if (event.target === modal) fechar(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !modal.classList.contains('hidden')) fechar(); });
+})();
+</script>

@@ -479,6 +479,43 @@ def marcar_aviso_aprovacao_aluno_visto(request, aluno_id):
     return redirect('home')
 
 
+def _vincular_transporte(aluno, turno_estudo, vinculos_json):
+    """Cria as reservas montadas pela instituição e aprova o aluno (dentro de uma transação)."""
+    dias_selecionados = ler_vinculos(vinculos_json, turno_estudo)
+    aluno.turno_estudo = turno_estudo
+    veiculos_vinculados = set()
+    for (dia, _), (programacao, embarque, desembarque) in sorted(
+        dias_selecionados.items(), key=lambda par: par[0],
+    ):
+        criar_vinculo_transporte(
+            aluno=aluno,
+            programacao=programacao,
+            dia_semana=dia,
+            ponto_embarque=embarque,
+            ponto_desembarque=desembarque,
+            permitir_aluno_pendente=True,
+        )
+        veiculos_vinculados.add(programacao.veiculo_id)
+    agora = timezone.now()
+    aluno.is_aprovado = True
+    aluno.responsavel_aprovacao_notificada = False
+    aluno.responsavel_aprovacao_enviada_em = agora
+    aluno.instituicao_notificacao_vista = True
+    aluno.save(update_fields=[
+        'turno_estudo', 'is_aprovado', 'responsavel_aprovacao_notificada',
+        'responsavel_aprovacao_enviada_em', 'instituicao_notificacao_vista',
+    ])
+    aluno.veiculos.set(Veiculo.objects.filter(pk__in=veiculos_vinculados))
+
+
+def _erro_de_vinculo(erro):
+    if isinstance(erro, ValidationError):
+        return ' '.join(erro.messages)
+    if isinstance(erro, ProgramacaoTransporte.DoesNotExist):
+        return 'Uma programação selecionada não está mais disponível.'
+    return 'Confira as programações e os pontos selecionados.'
+
+
 @login_required(login_url='login')
 def aprovar_cadastro(request, tipo, obj_id):
     if request.method != 'POST':
@@ -538,41 +575,11 @@ def aprovar_cadastro(request, tipo, obj_id):
             messages.error(request, 'Selecione o turno de estudo do aluno antes de aprovar.')
             return redirect(url_painel)
         try:
-            dias_selecionados = ler_vinculos(request.POST.get('vinculos_transporte'), turno_estudo)
             with transaction.atomic():
                 obj = Aluno.objects.select_for_update().get(pk=obj.pk, is_aprovado=False)
-                obj.turno_estudo = turno_estudo
-                veiculos_vinculados = set()
-                for (dia, _), (programacao, embarque, desembarque) in sorted(
-                    dias_selecionados.items(), key=lambda par: par[0],
-                ):
-                    criar_vinculo_transporte(
-                        aluno=obj,
-                        programacao=programacao,
-                        dia_semana=dia,
-                        ponto_embarque=embarque,
-                        ponto_desembarque=desembarque,
-                        permitir_aluno_pendente=True,
-                    )
-                    veiculos_vinculados.add(programacao.veiculo_id)
-                agora = timezone.now()
-                obj.is_aprovado = True
-                obj.responsavel_aprovacao_notificada = False
-                obj.responsavel_aprovacao_enviada_em = agora
-                obj.instituicao_notificacao_vista = True
-                obj.save(update_fields=[
-                    'turno_estudo', 'is_aprovado', 'responsavel_aprovacao_notificada',
-                    'responsavel_aprovacao_enviada_em', 'instituicao_notificacao_vista',
-                ])
-                obj.veiculos.set(Veiculo.objects.filter(pk__in=veiculos_vinculados))
+                _vincular_transporte(obj, turno_estudo, request.POST.get('vinculos_transporte'))
         except (KeyError, TypeError, ValueError, ProgramacaoTransporte.DoesNotExist, ValidationError) as erro:
-            if isinstance(erro, ValidationError):
-                detalhe = ' '.join(erro.messages)
-            elif isinstance(erro, ProgramacaoTransporte.DoesNotExist):
-                detalhe = 'Uma programação selecionada não está mais disponível.'
-            else:
-                detalhe = 'Confira as programações e os pontos selecionados.'
-            messages.error(request, detalhe)
+            messages.error(request, _erro_de_vinculo(erro))
             if request.POST.get('origem') == 'analise':
                 return redirect('analisar_aluno_pendente', aluno_id=obj.pk)
             return redirect(url_painel)
@@ -636,11 +643,27 @@ def _pagina_usuario(request, tipo, obj_id, modo):
         'editar': (f'Editar {rotulo}', 'Altere os dados e salve. Nada muda até você confirmar.'),
         'senha': (f'Redefinir senha do {rotulo}', 'Defina uma nova senha de acesso para esta conta.'),
     }
-    titulo, subtitulo = titulos['novo' if obj_id is None and modo == 'form' else 'senha' if modo == 'senha' else 'editar']
-    return render(request, 'usuarios/painel_usuarios.html', {
+    chave = 'novo' if obj_id is None and modo == 'form' else 'senha' if modo == 'senha' else 'editar'
+    titulo, subtitulo = titulos[chave]
+    # O rastro volta para a aba deste tipo de usuário (ou para a lista exata de onde se veio).
+    url_lista = f"{reverse('painel_usuarios')}?categoria={tipo}"
+    request.migalhas = [
+        {'rotulo': 'Início', 'url': reverse('home'), 'pronta': True},
+        {'rotulo': 'Usuários', 'url': url_lista},
+        {'rotulo': titulo, 'url': ''},
+    ]
+    contexto = {
         'modo': modo, 'tipo': tipo, 'obj_id': obj_id or '',
-        'titulo_pagina': titulo, 'subtitulo_pagina': subtitulo,
-    })
+        'titulo_pagina': titulo, 'subtitulo_pagina': subtitulo, 'url_lista': url_lista,
+    }
+    if tipo == 'aluno' and chave == 'novo':
+        # Igual ao responsável: o aluno só é cadastrado com turno, dias e pontos definidos.
+        contexto.update({
+            'opcoes': montar_opcoes(),
+            'turnos_estudo': Aluno.TURNOS_ESTUDO,
+            'carto_api_key': settings.CARTO_API_KEY,
+        })
+    return render(request, 'usuarios/painel_usuarios.html', contexto)
 
 
 @login_required(login_url='login')
@@ -668,8 +691,13 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
                  'email': obj.responsavel.usuario.email,
                  'foto': url_miniatura(foto), 'aprovado': obj.is_aprovado,
                   'termo_consentimento': obj.termo_consentimento}
+        dados['turno_estudo'] = obj.get_turno_estudo_display() if obj.turno_estudo else ''
         if incluir_veiculos:
-            dados['veiculos'] = [{'id': vehicle.pk} for vehicle in obj.veiculos.order_by('modelo', 'placa')]
+            dados['veiculos'] = [{
+                'id': veiculo.pk, 'modelo': veiculo.modelo, 'placa': veiculo.placa,
+                'cor': veiculo.cor, 'foto': url_miniatura(veiculo.foto),
+            } for veiculo in obj.veiculos.order_by('modelo', 'placa')]
+            dados['viagens_semana'] = obj.vinculos_transporte.filter(ativo=True).count()
     elif tipo == 'instituicao':
         usuario = obj.usuario
         foto = obj.foto_perfil
@@ -814,8 +842,13 @@ def api_usuarios(request, tipo, obj_id=None):
                         dados_faciais = codificar_foto_aluno(ContentFile(bytes_faciais, name=f'captura_faciais.{extensao}'))
                     except ValueError as exc:
                         return JsonResponse({'erro': str(exc)}, status=400)
-                    responsavel = get_object_or_404(Responsavel, pk=data.get('responsavel_id'), usuario__is_aprovado=True)
-                    # Nasce pendente: a aprovação é onde o transporte é definido, e todo aluno tem transporte.
+                    responsavel = get_object_or_404(
+                        Responsavel, pk=data.get('responsavel_id'), usuario__is_aprovado=True, deleted_at__isnull=True,
+                    )
+                    # Todo aluno tem transporte: o cadastro da instituição já sai com as reservas montadas.
+                    turno_estudo = data.get('turno_estudo', '')
+                    if turno_estudo not in dict(Aluno.TURNOS_ESTUDO):
+                        return JsonResponse({'erro': 'Selecione o turno de estudo do aluno.'}, status=400)
                     item = Aluno(nome=nome_aluno, data_nascimento=data_nascimento, responsavel=responsavel,
                                  dados_faciais=dados_faciais, termo_consentimento=True, is_aprovado=False)
                 else:
@@ -825,9 +858,12 @@ def api_usuarios(request, tipo, obj_id=None):
                 elif not criando and not item.foto_perfil:
                     return JsonResponse({'erro': 'A foto do aluno é obrigatória para identificação. Envie uma foto antes de salvar.'}, status=400)
                 item.save()
-                if data.get('atualizar_veiculos') == '1':
-                    veiculos_selecionados = Veiculo.objects.filter(pk__in=data.getlist('veiculos'))
-                    item.veiculos.set(veiculos_selecionados)
+                if criando:
+                    try:
+                        _vincular_transporte(item, turno_estudo, data.get('vinculos_transporte'))
+                    except (KeyError, TypeError, ValueError, ProgramacaoTransporte.DoesNotExist, ValidationError) as erro:
+                        transaction.set_rollback(True)
+                        return JsonResponse({'erro': _erro_de_vinculo(erro)}, status=400)
             else:
                 email = data.get('email', '').strip().lower()
                 if not nome or not sobrenome or len(nome) > 150 or len(sobrenome) > 150:
@@ -872,9 +908,8 @@ def api_usuarios(request, tipo, obj_id=None):
                     item.veiculos.set(Veiculo.objects.filter(pk__in=data.getlist('veiculos')))
         if criando and tipo == 'aluno':
             return JsonResponse({
-                'mensagem': 'Aluno cadastrado. Defina o transporte para concluir a aprovação.',
+                'mensagem': 'Aluno cadastrado com o transporte definido.',
                 'item': _usuario_json(tipo, item, request),
-                'proximo': reverse('analisar_aluno_pendente', args=[item.pk]),
             }, status=201)
         return JsonResponse({'mensagem': 'Cadastro salvo com sucesso.', 'item': _usuario_json(tipo, item, request)}, status=201 if criando else 200)
     except Exception as exc:
@@ -947,13 +982,52 @@ def api_redefinir_senha_usuario(request, tipo, obj_id):
     return JsonResponse({'mensagem': 'Senha redefinida com sucesso.'})
 
 
+def _perfil_do_usuario(usuario):
+    if usuario is None:
+        return ''
+    for perfil in ('instituicao', 'motorista', 'responsavel'):
+        if hasattr(usuario, perfil):
+            return perfil
+    return 'admin' if usuario.is_superuser else ''
+
+
 @login_required(login_url='login')
 def api_auditoria(request):
     if not hasattr(request.user, 'instituicao'):
         return JsonResponse({'erro': 'Acesso permitido apenas à instituição.'}, status=403)
     if request.method != 'GET':
         return HttpResponseNotAllowed(['GET'])
-    registros = RegistroAuditoria.objects.select_related('usuario').all()
+    registros = RegistroAuditoria.objects.select_related(
+        'usuario__instituicao', 'usuario__motorista', 'usuario__responsavel',
+    ).all()
+    agora = timezone.localtime()
+    inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+    periodos = {
+        'hoje': inicio_hoje,
+        'ontem': inicio_hoje - timedelta(days=1),
+        '7': inicio_hoje - timedelta(days=6),
+        '30': inicio_hoje - timedelta(days=29),
+    }
+    periodo = request.GET.get('periodo', '')
+    if periodo == 'ontem':
+        registros = registros.filter(criado_em__gte=periodos['ontem'], criado_em__lt=inicio_hoje)
+    elif periodo in periodos:
+        registros = registros.filter(criado_em__gte=periodos[periodo])
+    resultado = request.GET.get('resultado', '')
+    if resultado == 'sucesso':
+        registros = registros.filter(status_code__lt=400)
+    elif resultado == 'falha':
+        registros = registros.filter(status_code__gte=400)
+    tipo_acao = request.GET.get('tipo', '')
+    if tipo_acao == 'acesso':
+        registros = registros.filter(Q(acao__icontains='entrou') | Q(acao__icontains='saiu'))
+    elif tipo_acao == 'exclusao':
+        registros = registros.filter(Q(metodo='DELETE') | Q(acao__icontains='exclu'))
+    elif tipo_acao == 'cadastro':
+        registros = registros.filter(Q(acao__icontains='cadastr') | Q(acao__icontains='atualiz')
+                                     | Q(acao__icontains='aprov') | Q(acao__icontains='restaur'))
+    elif tipo_acao == 'senha':
+        registros = registros.filter(acao__icontains='senha')
     termo = request.GET.get('q', '').strip()
     if termo:
         registros = registros.filter(
@@ -981,6 +1055,7 @@ def api_auditoria(request):
             'status_code': registro.status_code,
             'ip': registro.ip or '',
             'criado_em': registro.criado_em.isoformat(),
+            'perfil': _perfil_do_usuario(registro.usuario),
         })
     return JsonResponse({
         'results': results,

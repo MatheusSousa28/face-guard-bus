@@ -873,19 +873,88 @@ class GerenciamentoUsuariosTests(TestCase):
         html = response.content.decode()
         self.assertLess(html.index('data-category="aluno"'), html.index('data-category="responsavel"'))
         self.assertLess(html.index('data-category="responsavel"'), html.index('data-category="motorista"'))
-        password_form = re.search(r'<form id="password-form".*?</form>', html, re.DOTALL)
-        self.assertIsNotNone(password_form)
-        self.assertEqual(password_form.group(0).count('data-toggle-password'), 2)
-        self.assertEqual(password_form.group(0).count('aria-label="Mostrar senha"'), 2)
-        self.assertContains(response, 'id="reset-password-strength"')
-        self.assertContains(response, 'Senha forte')
-        self.assertContains(response, 'data-avatar-color="#1d4ed8"')
         self.assertContains(response, 'id="toggle-deleted-users"')
         self.assertContains(response, 'role="switch" aria-checked="false"')
         self.assertContains(response, 'data-switch-knob')
-        self.assertContains(response, 'id="vehicle-selection-modal"')
-        self.assertContains(response, 'Marcar todos')
-        self.assertContains(response, 'Desmarcar todos')
+        # Filtros de período da auditoria.
+        for periodo in ('hoje', 'ontem', '7', '30'):
+            self.assertContains(response, f'data-periodo="{periodo}"')
+        # A exibição é só leitura: o formulário fica na página de edição.
+        self.assertNotContains(response, 'id="user-form"')
+        # Pop-up de exclusão padrão do sistema, com contador entre o campo e o botão.
+        self.assertContains(response, 'id="modal-exclusao"')
+        exclusao = html[html.index('id="modal-exclusao"'):]
+        self.assertLess(exclusao.index('id="modal-exclusao-campo"'), exclusao.index('data-exclusao-contador'))
+        self.assertLess(exclusao.index('data-exclusao-contador'), exclusao.index('data-confirmar-exclusao'))
+
+        senha = self.client.get(reverse('usuario_senha', args=('responsavel', self.responsavel.pk)))
+        password_form = re.search(r'<form id="password-form".*?</form>', senha.content.decode(), re.DOTALL)
+        self.assertIsNotNone(password_form)
+        self.assertEqual(password_form.group(0).count('data-toggle-password'), 2)
+        self.assertEqual(password_form.group(0).count('aria-label="Mostrar senha"'), 2)
+        self.assertContains(senha, 'mx-auto w-full max-w-lg')
+
+        motorista_usuario = Usuario.objects.create_user(
+            username='mot.form@test.local', email='mot.form@test.local', password='SenhaForte123!',
+            first_name='Mot', last_name='Form', is_aprovado=True,
+        )
+        motorista = Motorista.objects.create(usuario=motorista_usuario, cpf='11122233396')
+        edicao = self.client.get(reverse('usuario_editar', args=('motorista', motorista.pk)))
+        self.assertContains(edicao, 'mx-auto w-full max-w-3xl')
+        self.assertContains(edicao, 'id="vehicle-selection-modal"')
+        self.assertContains(edicao, 'Marcar todos')
+
+    def test_edicao_de_aluno_nao_vincula_onibus(self):
+        aluno = Aluno.objects.create(
+            nome='Sem Ônibus Manual', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/a.png', is_aprovado=True,
+        )
+        veiculo = Veiculo.objects.create(modelo='Van', capacidade=10, placa='VAN1234', cor='Branca')
+        aluno.veiculos.add(veiculo)
+
+        pagina = self.client.get(reverse('usuario_editar', args=('aluno', aluno.pk)))
+        resposta = self.client.post(self.api('aluno', aluno.pk), {
+            'nome': 'Sem Ônibus Manual', 'data_nascimento': '2018-01-02',
+            'atualizar_veiculos': '1', 'veiculos': [],
+        })
+
+        self.assertNotContains(pagina, 'id="vehicle-selection-modal"')
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(list(aluno.veiculos.all()), [veiculo])
+        detalhe = self.client.get(self.api('aluno', aluno.pk)).json()
+        self.assertEqual(detalhe['veiculos'][0]['placa'], 'VAN1234')
+
+    def test_rastro_das_paginas_de_usuario_volta_para_a_aba_do_tipo(self):
+        resposta = self.client.get(reverse('usuario_senha', args=('responsavel', self.responsavel.pk)))
+        self.assertContains(resposta, f'href="{reverse("painel_usuarios")}?categoria=responsavel"')
+        resposta = self.client.get(reverse('usuario_novo', args=('motorista',)))
+        self.assertContains(resposta, f'href="{reverse("painel_usuarios")}?categoria=motorista"')
+
+    def test_auditoria_filtra_por_periodo_resultado_e_tipo(self):
+        antigo = RegistroAuditoria.objects.create(
+            usuario=self.instituicao_usuario, usuario_email='escola.api@test.local',
+            acao='Entrou no sistema', caminho='/usuarios/login/', metodo='POST', status_code=302,
+        )
+        RegistroAuditoria.objects.filter(pk=antigo.pk).update(criado_em=timezone.now() - timedelta(days=10))
+        RegistroAuditoria.objects.create(
+            usuario=self.instituicao_usuario, usuario_email='escola.api@test.local',
+            acao='Excluiu um perfil de usuário', caminho='/x/', metodo='DELETE', status_code=200,
+        )
+        RegistroAuditoria.objects.create(
+            usuario=self.instituicao_usuario, usuario_email='escola.api@test.local',
+            acao='Redefiniu a senha de uma conta', caminho='/y/', metodo='POST', status_code=400,
+        )
+        url = reverse('api_auditoria')
+
+        def ids(**filtros):
+            return [r['acao'] for r in self.client.get(url, filtros).json()['results']]
+
+        self.assertNotIn('Entrou no sistema', ids(periodo='7'))
+        self.assertIn('Entrou no sistema', ids(periodo='30'))
+        self.assertEqual(ids(resultado='falha'), ['Redefiniu a senha de uma conta'])
+        self.assertEqual(ids(tipo='exclusao'), ['Excluiu um perfil de usuário'])
+        self.assertEqual(ids(tipo='acesso'), ['Entrou no sistema'])
+        self.assertEqual(self.client.get(url, {'periodo': 'hoje'}).json()['results'][0]['perfil'], 'instituicao')
 
     def test_dashboard_institucional_mostra_frota_e_pendencias(self):
         response = self.client.get(reverse('home'))
@@ -1207,23 +1276,66 @@ class GerenciamentoUsuariosTests(TestCase):
         self.assertFalse(self.responsavel_usuario.is_active)
         self.assertEqual(aluno.responsavel_id, self.responsavel.pk)
 
+    def _programacao_de_teste(self):
+        motorista_usuario = Usuario.objects.create_user(
+            username='mot.cad@test.local', email='mot.cad@test.local', password='SenhaForte123!',
+            first_name='Mot', last_name='Cad', is_aprovado=True,
+        )
+        motorista = Motorista.objects.create(usuario=motorista_usuario, cpf='11122233397')
+        veiculo = Veiculo.objects.create(modelo='Ônibus', capacidade=10, placa='CAD1234', cor='Azul')
+        veiculo.motoristas_autorizados.add(motorista)
+        rota = RotaPlanejada.objects.create(nome='Linha Cadastro', sentido='ida')
+        casa = ParadaRota.objects.create(rota=rota, nome='Praça', ordem=1, latitude=-15.70, longitude=-47.80)
+        escola = ParadaRota.objects.create(rota=rota, nome='Escola', ordem=2, latitude=-15.80, longitude=-47.90)
+        from datetime import time
+        programacao = ProgramacaoTransporte.objects.create(
+            veiculo=veiculo, rota=rota, motorista=motorista, turno='manha',
+            horario_saida=time(7, 0), duracao_minutos=40, dias_semana=[0],
+        )
+        return programacao, casa, escola, veiculo
+
     def test_cadastro_de_aluno_preserva_validacao_biometrica_e_consentimento(self):
-        foto = self.imagem_png('crianca.png')
+        programacao, casa, escola, veiculo = self._programacao_de_teste()
+        base = {
+            'nome': 'Nova Criança', 'data_nascimento': '2019-01-01', 'responsavel_id': self.responsavel.pk,
+            'termo_consentimento': 'on', 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
+        }
         with patch('alunos.views.codificar_foto_aluno', return_value='[0.1]') as codificar:
+            # Sem transporte definido o cadastro não acontece.
+            sem_transporte = self.client.post(self.api('aluno'), {**base, 'foto_perfil': self.imagem_png('crianca.png')})
+            sem_viagens = self.client.post(self.api('aluno'), {
+                **base, 'foto_perfil': self.imagem_png('crianca.png'),
+                'turno_estudo': 'manha', 'vinculos_transporte': '[]',
+            })
+            self.assertEqual(sem_transporte.status_code, 400)
+            self.assertEqual(sem_viagens.status_code, 400)
+            self.assertFalse(Aluno.objects.filter(nome='Nova Criança').exists())
+
             response = self.client.post(self.api('aluno'), {
-                'nome': 'Nova Criança', 'data_nascimento': '2019-01-01', 'responsavel_id': self.responsavel.pk,
-                'termo_consentimento': 'on', 'foto_perfil': foto,
-                'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
+                **base, 'foto_perfil': self.imagem_png('crianca.png'), 'turno_estudo': 'manha',
+                'vinculos_transporte': json.dumps([{
+                    'dia_semana': 0, 'programacao_id': programacao.pk,
+                    'ponto_embarque_id': casa.pk, 'ponto_desembarque_id': escola.pk,
+                }]),
             })
         self.assertEqual(response.status_code, 201, response.content)
         aluno = Aluno.objects.get(nome='Nova Criança')
-        # Nasce pendente e segue para a análise, onde o transporte é definido.
-        self.assertFalse(aluno.is_aprovado)
-        self.assertEqual(response.json()['proximo'], reverse('analisar_aluno_pendente', args=[aluno.pk]))
+        # Já nasce aprovado, com as reservas e o ônibus da programação.
+        self.assertTrue(aluno.is_aprovado)
+        self.assertEqual(aluno.turno_estudo, 'manha')
+        self.assertEqual(aluno.vinculos_transporte.count(), 1)
+        self.assertEqual(list(aluno.veiculos.all()), [veiculo])
+        self.assertNotIn('proximo', response.json())
         self.assertTrue(aluno.termo_consentimento)
-        codificar.assert_called_once()
+        codificar.assert_called()
         self.assertTrue(aluno.foto_perfil.name.startswith('perfil_alunos/'))
         self.assertTrue(aluno.foto_perfil_mini)
+
+    def test_pagina_de_cadastro_de_aluno_traz_o_montador_de_transporte(self):
+        self._programacao_de_teste()
+        pagina = self.client.get(reverse('usuario_novo', args=('aluno',)))
+        self.assertContains(pagina, 'id="montador"')
+        self.assertContains(pagina, 'data-modo="vinculo"')
 
     def test_instituicao_redefine_senha_de_motorista_com_hash(self):
         motorista_usuario = Usuario.objects.create_user(

@@ -533,6 +533,7 @@
     </script>
 
 {% include '_grupo_acoes.html' %}
+{% if user.is_authenticated %}{% include '_modal_exclusao.html' %}{% endif %}
 <script>
     // Telas de criar, editar ou ver abertas de uma lista recebem o endereço exato de onde vieram
     // (aba, filtros, busca e página), para voltar e salvar levarem de volta ao mesmo lugar.
