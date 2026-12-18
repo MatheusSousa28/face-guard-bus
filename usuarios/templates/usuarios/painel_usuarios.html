@@ -2,11 +2,10 @@
 {% load static %}
 {% block content %}
 <style>
-    .usuarios-aba[aria-selected="true"] { border-color:#1d4ed8; color:#1e40af; }
     .filtro-chip { display:inline-flex; align-items:center; gap:.375rem; min-height:2.25rem; white-space:nowrap; border:1px solid #d1d5db; border-radius:9999px; background:#fff; padding:0 .875rem; font-size:.875rem; font-weight:600; color:#374151; transition:background-color .15s, border-color .15s, color .15s; }
     .filtro-chip:hover { border-color:#93c5fd; background:#eff6ff; }
     .filtro-chip[aria-pressed="true"] { border-color:#1d4ed8; background:#1d4ed8; color:#fff; }
-    .filtro-chip:focus-visible, .usuarios-aba:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+    .filtro-chip:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
 </style>
 
 {% if modo == 'form' %}
@@ -98,13 +97,13 @@
         <a id="create-user" href="#" data-voltar class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white shadow-sm transition hover:bg-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg><span>Cadastrar aluno</span></a>
     </header>
 
-    <div role="tablist" aria-label="Categorias de usuários" class="mt-6 flex items-end gap-1 overflow-x-auto border-b border-gray-200">
-        <button type="button" role="tab" data-category="aluno" aria-selected="true" class="usuarios-aba inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold text-gray-500 transition hover:text-gray-800 sm:px-4"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-child"/></svg>Alunos</button>
-        <button type="button" role="tab" data-category="responsavel" aria-selected="false" class="usuarios-aba inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold text-gray-500 transition hover:text-gray-800 sm:px-4"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-users"/></svg>Responsáveis</button>
-        <button type="button" role="tab" data-category="motorista" aria-selected="false" class="usuarios-aba inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold text-gray-500 transition hover:text-gray-800 sm:px-4"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-bus"/></svg>Motoristas</button>
-        <button type="button" role="tab" data-category="instituicao" aria-selected="false" class="usuarios-aba inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold text-gray-500 transition hover:text-gray-800 sm:px-4"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-school"/></svg>Instituição</button>
+    <div role="tablist" aria-label="Categorias de usuários" class="abas-linha mt-6">
+        <button type="button" role="tab" data-category="aluno" aria-selected="true" class="usuarios-aba aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-child"/></svg>Alunos</button>
+        <button type="button" role="tab" data-category="responsavel" aria-selected="false" class="usuarios-aba aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-users"/></svg>Responsáveis</button>
+        <button type="button" role="tab" data-category="motorista" aria-selected="false" class="usuarios-aba aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-bus"/></svg>Motoristas</button>
+        <button type="button" role="tab" data-category="instituicao" aria-selected="false" class="usuarios-aba aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-school"/></svg>Instituição</button>
         <span class="mx-2 mb-2.5 hidden h-6 w-px shrink-0 bg-gray-300 sm:block" aria-hidden="true"></span>
-        <button type="button" role="tab" data-category="auditoria" aria-selected="false" class="usuarios-aba inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold text-gray-500 transition hover:text-gray-800 sm:px-4"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-history"/></svg>Auditoria</button>
+        <button type="button" role="tab" data-category="auditoria" aria-selected="false" class="usuarios-aba aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-history"/></svg>Auditoria</button>
     </div>
 
     <section id="user-list-panel" class="mt-4 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-live="polite">

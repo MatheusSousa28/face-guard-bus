@@ -193,7 +193,7 @@ class TransporteFluxosTests(TestCase):
         self.assertContains(response, 'Acompanhamento da frota')
         self.assertContains(response, 'id="aba-ativas"')
         self.assertContains(response, 'id="aba-historico"')
-        self.assertContains(response, 'flex flex-wrap justify-center gap-2')
+        self.assertContains(response, 'class="abas-linha mb-6" role="tablist"')
         self.assertContains(response, 'id="lista-rotas"')
         self.assertNotContains(response, 'id="carregando-aba"')
         self.assertContains(response, 'id="indicadores" class="esboco-onda')

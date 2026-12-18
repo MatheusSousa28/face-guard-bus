@@ -1,0 +1,169 @@
+{% comment %}Aviso de alterações não salvas, para todos os formulários do sistema.
+   - Um formulário fica "alterado" quando a pessoa muda algum valor (ou o montador de transporte) depois de mexer nele.
+   - Sair por um link, pelo menu ou por outro formulário abre o pop-up abaixo; recarregar, fechar a aba ou
+     voltar pelo navegador usa o aviso do próprio navegador (o único permitido nesses casos).
+   - Ficam de fora: formulários GET (filtros e buscas), role="search" e os marcados com data-sem-aviso.
+   - Depois de salvar sem recarregar, a página dispara "faceguard:salvo" no formulário para zerar o aviso.{% endcomment %}
+<div id="modal-sair-sem-salvar" class="fixed inset-0 z-[125] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="sair-sem-salvar-titulo" aria-describedby="sair-sem-salvar-texto">
+    <div class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <button type="button" data-ficar title="Fechar" aria-label="Fechar" class="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-800">
+            <svg class="h-5 w-5" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+        <div class="flex items-center gap-3 pr-10">
+            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
+            <h2 id="sair-sem-salvar-titulo" class="text-xl font-bold text-gray-900">Descartar alterações?</h2>
+        </div>
+        <p id="sair-sem-salvar-texto" class="mt-4 text-gray-700">Os dados modificados ou inseridos nesta tela ainda não foram salvos e serão perdidos se você sair.</p>
+        <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" data-sair class="whitespace-nowrap inline-flex items-center justify-center rounded-lg border border-red-200 px-4 py-2.5 font-semibold text-red-700 transition hover:bg-red-50">Sair sem salvar</button>
+            <button type="button" data-ficar data-ficar-principal class="whitespace-nowrap inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white transition hover:bg-blue-700">Continuar editando</button>
+        </div>
+    </div>
+</div>
+<script>
+(() => {
+    const estados = new WeakMap();
+    const formularios = new Set();
+    let liberado = false;
+
+    const monitorado = form => form instanceof HTMLFormElement
+        && (form.getAttribute('method') || 'get').toLowerCase() !== 'get'
+        && !form.hasAttribute('data-sem-aviso') && form.getAttribute('role') !== 'search'
+        && !new URL(form.action || location.href, location.href).pathname.replace(/\/+$/, '').endsWith('/logout');
+    // Formulários assíncronos (data-async-submit) também contam, mesmo sem method="post".
+    const acompanha = form => form instanceof HTMLFormElement && !form.hasAttribute('data-sem-aviso')
+        && form.getAttribute('role') !== 'search' && (form.dataset.asyncSubmit === 'true' || monitorado(form));
+
+    const retrato = form => {
+        try {
+            return JSON.stringify([...new FormData(form)]
+                .filter(([nome]) => nome !== 'csrfmiddlewaretoken')
+                .map(([nome, valor]) => [nome, valor instanceof File ? `${valor.name}:${valor.size}` : valor]));
+        } catch (_) { return ''; }
+    };
+    const estado = form => {
+        let item = estados.get(form);
+        if (!item) { item = {base: null, extra: false, enviado: false}; estados.set(form, item); formularios.add(form); }
+        return item;
+    };
+    // O ponto de partida é o formulário como estava antes da primeira ação da pessoa:
+    // assim, campos preenchidos por código ao carregar não contam como alteração.
+    const marcarInicio = event => {
+        if (!event.isTrusted) return;
+        const form = event.target.closest?.('form');
+        if (!acompanha(form)) return;
+        const item = estado(form);
+        if (item.base === null) item.base = retrato(form);
+        item.enviado = false;
+    };
+    ['pointerdown', 'keydown', 'focusin'].forEach(tipo => document.addEventListener(tipo, marcarInicio, true));
+    // Mudanças que não passam por campos (como o montador de transporte) também contam.
+    document.addEventListener('montador:mudou', event => {
+        const form = event.target.closest?.('form') || event.target;
+        const item = estados.get(form);
+        if (item && item.base !== null) item.extra = true;
+    }, true);
+    document.addEventListener('faceguard:alterado', event => {
+        const form = event.target.closest?.('form') || event.target;
+        if (!acompanha(form)) return;
+        const item = estado(form);
+        if (item.base === null) item.base = '';
+        item.extra = true;
+    }, true);
+    document.addEventListener('faceguard:salvo', event => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const item = estado(form);
+        item.base = retrato(form); item.extra = false; item.enviado = false;
+    }, true);
+
+    const alterado = form => {
+        const item = estados.get(form);
+        if (!item || item.base === null || item.enviado || !form.isConnected) return false;
+        return item.extra || retrato(form) !== item.base;
+    };
+    const algumAlterado = (exceto = null) => [...formularios].some(form => form !== exceto && alterado(form));
+    window.faceguardTemAlteracoes = () => algumAlterado();
+    window.faceguardLiberarSaida = () => { liberado = true; };
+
+    // Enviar o próprio formulário não é "sair sem salvar".
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        // Se o envio falhar, a próxima ação da pessoa no formulário volta a valer como alteração.
+        if (acompanha(form)) estado(form).enviado = true;
+    }, true);
+
+    /* Pop-up */
+    const modal = document.getElementById('modal-sair-sem-salvar');
+    let aoSair = null, focoAnterior = null;
+    const fechar = () => {
+        modal.classList.add('hidden'); modal.classList.remove('flex');
+        document.body.classList.remove('overflow-hidden');
+        aoSair = null;
+        focoAnterior?.focus?.();
+    };
+    const perguntar = acao => {
+        aoSair = acao;
+        focoAnterior = document.activeElement;
+        modal.classList.remove('hidden'); modal.classList.add('flex');
+        document.body.classList.add('overflow-hidden');
+        modal.querySelector('[data-ficar-principal]').focus();
+    };
+    window.faceguardConfirmarSaida = acao => (algumAlterado() ? perguntar(acao) : acao());
+    modal.querySelectorAll('[data-ficar]').forEach(botao => botao.addEventListener('click', fechar));
+    modal.addEventListener('click', event => { if (event.target === modal) fechar(); });
+    modal.querySelector('[data-sair]').addEventListener('click', () => {
+        const acao = aoSair;
+        liberado = true;
+        fechar();
+        acao?.();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !modal.classList.contains('hidden')) { event.stopImmediatePropagation(); fechar(); }
+    }, true);
+
+    // Links da própria página (menu, rastro, Voltar, Cancelar...).
+    document.addEventListener('click', event => {
+        if (event.defaultPrevented || liberado || event.button !== 0
+            || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target.closest?.('a[href]');
+        if (!link || link.hasAttribute('download') || link.hasAttribute('data-sem-aviso')
+            || (link.target && link.target !== '_self')) return;
+        const destino = new URL(link.href, location.href);
+        if (!/^https?:$/.test(destino.protocol)) return;
+        // Âncoras da mesma página não saem dela.
+        if (destino.pathname === location.pathname && destino.search === location.search && destino.hash) return;
+        if (!algumAlterado()) return;
+        event.preventDefault();
+        perguntar(() => { window.location.href = destino.href; });
+    });
+
+    // Outro formulário que levaria para outra tela (como Sair da conta) também pergunta antes.
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        if (event.defaultPrevented || liberado || !(form instanceof HTMLFormElement)) return;
+        if (form.dataset.asyncSubmit === 'true' || !algumAlterado(form)) return;
+        // Formulários dentro do que foi alterado (ex.: pop-ups do mesmo cadastro) seguem normalmente.
+        if ([...formularios].some(outro => outro !== form && alterado(outro) && outro.contains(form))) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const submitter = event.submitter;
+        perguntar(() => {
+            if (submitter?.name) {
+                const campo = Object.assign(document.createElement('input'), {type: 'hidden', name: submitter.name, value: submitter.value});
+                form.append(campo);
+            }
+            HTMLFormElement.prototype.submit.call(form);
+        });
+    });
+
+    // Recarregar, fechar a aba, digitar outro endereço ou voltar pelo navegador.
+    window.addEventListener('beforeunload', event => {
+        if (liberado || !algumAlterado()) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+    // Voltando pelo histórico (cache do navegador), a página recomeça limpa.
+    window.addEventListener('pageshow', event => { if (event.persisted) liberado = false; });
+})();
+</script>

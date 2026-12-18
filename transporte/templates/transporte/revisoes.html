@@ -30,9 +30,9 @@
             <p class="mt-1 text-gray-600">Verifique as viagens interrompidas e consulte quem revisou, quando e o que foi registrado.</p>
         </div>
     </header>
-    <div data-acoes class="mb-6 flex flex-wrap justify-center gap-2" role="tablist" aria-label="Revisões">
-        <button id="aba-pendentes" type="button" role="tab" aria-selected="true" class="rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Pendentes <span data-contagem-aba="pendentes" class="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-sm">…</span></button>
-        <button id="aba-historico" type="button" role="tab" aria-selected="false" class="rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Histórico de revisões <span data-contagem-aba="historico" class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-sm">…</span></button>
+    <div class="abas-linha mb-6" role="tablist" aria-label="Revisões">
+        <button id="aba-pendentes" type="button" role="tab" aria-selected="true" class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>Pendentes <span data-contagem-aba="pendentes" class="aba-contagem">…</span></button>
+        <button id="aba-historico" type="button" role="tab" aria-selected="false" class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-history"/></svg>Histórico de revisões <span data-contagem-aba="historico" class="aba-contagem">…</span></button>
     </div>
     <section id="indicadores-revisao" class="esboco-onda mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-live="polite" aria-busy="true" aria-label="Indicadores das revisões">
         {% for i in '1234' %}<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-28"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-14"></span></article>{% endfor %}
@@ -387,8 +387,6 @@ document.addEventListener('DOMContentLoaded', () => {
         ['pendentes', 'historico'].forEach(key => {
             const button = $(`aba-${key}`), on = key === tab;
             button.setAttribute('aria-selected', String(on));
-            button.className = `rounded-lg px-5 py-2 font-semibold ${on ? 'bg-blue-700 text-white' : 'bg-white text-gray-700 border border-gray-300'}`;
-            button.querySelector('[data-contagem-aba]').className = `ml-1 rounded-full px-2 py-0.5 text-sm ${on ? 'bg-white/20' : 'bg-gray-100'}`;
         });
         $('titulo-lista-revisoes').textContent = tab === 'pendentes' ? 'Aguardando ação' : 'Histórico de revisões';
         $('subtitulo-lista-revisoes').textContent = tab === 'pendentes' ? 'Viagens interrompidas que ainda precisam da instituição.' : 'Quem revisou, quando, o que foi registrado e os anexos.';

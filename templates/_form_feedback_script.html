@@ -464,7 +464,13 @@
                 error.setAttribute('role', 'alert');
                 if (control.id) error.id = `${control.id}-validation-error`;
                 const host = fieldHost(control, label);
-                host?.append(error);
+                // Caixa de marcar dentro de um rótulo em linha (como o termo da LGPD): a mensagem vai
+                // abaixo do rótulo; dentro dele viraria uma coluna espremida ao lado do texto.
+                if ((control.type === 'checkbox' || control.type === 'radio') && host && host === control.closest('label')
+                    && getComputedStyle(host).display.includes('flex') && getComputedStyle(host).flexDirection.startsWith('row')) {
+                    error.classList.add('block');
+                    host.after(error);
+                } else host?.append(error);
                 control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
 
                 if (control.value) control.dataset.validationTouched = 'true';

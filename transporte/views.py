@@ -1,6 +1,7 @@
 from collections import defaultdict
 import json
 import re
+import unicodedata
 from urllib.parse import urlencode, urlsplit
 from datetime import datetime, timedelta
 from django.conf import settings
@@ -815,9 +816,11 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
                 'status': status_presenca,
                 'a_bordo': bool(status_atual.get('a_bordo')),
             })
-        vagas_reservadas = vinculos_viagem.count()
+        # A lotação e as vagas do ônibus são da operação: o responsável vê só os próprios alunos.
+        apenas_filhos = is_responsavel and not is_admin
+        vagas_reservadas = None if apenas_filhos else vinculos_viagem.count()
         from .services import calcular_ocupacao_trechos
-        trechos = calcular_ocupacao_trechos(
+        trechos = [] if apenas_filhos else calcular_ocupacao_trechos(
             rota.viagem.programacao, rota.viagem.data.weekday(),
         )
         palette = ('#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#4f46e5')
@@ -900,6 +903,47 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
     }
 
 
+
+def _compacto(texto):
+    """Minúsculo, sem acentos e só com letras e números: "ABC-1234" e "abc 1234" ficam iguais."""
+    decomposto = unicodedata.normalize('NFKD', str(texto or ''))
+    return ''.join(c for c in decomposto if c.isalnum() and not unicodedata.combining(c)).lower()
+
+
+def _palavras_da_busca(termo):
+    return [palavra for palavra in (_compacto(parte) for parte in str(termo or '').split()) if palavra]
+
+
+def _casa_com_busca(palavras, *textos):
+    """Cada palavra digitada precisa aparecer em algum dos textos, sem exigir acento ou pontuação."""
+    partes = [_compacto(texto) for texto in textos]
+    # Também junto, para "joaosilva" achar nome e sobrenome guardados separados.
+    alvo = ' '.join(partes) + ' ' + ''.join(partes)
+    return all(palavra in alvo for palavra in palavras)
+
+
+def _filtrar_rotas_pela_busca(rotas, termo):
+    """Busca por código da viagem, placa, modelo do ônibus ou nome do motorista."""
+    palavras = _palavras_da_busca(termo)
+    if not palavras:
+        return rotas
+    veiculos = Veiculo.objects.only('pk', 'placa', 'modelo')
+    motoristas = Motorista.objects.select_related('usuario').only(
+        'pk', 'usuario__first_name', 'usuario__last_name',
+    )
+    for palavra in palavras:
+        ids_veiculos = [v.pk for v in veiculos if _casa_com_busca([palavra], v.placa, v.modelo)]
+        ids_motoristas = [
+            m.pk for m in motoristas
+            if _casa_com_busca([palavra], m.usuario.first_name, m.usuario.last_name)
+        ]
+        condicao = Q(veiculo_id__in=ids_veiculos) | Q(motorista_id__in=ids_motoristas)
+        if palavra.isdigit():
+            condicao |= Q(pk=int(palavra))
+        rotas = rotas.filter(condicao)
+    return rotas
+
+
 @login_required(login_url='login')
 def api_frota_mapa_unificada(request):
     usuario = request.user
@@ -940,6 +984,9 @@ def api_frota_mapa_unificada(request):
     # ficam só na tela de revisões; o acompanhamento mostra apenas um aviso das pendentes.
     if _usuario_da_instituicao(usuario):
         rotas = rotas.exclude(interrompida=True)
+    elif is_responsavel and not is_admin:
+        # Encerrada pelo sistema = interrompida sem ninguém a bordo: o aluno não chegou a embarcar.
+        rotas = rotas.exclude(ativa=False, interrompida=True, resolvida_em__isnull=True)
     # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
     possui_ativas = rotas.filter(ativa=True).exists()
     possui_historico = rotas.filter(ativa=False).exists()
@@ -978,6 +1025,10 @@ def api_frota_mapa_unificada(request):
 
     agora = timezone.now()
     resumo = {}
+    # Para o responsável, embarques, desembarques e alunos a bordo contam só os próprios alunos.
+    eventos_do_perfil = Evento.objects.all()
+    if is_responsavel and not is_admin:
+        eventos_do_perfil = eventos_do_perfil.filter(aluno__responsavel=usuario.responsavel)
     somente_lista = parte == 'lista' or (
         request.GET.get('somente_lista') == '1' and contexto != 'historico'
     )
@@ -1006,16 +1057,7 @@ def api_frota_mapa_unificada(request):
             rotas = rotas.filter(interrompida=True, resolvida_em__isnull=True)
         elif estado == 'concluida':
             rotas = rotas.filter(interrompida=False)
-        if termo:
-            busca = (
-                Q(veiculo__placa__icontains=termo)
-                | Q(veiculo__modelo__icontains=termo)
-                | Q(motorista__usuario__first_name__icontains=termo)
-                | Q(motorista__usuario__last_name__icontains=termo)
-            )
-            if termo.isdigit():
-                busca |= Q(pk=int(termo))
-            rotas = rotas.filter(busca)
+        rotas = _filtrar_rotas_pela_busca(rotas, termo)
         rotas_filtradas = rotas
         total_historico = rotas_filtradas.count()
         if not somente_lista:
@@ -1023,10 +1065,10 @@ def api_frota_mapa_unificada(request):
             resumo['revisadas'] = rotas_filtradas.filter(
                 interrompida=True, resolvida_em__isnull=False,
             ).count()
-            resumo['embarques'] = Evento.objects.filter(
+            resumo['embarques'] = eventos_do_perfil.filter(
                 rota__in=rotas_filtradas, tipo='embarque',
             ).count()
-            resumo['desembarques'] = Evento.objects.filter(
+            resumo['desembarques'] = eventos_do_perfil.filter(
                 rota__in=rotas_filtradas, tipo='desembarque',
             ).count()
         if somente_resumo:
@@ -1043,16 +1085,7 @@ def api_frota_mapa_unificada(request):
             rotas = rotas.filter(interrompida=False)
         elif estado == 'interrompida':
             rotas = rotas.filter(interrompida=True)
-        if termo:
-            busca = (
-                Q(veiculo__placa__icontains=termo)
-                | Q(veiculo__modelo__icontains=termo)
-                | Q(motorista__usuario__first_name__icontains=termo)
-                | Q(motorista__usuario__last_name__icontains=termo)
-            )
-            if termo.isdigit():
-                busca |= Q(pk=int(termo))
-            rotas = rotas.filter(busca)
+        rotas = _filtrar_rotas_pela_busca(rotas, termo)
         rotas = rotas.annotate(
             _ultima_gps_timestamp=Subquery(ultima_localizacao_qs.values('timestamp')[:1]),
         )
@@ -1088,17 +1121,17 @@ def api_frota_mapa_unificada(request):
         paginas_ativas = max(1, (total_ativas + ROTAS_POR_PAGINA - 1) // ROTAS_POR_PAGINA)
         pagina = _pagina_da_rota(request, rotas_filtradas) or min(pagina, paginas_ativas)
         if not somente_lista:
-            resumo['embarques'] = Evento.objects.filter(
+            resumo['embarques'] = eventos_do_perfil.filter(
                 rota__in=rotas_filtradas, tipo='embarque',
             ).count()
-            resumo['desembarques'] = Evento.objects.filter(
+            resumo['desembarques'] = eventos_do_perfil.filter(
                 rota__in=rotas_filtradas, tipo='desembarque',
             ).count()
             ultimo_evento_aluno = Evento.objects.filter(
                 rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'),
                 aluno__isnull=False,
             ).order_by('-data_hora', '-pk')
-            eventos_a_bordo = Evento.objects.filter(
+            eventos_a_bordo = eventos_do_perfil.filter(
                 rota__in=rotas_filtradas, aluno__isnull=False,
             ).filter(pk=Subquery(ultimo_evento_aluno.values('pk')[:1]), tipo='embarque').count()
             resumo['alunos_abordo'] = eventos_a_bordo
@@ -1342,30 +1375,37 @@ def api_filtros_monitoramento(request):
             alunos = alunos.filter(responsavel=usuario.responsavel)
         else:
             alunos = alunos.filter(is_aprovado=True)
-        busca = Q(pk=identificador) if identificador is not None else Q(nome__icontains=termo)
-        resultados = [
-            {'id': aluno.pk, 'label': aluno.nome}
-            for aluno in alunos.filter(busca).order_by('nome', 'pk')[:25]
-        ]
+        if identificador is not None:
+            alunos = list(alunos.filter(pk=identificador))
+        else:
+            palavras = _palavras_da_busca(termo)
+            alunos = [aluno for aluno in alunos.only('pk', 'nome').order_by('nome', 'pk') if _casa_com_busca(palavras, aluno.nome)]
+        resultados = [{'id': aluno.pk, 'label': aluno.nome} for aluno in alunos[:25]]
     elif tipo == 'motorista' and is_admin:
         if identificador is not None:
             motoristas = Motorista.objects.filter(pk=identificador)
         else:
-            motoristas = Motorista.objects.filter(
+            palavras = _palavras_da_busca(termo)
+            ativos = Motorista.objects.filter(
                 deleted_at__isnull=True, usuario__is_active=True, usuario__is_aprovado=True,
-            ).filter(
-                Q(usuario__first_name__icontains=termo)
-                | Q(usuario__last_name__icontains=termo)
-            )
+            ).select_related('usuario')
+            motoristas = Motorista.objects.filter(pk__in=[
+                pessoa.pk for pessoa in ativos
+                if _casa_com_busca(palavras, pessoa.usuario.first_name, pessoa.usuario.last_name)
+            ])
         motoristas = motoristas.select_related('usuario').order_by(
             'usuario__first_name', 'usuario__last_name', 'pk',
         )[:25]
         resultados = [{'id': pessoa.pk, 'label': pessoa.usuario.get_full_name()} for pessoa in motoristas]
     elif tipo == 'veiculo' and is_admin:
-        busca = (
-            Q(pk=identificador) if identificador is not None
-            else Q(modelo__icontains=termo) | Q(placa__icontains=termo)
-        )
+        if identificador is not None:
+            busca = Q(pk=identificador)
+        else:
+            palavras = _palavras_da_busca(termo)
+            busca = Q(pk__in=[
+                veiculo.pk for veiculo in Veiculo.objects.only('pk', 'placa', 'modelo')
+                if _casa_com_busca(palavras, veiculo.placa, veiculo.modelo)
+            ])
         veiculos = Veiculo.objects.filter(busca).order_by('modelo', 'placa', 'pk')[:25]
         resultados = [{'id': veiculo.pk, 'label': f'{veiculo.modelo} · {veiculo.placa}'} for veiculo in veiculos]
     else:

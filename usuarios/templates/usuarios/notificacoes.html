@@ -108,13 +108,13 @@
               <div class="flex min-w-0 flex-1 items-center gap-3">
                 <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${CORES[n.nivel] || CORES.informativo}" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-${ICONES[n.categoria] || 'bell'}"/></svg></span>
                 <div class="min-w-0 flex-1">
-                    <p class="flex min-w-0 items-center gap-2">${n.lida ? '' : '<span class="h-2 w-2 shrink-0 rounded-full bg-blue-600" aria-hidden="true"></span><span class="sr-only">Não lida.</span>'}<span class="truncate ${n.lida ? 'font-semibold text-gray-800' : 'font-bold text-gray-900'}" title="${seguro(n.titulo)}">${seguro(n.titulo)}</span></p>
+                    <p class="flex min-w-0 items-center gap-2">${n.lida ? '' : '<span class="h-2 w-2 shrink-0 rounded-full bg-blue-600" aria-hidden="true"></span><span class="sr-only">Não lida.</span>'}<span class="line-clamp-2 break-words sm:line-clamp-none sm:truncate ${n.lida ? 'font-semibold text-gray-800' : 'font-bold text-gray-900'}" title="${seguro(n.titulo)}">${seguro(n.titulo)}</span></p>
                     <p class="truncate text-sm text-gray-600" title="${seguro(n.mensagem)}">${seguro(n.mensagem) || '&nbsp;'}</p>
                     <p class="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-gray-500"><span class="shrink-0">${seguro(n.categoria_rotulo)} · ${seguro(n.criada_em)}</span><span class="hidden min-w-0 sm:inline-flex">${situacao}</span></p>
                 </div>
               </div>
-                <div class="flex shrink-0 items-center justify-end gap-1.5">
-                    ${situacao ? `<span class="mr-auto flex shrink-0 sm:hidden">${situacao}</span>` : ''}
+                <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    ${situacao ? `<span class="mr-auto flex min-w-0 max-w-full sm:hidden">${situacao}</span>` : ''}
                     ${n.lida ? '' : `<button type="button" data-marcar-lida="${n.id}" class="whitespace-nowrap rounded-lg px-2 py-1.5 text-xs sm:px-3 font-semibold text-blue-800 transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">Marcar como lida</button>`}
                     <a href="${seguro(n.url)}" class="rounded-lg bg-blue-700 px-3 py-1.5 text-center text-xs font-bold text-white transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Abrir</a>
                 </div>

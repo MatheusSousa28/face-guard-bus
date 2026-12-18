@@ -46,7 +46,7 @@
         <h2 class="font-display text-4xl font-bold text-blue-800 mb-6 text-center">Bem vindo!</h2>
         <h2 class= "text-sm font-semibold mt-8 text-center pb-10">Preencha os campos para entrar na sua conta</h2>
         
-        <form method="POST" data-custom-submit-validation="true" class="space-y-4">
+        <form method="POST" data-custom-submit-validation="true" data-sem-aviso class="space-y-4">
             {% csrf_token %}
             <div>
             <label for="login-email" class="block text-sm font-medium text-gray-700 mb-1">Email</label>

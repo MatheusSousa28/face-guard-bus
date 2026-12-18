@@ -3,12 +3,14 @@
 
 {% block content %}
 <div class="max-w-7xl mx-auto">
-    <h1 class="font-display text-3xl font-bold text-gray-900 text-center mb-2">Cadastros pendentes</h1>
-    <p class="mb-6 text-center text-gray-600">Revise, edite se necessário e aprove os cadastros.</p>
+    <header>
+        <h1 class="font-display text-3xl font-bold text-gray-900">Cadastros pendentes</h1>
+        <p class="mt-1 text-sm text-gray-600">Revise, edite se necessário e aprove os cadastros.</p>
+    </header>
 
-    <div data-acoes class="flex flex-wrap justify-center gap-2 mb-6" role="tablist" aria-label="Categorias de cadastros pendentes">
-        <button type="button" data-category="aluno" role="tab" aria-selected="true" class="pending-tab rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Alunos <span data-tab-count class="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-sm">{{ alunos_pendentes|length }}</span></button>
-        <button type="button" data-category="responsavel" role="tab" aria-selected="false" class="pending-tab rounded-lg px-5 py-2 font-semibold bg-white text-gray-700 border border-gray-300">Responsáveis <span data-tab-count class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-sm">{{ responsaveis_pendentes|length }}</span></button>
+    <div class="abas-linha mb-6 mt-6" role="tablist" aria-label="Categorias de cadastros pendentes">
+        <button type="button" data-category="aluno" role="tab" aria-selected="true" class="pending-tab aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-child"/></svg>Alunos <span data-tab-count class="aba-contagem">{{ alunos_pendentes|length }}</span></button>
+        <button type="button" data-category="responsavel" role="tab" aria-selected="false" class="pending-tab aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-users"/></svg>Responsáveis <span data-tab-count class="aba-contagem">{{ responsaveis_pendentes|length }}</span></button>
     </div>
 
     <div class="relative mb-4 w-full">
@@ -122,10 +124,6 @@
         tabs.forEach(tab => {
             const selected = tab === button;
             tab.setAttribute('aria-selected', String(selected));
-            tab.className = `pending-tab rounded-lg px-5 py-2 font-semibold ${selected ? 'bg-blue-700 text-white' : 'border border-gray-300 bg-white text-gray-700'}`;
-            const count = tab.querySelector('[data-tab-count]');
-            count.classList.toggle('bg-white/20', selected);
-            count.classList.toggle('bg-gray-100', !selected);
         });
         pagina = 1;
         updateList();

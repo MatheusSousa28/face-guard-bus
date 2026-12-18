@@ -91,6 +91,15 @@
         .campo-limpar.hidden { display:none; }
         html.popup-open, html.popup-open body { overflow:hidden; }
         [role="dialog"] { overscroll-behavior:contain; }
+        /* Abas padrão do sistema: alinhadas à esquerda, sublinhadas em azul na escolhida. */
+        .abas-linha { display:flex; align-items:flex-end; gap:.25rem; overflow-x:auto; border-bottom:1px solid #e5e7eb; }
+        .aba-sublinhada { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; padding:.625rem .75rem; font-size:.875rem; font-weight:600; color:#6b7280; transition:color .15s, border-color .15s; }
+        @media (min-width:640px) { .aba-sublinhada { padding-left:1rem; padding-right:1rem; } }
+        .aba-sublinhada:hover { color:#1f2937; border-bottom-color:#d1d5db; }
+        .aba-sublinhada:is([aria-selected="true"], [aria-current="page"]) { border-bottom-color:#1d4ed8; color:#1e40af; }
+        .aba-sublinhada:focus-visible { outline:2px solid #2563eb; outline-offset:-2px; border-radius:.375rem .375rem 0 0; }
+        .aba-contagem { border-radius:9999px; background:#f3f4f6; padding:.125rem .5rem; font-size:.75rem; font-weight:700; color:#4b5563; }
+        .aba-sublinhada:is([aria-selected="true"], [aria-current="page"]) .aba-contagem { background:#dbeafe; color:#1e40af; }
     </style>
 
 
@@ -106,6 +115,13 @@
             html.sidebar-collapsed .sb-label, html.sidebar-collapsed .sb-logo-completa { display: none; }
             html.sidebar-collapsed .sb-logo-curta { display: block; }
             html.sidebar-collapsed .sb-item { justify-content: center; }
+            /* Recolhido, o número some com o texto: um ponto vermelho no canto do ícone avisa que há pendências. */
+            html.sidebar-collapsed .sb-item:has([data-contagem-menu])::after {
+                content: ''; position: absolute; top: .45rem; left: calc(50% + .3rem);
+                width: .55rem; height: .55rem; border-radius: 9999px; background: #e11d48;
+                box-shadow: 0 0 0 2px #1e3a8a; pointer-events: none;
+            }
+            html.sidebar-collapsed .sb-item[aria-current="page"]:has([data-contagem-menu])::after { box-shadow: 0 0 0 2px #fff; }
             html.sidebar-collapsed #sidebar > div:first-child { justify-content: center; padding-left: .5rem; padding-right: .5rem; }
         }
         @media (prefers-reduced-motion: reduce) { #sidebar, #app { transition: none; } }
@@ -191,7 +207,7 @@
             <p class="sb-label mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-blue-300/80">Menu</p>
             <ul class="space-y-1">
                 {% for item in menu_lateral %}
-                <li><a href="{{ item.url }}" title="{{ item.rotulo }}" {% if item.ativo %}aria-current="page"{% endif %} class="sb-item group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {% if item.ativo %}bg-white text-blue-900 shadow-md{% else %}text-blue-100 hover:bg-white/10 hover:text-white{% endif %}">
+                <li><a href="{{ item.url }}" title="{{ item.rotulo }}{% if item.contagem %} · {{ item.contagem }} {% if item.icone == 'bell' %}não lida{{ item.contagem|pluralize }}{% else %}pendente{{ item.contagem|pluralize }}{% endif %}{% endif %}" {% if item.ativo %}aria-current="page"{% endif %} class="sb-item group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {% if item.ativo %}bg-white text-blue-900 shadow-md{% else %}text-blue-100 hover:bg-white/10 hover:text-white{% endif %}">
                     <svg class="h-5 w-5 shrink-0 {% if item.ativo %}text-blue-700{% else %}text-cyan-300 group-hover:text-white{% endif %}" aria-hidden="true"><use href="#i-{{ item.icone }}"/></svg>
                     <span class="sb-label truncate">{{ item.rotulo }}</span>
                     {% if item.contagem %}<span data-contagem-menu class="sb-label ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white"><span class="sr-only">, </span>{{ item.contagem }}<span class="sr-only"> {% if item.icone == 'bell' %}não lida{{ item.contagem|pluralize }}{% else %}pendente{{ item.contagem|pluralize }}{% endif %}</span></span>{% endif %}
@@ -416,6 +432,7 @@
             sino.setAttribute('aria-label', total ? `Notificações, ${total} não lida${total === 1 ? '' : 's'}` : 'Notificações');
             const item = document.querySelector('#sidebar a[href="{% url 'notificacoes' %}"]');
             let contador = item?.querySelector('[data-contagem-menu]');
+            if (item) item.title = total ? `Notificações · ${total} não lida${total === 1 ? '' : 's'}` : 'Notificações';
             if (item && !total) contador?.remove();
             else if (item) {
                 if (!contador) {
@@ -534,6 +551,8 @@
 
 {% include '_grupo_acoes.html' %}
 {% if user.is_authenticated %}{% include '_modal_exclusao.html' %}{% endif %}
+{% include '_seletores.html' %}
+{% include '_alteracoes_pendentes.html' %}
 <script>
     // Telas de criar, editar ou ver abertas de uma lista recebem o endereço exato de onde vieram
     // (aba, filtros, busca e página), para voltar e salvar levarem de volta ao mesmo lugar.

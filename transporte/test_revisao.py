@@ -142,10 +142,26 @@ class RegistroDaRevisaoTests(TestCase):
         revisada = self.interrompida()
         self.revisar(revisada)
         encerrada = self.interrompida(ativa=False)
-        # O responsável continua vendo as interrompidas no acompanhamento, separadas pelo filtro.
-        for estado, esperada in (('revisada', revisada), ('encerrada', encerrada)):
-            rotas = self.detalhes(self.pai, esperada, situacao=estado)['rotas']
-            self.assertEqual([item['id'] for item in rotas], [esperada.pk])
+        # O responsável vê as verificadas pela escola; as encerradas pelo sistema (ninguém
+        # embarcou) não são do interesse da família e ficam de fora.
+        rotas = self.detalhes(self.pai, revisada, situacao='revisada')['rotas']
+        self.assertEqual([item['id'] for item in rotas], [revisada.pk])
+        self.assertEqual(self.detalhes(self.pai, encerrada, situacao='encerrada')['rotas'], [])
+        historico = [item['id'] for item in self.detalhes(self.pai, revisada, situacao='')['rotas']]
+        self.assertNotIn(encerrada.pk, historico)
+
+    def test_busca_ignora_acentos_pontuacao_e_maiusculas(self):
+        from transporte.views import _casa_com_busca, _filtrar_rotas_pela_busca, _palavras_da_busca
+        rota = self.interrompida()
+        rota.veiculo.placa = 'ABC-1D23'
+        rota.veiculo.save(update_fields=['placa'])
+        rotas = Rota.objects.filter(pk=rota.pk)
+        for termo in ('abc1d23', 'ABC 1D23', 'abc-1d23', 'Abc.1d23'):
+            self.assertEqual(_filtrar_rotas_pela_busca(rotas, termo).count(), 1, termo)
+        self.assertEqual(_filtrar_rotas_pela_busca(rotas, 'xyz999').count(), 0)
+        for termo in ('joao', 'CONCEICAO', 'joaoconceicao', 'João Conceição', 'joão-conceição'):
+            self.assertTrue(_casa_com_busca(_palavras_da_busca(termo), 'João', 'Conceição'), termo)
+        self.assertFalse(_casa_com_busca(_palavras_da_busca('maria'), 'João', 'Conceição'))
 
     def test_responsavel_ve_a_verificacao_sem_o_nome_de_quem_revisou(self):
         revisada = self.interrompida()
