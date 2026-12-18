@@ -132,6 +132,8 @@ class Notificacao(models.Model):
     titulo = models.CharField(max_length=160)
     mensagem = models.CharField(max_length=500, blank=True)
     url = models.CharField(max_length=300, blank=True)
+    # Título e mensagem sem acentos e em minúsculas: a pesquisa encontra "joao" em "João".
+    texto_busca = models.CharField(max_length=700, blank=True, default='')
     requer_acao = models.BooleanField(default=False)
     criada_em = models.DateTimeField(db_index=True)
     lida_em = models.DateTimeField(null=True, blank=True)

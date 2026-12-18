@@ -16,8 +16,9 @@
         <h2 id="titulo-lista-notificacoes" class="sr-only">Lista de notificações</h2>
         <div class="space-y-4 border-b bg-gray-50 p-4 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Exibir">
+                <div class="grid w-full auto-cols-fr grid-flow-col rounded-xl border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto" role="tablist" aria-label="Exibir">
                     <button type="button" role="tab" data-exibir="nao_lidas" aria-selected="true" class="rounded-lg px-4 py-2 text-sm font-semibold">Não lidas <span data-contagem="nao_lidas" class="ml-1 rounded-full px-2 py-0.5 text-xs">…</span></button>
+                    {% if da_instituicao %}<button type="button" role="tab" data-exibir="aguardando" aria-selected="false" class="rounded-lg px-4 py-2 text-sm font-semibold">Aguardam ação <span data-contagem="aguardando" class="ml-1 rounded-full px-2 py-0.5 text-xs">…</span></button>{% endif %}
                     <button type="button" role="tab" data-exibir="todas" aria-selected="false" class="rounded-lg px-4 py-2 text-sm font-semibold">Todas <span data-contagem="todas" class="ml-1 rounded-full px-2 py-0.5 text-xs">…</span></button>
                 </div>
                 <fieldset class="flex items-center gap-2">
@@ -82,7 +83,7 @@
     const seguro = valor => String(valor ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const inicial = new URLSearchParams(location.search);
     const estado = {
-        exibir: inicial.get('exibir') === 'todas' ? 'todas' : 'nao_lidas',
+        exibir: [...document.querySelectorAll('[data-exibir]')].some(b => b.dataset.exibir === inicial.get('exibir')) ? inicial.get('exibir') : 'nao_lidas',
         dias: ['7', '15', '30'].includes(inicial.get('dias')) ? inicial.get('dias') : '30',
         categoria: inicial.get('categoria') || '',
         situacao: inicial.get('situacao') || '',
@@ -129,13 +130,22 @@
         });
         return p;
     };
+    // Na aba "Aguardam ação" a situação já está escolhida: o filtro mostra isso e fica travado.
+    const ajustarSituacao = () => {
+        const travada = estado.exibir === 'aguardando';
+        const campo = $('situacao-notificacoes');
+        campo.disabled = travada;
+        campo.value = travada ? 'aguardando' : estado.situacao;
+        campo.title = travada ? 'Esta aba mostra só o que aguarda ação.' : '';
+    };
     const pintarAbas = contagens => {
+        ajustarSituacao();
         document.querySelectorAll('[data-exibir]').forEach(botao => {
             const ativa = botao.dataset.exibir === estado.exibir;
             botao.setAttribute('aria-selected', String(ativa));
-            botao.className = `rounded-lg px-4 py-2 text-sm font-semibold transition ${ativa ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`;
+            botao.className = `flex flex-col items-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold leading-tight transition sm:flex-row sm:px-4 ${ativa ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`;
             const selo = botao.querySelector('[data-contagem]');
-            selo.className = `ml-1 rounded-full px-2 py-0.5 text-xs ${ativa ? 'bg-white/20' : 'bg-slate-100'}`;
+            selo.className = `rounded-full px-2 py-0.5 text-xs sm:ml-1 ${ativa ? 'bg-white/20' : 'bg-slate-100'}`;
             if (contagens) selo.textContent = contagens[botao.dataset.exibir];
         });
     };
@@ -158,11 +168,14 @@
             const vazio = !dados.itens.length;
             $('vazio-notificacoes').classList.toggle('hidden', !vazio);
             $('vazio-notificacoes').classList.toggle('flex', vazio);
-            const filtrando = estado.q || estado.categoria || estado.situacao;
-            $('vazio-notificacoes').querySelector('[data-vazio-titulo]').textContent = filtrando
-                ? 'Nenhuma notificação encontrada' : estado.exibir === 'nao_lidas' ? 'Tudo em dia' : 'Nenhuma notificação no período';
-            $('vazio-notificacoes').querySelector('[data-vazio-texto]').textContent = filtrando
-                ? 'Tente outra pesquisa ou outros filtros.' : estado.exibir === 'nao_lidas' ? 'Não há notificações não lidas.' : 'As notificações aparecem aqui por até 30 dias.';
+            const filtrando = estado.q || estado.categoria || (estado.situacao && estado.exibir !== 'aguardando');
+            const [tituloVazio, textoVazio] = filtrando ? ['Nenhuma notificação encontrada', 'Tente outra pesquisa ou outros filtros.']
+                : {
+                    nao_lidas: ['Tudo em dia', 'Não há notificações não lidas.'],
+                    aguardando: ['Nada aguardando ação', 'Não há cadastros nem viagens esperando a instituição.'],
+                }[estado.exibir] || ['Nenhuma notificação no período', 'As notificações aparecem aqui por até 30 dias.'];
+            $('vazio-notificacoes').querySelector('[data-vazio-titulo]').textContent = tituloVazio;
+            $('vazio-notificacoes').querySelector('[data-vazio-texto]').textContent = textoVazio;
             $('resumo-notificacoes').textContent = dados.total === 1 ? '1 notificação' : `${dados.total} notificações`;
             $('notificacoes-pagina').textContent = `Página ${dados.pagina} de ${dados.paginas}`;
             $('notificacoes-anterior').disabled = dados.pagina <= 1;

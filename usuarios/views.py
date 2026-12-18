@@ -1034,6 +1034,7 @@ def tela_notificacoes(request):
     return render(request, 'usuarios/notificacoes.html', {
         'periodos': servico.PERIODOS,
         'rotulo_aguardando': servico.rotulo_aguardando(request.user),
+        'da_instituicao': da_instituicao,
         'categorias': [
             (valor, rotulo) for valor, rotulo in servico.Notificacao.CATEGORIAS
             if da_instituicao or valor != 'ocorrencias'
@@ -1067,17 +1068,27 @@ def api_notificacoes(request):
     categoria = request.GET.get('categoria', '')
     if categoria in dict(servico.Notificacao.CATEGORIAS):
         itens = itens.filter(categoria=categoria)
+    exibir = request.GET.get('exibir', 'nao_lidas')
+    da_instituicao = servico.e_da_instituicao(request.user)
+    if exibir not in ('nao_lidas', 'todas') and not (exibir == 'aguardando' and da_instituicao):
+        exibir = 'nao_lidas'
+    termo = servico.normalizar(request.GET.get('q', '')[:100])
+    for palavra in termo.split():
+        itens = itens.filter(texto_busca__contains=palavra)
+    # Na aba "Aguardam ação" a situação já está definida; o filtro só vale nas outras.
+    aguardando = itens.filter(requer_acao=True, resolvida_em__isnull=True)
     situacao = request.GET.get('situacao', '')
-    if situacao == 'aguardando':
-        itens = itens.filter(requer_acao=True, resolvida_em__isnull=True)
-    elif situacao == 'resolvidas':
+    if exibir != 'aguardando' and situacao == 'aguardando':
+        itens = aguardando
+    elif exibir != 'aguardando' and situacao == 'resolvidas':
         itens = itens.filter(requer_acao=True, resolvida_em__isnull=False)
-    termo = request.GET.get('q', '').strip()[:100]
-    if termo:
-        itens = itens.filter(Q(titulo__icontains=termo) | Q(mensagem__icontains=termo))
     nao_lidas_filtradas = itens.filter(lida_em__isnull=True)
     contagens = {'nao_lidas': nao_lidas_filtradas.count(), 'todas': itens.count()}
-    if request.GET.get('exibir') != 'todas':
+    if da_instituicao:
+        contagens['aguardando'] = aguardando.count()
+    if exibir == 'aguardando':
+        itens = aguardando
+    elif exibir == 'nao_lidas':
         itens = nao_lidas_filtradas
     itens = itens.order_by('-criada_em', '-pk')
     pagina = Paginator(itens, NOTIFICACOES_POR_PAGINA).get_page(request.GET.get('pagina'))

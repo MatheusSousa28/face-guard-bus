@@ -564,6 +564,42 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(trinta['total'], 13)
         self.assertEqual(quinze['total'], 12)
 
+    def test_aba_aguardam_acao_pesquisa_sem_acento_e_destino_de_cada_tipo(self):
+        pendente = Aluno.objects.create(
+            nome='João Pendente', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/joao-pendente.png',
+        )
+        aprovado = Aluno.objects.create(
+            nome='Ana Aprovada', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/ana-aprovada.png', is_aprovado=True,
+        )
+        Aluno.objects.filter(pk=aprovado.pk).update(instituicao_notificacao_enviada_em=timezone.now())
+        veiculo = Veiculo.objects.create(modelo='Van', capacidade=12, placa='NOT-1234', cor='Branca')
+        rota = Rota.objects.create(
+            veiculo=veiculo, inicio=timezone.now(), ativa=True, interrompida=True, interrompida_em=timezone.now(),
+        )
+        self.client.force_login(self.instituicao_usuario)
+        api = reverse('api_notificacoes')
+
+        aguardando = self.client.get(api, {'exibir': 'aguardando'}).json()
+        self.assertEqual(
+            sorted(item['titulo'] for item in aguardando['itens']),
+            ['Cadastro de aluno: João Pendente', f'Viagem #{rota.pk} · NOT-1234'],
+        )
+        self.assertEqual(aguardando['contagens']['aguardando'], 2)
+        self.assertEqual(
+            [item['titulo'] for item in self.client.get(api, {'exibir': 'todas', 'q': 'JOAO pend'}).json()['itens']],
+            ['Cadastro de aluno: João Pendente'],
+        )
+        self.assertEqual(len(self.client.get(api, {'exibir': 'todas', 'q': 'not-1234'}).json()['itens']), 1)
+        destinos = {item.chave: item.url for item in Notificacao.objects.all()}
+        self.assertEqual(destinos[f'cadastro:{pendente.pk}'], f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={pendente.pk}")
+        self.assertEqual(destinos[f'cadastro:{aprovado.pk}'], f"{reverse('painel_usuarios')}?categoria=aluno&q=Ana+Aprovada")
+        self.assertEqual(destinos[f'viagem:{rota.pk}'], f"{reverse('revisoes_viagens')}?aba=pendentes&rota={rota.pk}")
+        # A aba é da instituição: para o responsável, cai em "Não lidas".
+        self.client.force_login(self.responsavel_usuario)
+        self.assertNotIn('aguardando', self.client.get(api, {'exibir': 'aguardando'}).json()['contagens'])
+
     def test_notificacoes_somem_depois_de_30_dias_salvo_as_que_aguardam_acao(self):
         agora = timezone.now()
         Notificacao.objects.create(

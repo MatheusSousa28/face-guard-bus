@@ -12,8 +12,10 @@ Níveis:
 "Lida" e "resolvida" são diferentes: ler uma viagem pendente não tira a pendência.
 """
 
+import unicodedata
 from collections import defaultdict
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.db import IntegrityError, transaction
 from django.db.models import F, OuterRef, Q, Subquery
@@ -28,7 +30,15 @@ from .models import Notificacao, Responsavel
 
 RETENCAO = timedelta(days=30)
 PERIODOS = (7, 15, 30)
-CAMPOS = ('categoria', 'nivel', 'titulo', 'mensagem', 'url', 'requer_acao', 'criada_em', 'resolvida_em')
+CAMPOS = (
+    'categoria', 'nivel', 'titulo', 'mensagem', 'url', 'texto_busca', 'requer_acao', 'criada_em', 'resolvida_em',
+)
+
+
+def normalizar(texto):
+    """Minúsculas e sem acentos, para comparar pesquisas."""
+    decomposto = unicodedata.normalize('NFKD', texto or '')
+    return ''.join(c for c in decomposto if not unicodedata.combining(c)).lower().strip()
 
 
 def e_da_instituicao(usuario):
@@ -76,7 +86,11 @@ def _desejadas_da_instituicao(agora):
             'mensagem': 'Cadastro aprovado.' if aluno.is_aprovado else (
                 f'Enviado por {responsavel}. Aguardando análise.' if responsavel else 'Aguardando análise.'
             ),
-            'url': f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}",
+            # Pendente abre na análise; aprovado já não está lá, então abre o aluno na lista de usuários.
+            'url': (
+                f"{reverse('painel_usuarios')}?{urlencode({'categoria': 'aluno', 'q': aluno.nome})}"
+                if aluno.is_aprovado else f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}"
+            ),
             'requer_acao': True, 'criada_em': aluno.instituicao_notificacao_enviada_em,
             'resolvida_em': (aluno.responsavel_aprovacao_enviada_em or agora) if aluno.is_aprovado else None,
             'lida': aluno.instituicao_notificacao_vista or aluno.is_aprovado,
@@ -125,7 +139,9 @@ def _desejadas_da_instituicao(agora):
             'chave': f'ocorrencia:{ocorrencia.pk}', 'categoria': 'ocorrencias', 'nivel': 'importante',
             'titulo': ocorrencia.get_tipo_display() + (f' · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id else ''),
             'mensagem': ocorrencia.justificativa or (f'Veículo {veiculo.placa}.' if veiculo else ''),
-            'url': f'{gestao}?aba=ocorrencias', 'requer_acao': False,
+            # Abrir marca a ocorrência como vista; por isso a lista abre em "Últimos 30 dias", já filtrada.
+            'url': f"{gestao}?{urlencode({'aba': 'ocorrencias', 'filtro': 'todas', 'q': ocorrencia.aluno.nome if ocorrencia.aluno_id else (veiculo.placa if veiculo else '')})}",
+            'requer_acao': False,
             'criada_em': ocorrencia.criada_em, 'resolvida_em': None, 'lida': ocorrencia.instituicao_vista,
         }
 
@@ -197,6 +213,7 @@ def _aplicar(desejadas, existentes, publico, agora):
     for dados in desejadas:
         dados = dict(dados)
         lida = dados.pop('lida')
+        dados['texto_busca'] = normalizar(f"{dados['titulo']} {dados['mensagem']}")[:700]
         atual = existentes.pop(dados['chave'], None)
         if atual is None:
             novas.append(Notificacao(publico=publico, lida_em=agora if lida else None, **dados))
@@ -221,7 +238,13 @@ def _aplicar(desejadas, existentes, publico, agora):
         orfa.resolvida_em = agora
         if orfa.chave.startswith('cadastro:'):
             aprovado = int(orfa.chave.split(':')[1]) in aprovados
+            nome = orfa.titulo.removeprefix('Cadastro de aluno: ')
             orfa.mensagem = 'Cadastro aprovado.' if aprovado else 'Cadastro recusado ou removido.'
+            orfa.url = (
+                f"{reverse('painel_usuarios')}?{urlencode({'categoria': 'aluno', 'q': nome})}" if aprovado
+                else f"{reverse('painel_aprovacoes')}?categoria=aluno"
+            )
+        orfa.texto_busca = normalizar(f'{orfa.titulo} {orfa.mensagem}')[:700]
         alteradas.append(orfa)
     if alteradas:
         Notificacao.objects.bulk_update(alteradas, [*CAMPOS, 'lida_em'])

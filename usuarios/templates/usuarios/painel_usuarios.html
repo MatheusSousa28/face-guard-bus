@@ -1136,7 +1136,10 @@
             .then(user => showPasswordModal(category, '{{ obj_id|default:'' }}', user.nome || ''))
             .catch(error => window.showActionToast?.(error.message, 'error'));
     } else {
-        const inicial = new URLSearchParams(window.location.search).get('categoria');
+        const parametrosIniciais = new URLSearchParams(window.location.search);
+        const inicial = parametrosIniciais.get('categoria');
+        // Links de outras telas (como as notificações) podem já trazer a pesquisa.
+        if (parametrosIniciais.get('q')) searchInput.value = parametrosIniciais.get('q').slice(0, 100);
         const aba = inicial && document.querySelector(`.category-tab[data-category="${inicial}"]`);
         if (aba && inicial !== category) aba.click(); else loadList();
     }
