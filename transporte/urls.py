@@ -33,6 +33,7 @@ urlpatterns = [
     path('painel/gestao/programacoes/<int:programacao_id>/status/', views.alterar_status_programacao, name='alterar_status_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/onibus/', views.trocar_onibus_programacao, name='trocar_onibus_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/', views_programacao.programacao_detalhe, name='programacao_detalhe'),
+    path('painel/gestao/programacoes/<int:programacao_id>/editar/', views_programacao.editar_programacao, name='editar_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/motorista/', views_programacao.trocar_motorista, name='trocar_motorista_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/migrar/', views_programacao.migrar_reservas, name='migrar_reservas_programacao'),
     path('painel/gestao/viagens/<int:viagem_id>/editar/', views_programacao.editar_viagem, name='editar_viagem'),

@@ -16,6 +16,7 @@
             <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ programacao.motorista.usuario.get_full_name }}</span></span>
         </p>
     </div>
+    <a href="{% url 'editar_programacao' programacao.pk %}" data-voltar title="Editar programação" aria-label="Editar programação {{ rota.nome }} das {{ programacao.horario_saida|time:'H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
     <a href="{% url 'programacao_detalhe' programacao.pk %}" data-voltar title="Ver programação" aria-label="Ver programação {{ rota.nome }} das {{ programacao.horario_saida|time:'H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></a>
 </li>
 {% endwith %}

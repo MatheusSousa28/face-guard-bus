@@ -1876,7 +1876,11 @@ def _itens_gestao(aba, filtro, termo, hoje):
             itens = itens.filter(ativa=filtro == 'ativas')
         return itens.filter(_busca_programacao(termo)) if termo else itens
     if aba == 'trajetos':
-        itens = RotaPlanejada.objects.prefetch_related('paradas').order_by('nome', 'sentido', 'pk')
+        # Trajeto com programação (mesmo inativa) fica só para consulta, como no formulário.
+        itens = RotaPlanejada.objects.prefetch_related('paradas').annotate(
+            total_programacoes=Count('programacoes', distinct=True),
+            programacoes_ativas=Count('programacoes', filter=Q(programacoes__ativa=True), distinct=True),
+        ).order_by('nome', 'sentido', 'pk')
         if filtro in ('ativos', 'inativos'):
             itens = itens.filter(ativa=filtro == 'ativos')
         return itens.filter(nome__icontains=termo) if termo else itens

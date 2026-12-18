@@ -47,6 +47,25 @@ CANCELAMENTOS = ('Manutenção preventiva do veículo.', 'Motorista em consulta 
                  'Recesso escolar antecipado pela direção.')
 JUSTIFICATIVAS = ('Desvio por obra na via.', 'Trânsito parado por acidente; usei a rua paralela.',
                   'Rua alagada depois da chuva.')
+# O que o motorista escreve em cada tipo de ocorrência, para a apresentação mostrar a justificativa.
+JUSTIFICATIVAS_POR_TIPO = {
+    'desvio_rota': JUSTIFICATIVAS,
+    'embarque_sem_reserva': (
+        'O aluno perdeu o ônibus da linha dele e a coordenação autorizou o embarque.',
+        'O responsável ligou pedindo que o aluno voltasse nesta linha hoje.',
+        'A linha reservada atrasou e o aluno embarcou no ônibus seguinte com aviso à escola.',
+    ),
+    'embarque_divergente': (
+        'O ponto de sempre estava interditado; o aluno embarcou no ponto seguinte.',
+        'Parei antes do ponto por causa de um carro estacionado na baia.',
+    ),
+    'desembarque_divergente': (
+        'O responsável pediu para o aluno descer no ponto anterior.',
+        'O ponto estava interditado; o aluno desceu no seguinte.',
+    ),
+}
+# Tempo que o motorista leva para justificar, contado da ocorrência.
+JUSTIFICA_APOS = timedelta(minutes=8)
 
 
 def programacoes_demo():
@@ -861,9 +880,35 @@ def podar(agora=None):
     antigas.delete()
 
 
+def justificar_ocorrencias_pendentes(agora=None):
+    """Na demonstração, o motorista justifica toda ocorrência que a instituição ainda vai analisar.
+
+    A ocorrência continua pendente para a instituição; só ganha o texto do motorista, como no
+    fluxo real em que ele justifica pelo próprio painel.
+    """
+    agora = agora or timezone.now()
+    pendentes = OcorrenciaTransporte.objects.filter(
+        alerta_instituicao=True, justificativa='', criada_em__lte=agora - JUSTIFICA_APOS,
+        viagem__programacao__motorista__usuario__email__endswith='@example.test',
+    ).select_related('viagem__programacao', 'viagem__motorista')
+    justificadas = 0
+    for ocorrencia in pendentes:
+        textos = JUSTIFICATIVAS_POR_TIPO.get(ocorrencia.tipo)
+        if not textos:
+            continue
+        OcorrenciaTransporte.objects.filter(pk=ocorrencia.pk, justificativa='').update(
+            justificativa=textos[ocorrencia.pk % len(textos)],
+            justificada_por=ocorrencia.viagem.motorista_efetivo,
+            justificada_em=ocorrencia.criada_em + JUSTIFICA_APOS,
+        )
+        justificadas += 1
+    return justificadas
+
+
 def manutencao(agora=None):
     """Mantém o histórico na janela atual: apaga o antigo e completa o que falta."""
     agora = agora or timezone.now()
     podar(agora)
     completar_percursos(agora)
     gerar_historico(DIAS_HISTORICO, agora)
+    justificar_ocorrencias_pendentes(agora)

@@ -47,6 +47,7 @@ GRUPOS = {
     'painel_gestao_transporte': {
         'painel_gestao_transporte', 'editar_reservas_aluno', 'nova_rota_planejada',
         'editar_rota_planejada', 'nova_programacao_transporte', 'viagem_extra_nova',
+        'programacao_detalhe', 'editar_programacao', 'migrar_reservas_programacao', 'editar_viagem', 'local_escola',
     },
     'painel_usuarios': {'painel_usuarios', 'usuario_novo', 'usuario_editar', 'usuario_senha'},
     'cadastro_aluno': {'cadastro_aluno', 'editar_aluno_responsavel'},
@@ -101,6 +102,9 @@ def navegacao(request):
         for nome, rotulo, icone in _itens(usuario)
     ]
     migalhas, nome = [], atual
+    # Telas com trilha própria (rótulos com o nome do item e links com argumento) a deixam no request.
+    if getattr(request, 'migalhas', None):
+        migalhas, nome = list(request.migalhas), None
     while nome in HIERARQUIA:
         rotulo, pai = HIERARQUIA[nome]
         try:

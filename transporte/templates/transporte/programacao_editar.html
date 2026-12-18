@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block content %}
+{% with rota=programacao.rota %}
+<div class="max-w-5xl">
+    <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0">
+            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Editar programação</h1>
+            <p class="mt-1 text-sm text-gray-600"><strong class="text-gray-900">{{ rota.nome }}</strong> ({{ rota.get_sentido_display|lower }}) · saída {{ programacao.horario_saida|time:'H:i' }} · {{ programacao.dias_resumo }}. Trajeto, horário e dias não mudam aqui, porque mexem nas reservas das famílias.</p>
+        </div>
+        {% if mostrar_voltar %}<a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>{% endif %}
+    </header>
+
+    {% if programacao.ativa %}
+    {% if em_andamento %}<p class="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">Há uma viagem desta programação em andamento. Ela termina com o ônibus e o motorista atuais; as mudanças valem a partir da próxima.</p>{% endif %}
+    <form method="post" data-require-change class="mt-6 space-y-4"
+          data-confirm-title="Salvar as mudanças?" data-confirm-message="Valem a partir da próxima viagem. As reservas dos alunos continuam iguais.">
+        {% csrf_token %}<input type="hidden" name="voltar" value="{{ voltar }}">
+        {% include 'transporte/_escolha_onibus.html' with opcoes=onibus escolhido=escolha.veiculo aviso_pico=pico_semana %}
+        {% include 'transporte/_escolha_motorista.html' with opcoes=motoristas escolhido=escolha.motorista texto_autorizado='Já dirige o ônibus da programação' texto_autorizar='Passa a ter autorização no ônibus' %}
+        <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <a href="{{ voltar }}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+            <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>Salvar alterações</button>
+        </div>
+    </form>
+    {% endif %}
+
+    <section class="mt-6 space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="titulo-situacao">
+        <h2 id="titulo-situacao" class="font-bold text-gray-900">{% if programacao.ativa %}Desativar programação{% else %}Reativar programação{% endif %}</h2>
+        {% url 'alterar_status_programacao' programacao.pk as url_status %}
+        {% url 'migrar_reservas_programacao' programacao.pk as url_migrar %}
+        {% include 'transporte/gestao/_desativar.html' with item=programacao tipo='programação' url=url_status ativo=programacao.ativa url_migrar=url_migrar voltar_migrar=aqui %}
+    </section>
+</div>
+{% endwith %}
+{% include 'transporte/_lista_script.html' %}
+{% endblock %}

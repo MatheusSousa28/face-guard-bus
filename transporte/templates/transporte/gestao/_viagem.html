@@ -18,6 +18,8 @@
         </p>
     </div>
     {% include 'transporte/gestao/_status_viagem.html' %}
+    {# Só viagens programadas de hoje em diante podem mudar; o espaço fica para os olhos alinharem. #}
+    {% if viagem.status == 'programada' and viagem.data >= hoje %}<a href="{% url 'editar_viagem' viagem.pk %}" data-voltar title="Alterar esta viagem" aria-label="Alterar a viagem das {{ viagem.horario_saida|time:'H:i' }}, {{ rota.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>{% else %}<span class="h-10 w-10 shrink-0" aria-hidden="true"></span>{% endif %}
     <button type="button" data-abrir data-titulo="{{ rota.nome }} · {{ rota.get_sentido_display }}" data-sub="{{ viagem.data|date:'d/m/Y' }} às {{ viagem.horario_saida|time:'H:i' }}{% if viagem.extra %} · Viagem extra{% endif %}" title="Ver detalhes" aria-label="Ver detalhes da viagem das {{ viagem.horario_saida|time:'H:i' }}, {{ rota.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <template data-gaveta>
         <div class="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-3"><span class="text-sm font-semibold text-gray-700">Situação</span>{% include 'transporte/gestao/_status_viagem.html' with sempre=True %}</div>
@@ -39,7 +41,6 @@
         <a href="{% url 'mapa_unificado' %}?rota={{ viagem.execucao.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>{% if viagem.status == 'em_andamento' %}Acompanhar no mapa{% else %}Ver percurso no mapa{% endif %}</a>
         {% endif %}
         {% if viagem.status == 'programada' %}
-        <a href="{% url 'editar_viagem' viagem.pk %}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Alterar esta viagem</a>
         <form method="post" action="{% url 'cancelar_viagem' viagem.pk %}" class="space-y-3 rounded-xl border border-gray-200 p-4">
             {% csrf_token %}
             <label class="block text-sm font-semibold text-gray-900">Cancelar esta viagem

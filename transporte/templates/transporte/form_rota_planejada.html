@@ -37,12 +37,12 @@
             </label>
             <fieldset data-required-group class="shrink-0">
                 <legend class="text-sm font-semibold text-gray-700">Sentido <span class="text-red-600" aria-hidden="true">*</span></legend>
-                <div class="mt-1 grid grid-cols-2 rounded-xl border border-gray-200 bg-gray-50 p-1 sm:inline-flex">
+                <div class="mt-1 grid grid-cols-2 gap-1 rounded-xl border border-slate-300 bg-slate-200 p-1 sm:inline-flex">
                     {% for valor, rotulo in sentidos %}
-                    <label class="flex cursor-pointer flex-col rounded-lg px-3 py-1.5 text-sm sm:flex-row sm:items-baseline sm:gap-1.5 text-gray-600 transition has-[:checked]:bg-white has-[:checked]:text-blue-700 has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500{% if bloqueado %} cursor-default{% endif %}">
+                    <label class="flex cursor-pointer flex-col rounded-lg px-3 py-1.5 text-sm sm:flex-row sm:items-baseline sm:gap-1.5 text-slate-700 transition hover:bg-slate-100 has-[:checked]:bg-white has-[:checked]:text-blue-700 has-[:checked]:shadow has-[:checked]:ring-1 has-[:checked]:ring-blue-600 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500{% if bloqueado %} cursor-default{% endif %}">
                         <input type="radio" name="sentido" value="{{ valor }}" {% if valor == valores.sentido %}checked{% endif %} {% if bloqueado %}disabled{% endif %} class="sr-only">
                         <span class="font-bold">{{ rotulo }}</span>
-                        <span class="text-xs text-gray-500">{% if valor == 'ida' %}termina na instituição{% else %}começa na instituição{% endif %}</span>
+                        <span class="text-xs text-slate-500">{% if valor == 'ida' %}termina na instituição{% else %}começa na instituição{% endif %}</span>
                     </label>
                     {% endfor %}
                 </div>

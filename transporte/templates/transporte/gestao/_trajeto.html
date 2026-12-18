@@ -12,7 +12,8 @@
             {% if total %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-flag"/></svg><span class="truncate">{% for parada in trajeto.paradas.all %}{% if forloop.first %}{{ parada.nome }}{% elif forloop.last %} até {{ parada.nome }}{% endif %}{% endfor %}</span></span>{% endif %}
         </p>
     </div>
-    <a href="{% url 'editar_rota_planejada' trajeto.pk %}" data-voltar title="Editar trajeto" aria-label="Editar trajeto {{ trajeto.nome }}" class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50 sm:flex"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
+    {# Só os trajetos sem programação podem ser editados; os outros mostram só o olho. #}
+    {% if not trajeto.total_programacoes %}<a href="{% url 'editar_rota_planejada' trajeto.pk %}" data-voltar title="Editar trajeto" aria-label="Editar trajeto {{ trajeto.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>{% else %}<span class="h-10 w-10 shrink-0" aria-hidden="true"></span>{% endif %}
     <button type="button" data-abrir data-titulo="{{ trajeto.nome }}" data-sub="{{ trajeto.get_sentido_display }} · {{ total }} parada{{ total|pluralize }}" title="Ver paradas" aria-label="Ver paradas do trajeto {{ trajeto.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>
     <template data-gaveta>
         {% if total %}
@@ -22,7 +23,14 @@
             {% endfor %}
         </ol>
         {% else %}<p class="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Este trajeto ainda não tem paradas cadastradas.</p>{% endif %}
+        {% if not trajeto.total_programacoes %}
         <a href="{% url 'editar_rota_planejada' trajeto.pk %}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Editar trajeto</a>
+        {% else %}
+        <div class="space-y-2">
+            <button type="button" disabled aria-describedby="motivo-edicao-{{ trajeto.pk }}" class="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-edit"/></svg>Editar trajeto</button>
+            <p id="motivo-edicao-{{ trajeto.pk }}" class="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-lock"/></svg><span>Edição bloqueada: {{ trajeto.total_programacoes }} programaç{{ trajeto.total_programacoes|pluralize:'ão,ões' }} {{ trajeto.total_programacoes|pluralize:'usa,usam' }} este trajeto{% if trajeto.programacoes_ativas != trajeto.total_programacoes %} ({{ trajeto.programacoes_ativas }} ativa{{ trajeto.programacoes_ativas|pluralize }}){% endif %}. Mudar paradas ou percurso mexeria nas reservas dos alunos; para outro caminho, crie um trajeto novo.</span></p>
+        </div>
+        {% endif %}
         {% url 'alterar_status_rota_planejada' trajeto.pk as url_status %}{% include 'transporte/gestao/_desativar.html' with item=trajeto tipo='trajeto' url=url_status ativo=trajeto.ativa busca=trajeto.nome %}
     </template>
 </li>

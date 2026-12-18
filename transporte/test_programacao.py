@@ -73,21 +73,52 @@ class Cenario(TestCase):
 
 class ProgramacaoTelaTests(Cenario):
 
-    def test_tela_mostra_dados_alunos_e_opcoes_com_motivo(self):
+    def test_tela_so_exibe_e_leva_para_a_edicao(self):
         self.reservar(self.alunos[0], [0, 1])
         self.client.force_login(self.instituicao)
+        voltar = reverse('painel_gestao_transporte') + '?aba=programacoes&q=Norte'
 
-        resposta = self.client.get(reverse('programacao_detalhe', args=[self.origem.pk]))
+        resposta = self.client.get(reverse('programacao_detalhe', args=[self.origem.pk]), {'voltar': voltar})
 
         self.assertContains(resposta, 'Linha Norte')
-        self.assertContains(resposta, 'Aluno A')
         self.assertContains(resposta, 'Sobe em Linha Norte 1 · desce em Linha Norte 3')
+        self.assertContains(resposta, reverse('editar_programacao', args=[self.origem.pk]))
+        self.assertNotContains(resposta, 'name="motorista"')
+        # Veio da lista, que está na trilha: o item leva de volta com a busca e não há botão Voltar.
+        trilha = [m['rotulo'] for m in resposta.context['migalhas']]
+        self.assertEqual(trilha, ['Início', 'Transporte', 'Programações', '07:00 · Linha Norte'])
+        self.assertEqual(resposta.context['migalhas'][2]['url'], voltar)
+        self.assertFalse(resposta.context['mostrar_voltar'])
+
+    def test_edicao_mostra_atuais_e_opcoes_com_motivo(self):
+        self.reservar(self.alunos[0], [0, 1])
+        self.client.force_login(self.instituicao)
+        # Vindo de outro caminho (a aba Viagens), a tela mostra o botão Voltar.
+        resposta = self.client.get(reverse('editar_programacao', args=[self.origem.pk]), {
+            'voltar': reverse('painel_gestao_transporte') + '?aba=viagens',
+        })
+
+        self.assertTrue(resposta.context['mostrar_voltar'])
         motivos = {item['motorista'].pk: item['motivo'] for item in resposta.context['motoristas']}
+        self.assertEqual(motivos[self.motorista.pk], '')  # o atual
         self.assertEqual(motivos[self.livre.pk], '')
         self.assertEqual(motivos[self.ocupado.pk], 'Ocupado em Linha Sul às 07:20')
         self.assertEqual(motivos[self.outro_motorista.pk], 'Ocupado em Linha Sul às 07:10')
-        self.assertContains(resposta, 'Será autorizado neste ônibus')
+        self.assertContains(resposta, f'name="motorista" value="{self.motorista.pk}" checked')
+        self.assertContains(resposta, f'name="veiculo" value="{self.onibus.pk}" checked')
         self.assertContains(resposta, 'Migrar reservas')
+
+    def test_edicao_troca_onibus_e_motorista_juntos(self):
+        self.client.force_login(self.instituicao)
+        livre = Veiculo.objects.create(modelo='Livre', capacidade=30, placa='DDD4444', cor='Azul')
+
+        self.client.post(reverse('editar_programacao', args=[self.origem.pk]), {
+            'veiculo': livre.pk, 'motorista': self.livre.pk,
+        })
+
+        self.origem.refresh_from_db()
+        self.assertEqual((self.origem.veiculo, self.origem.motorista), (livre, self.livre))
+        self.assertTrue(livre.motoristas_autorizados.filter(pk=self.livre.pk).exists())
 
     def test_troca_de_motorista_autoriza_no_onibus_e_recusa_conflito(self):
         self.client.force_login(self.instituicao)
@@ -244,3 +275,33 @@ class AlterarViagemTests(Cenario):
         })
         self.viagem.refresh_from_db()
         self.assertFalse(self.viagem.alterada)
+
+
+class BotoesDasListasTests(Cenario):
+    def test_trajeto_em_uso_so_tem_o_olho_e_explica_por_que_nao_edita(self):
+        livre = RotaPlanejada.objects.create(nome='Linha Livre', sentido='ida')
+        self.client.force_login(self.instituicao)
+
+        resposta = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'trajetos'})
+
+        html = resposta.content.decode()
+        self.assertIn(f'href="{reverse("editar_rota_planejada", args=[livre.pk])}"', html)
+        self.assertNotIn(f'href="{reverse("editar_rota_planejada", args=[self.rota.pk])}"', html)
+        self.assertIn('Edição bloqueada: 1 programação usa este trajeto', html)
+
+    def test_viagem_programada_tem_lapis_na_lista(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from transporte.models import Viagem
+
+        viagem = Viagem.objects.create(programacao=self.origem, data=timezone.localdate() + timedelta(days=1), horario_saida=time(7))
+        passada = Viagem.objects.create(programacao=self.origem, data=timezone.localdate() - timedelta(days=1), horario_saida=time(7))
+        self.client.force_login(self.instituicao)
+
+        proximas = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'viagens', 'filtro': 'proximas'})
+        anteriores = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'viagens', 'filtro': 'anteriores'})
+
+        self.assertContains(proximas, reverse('editar_viagem', args=[viagem.pk]))
+        self.assertNotContains(anteriores, reverse('editar_viagem', args=[passada.pk]))

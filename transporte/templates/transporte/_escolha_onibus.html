@@ -1,0 +1,38 @@
+{% comment %} Escolha do ônibus num bloco recolhido: o topo mostra o escolhido; a lista tem busca e páginas de 5.
+   Parâmetros: opcoes (veiculo, motivo, atual, padrao), escolhido (pk em texto), aviso_pico (opcional). {% endcomment %}
+<details data-escolha class="group rounded-2xl border border-gray-200 bg-white shadow-sm">
+    <summary class="flex cursor-pointer list-none items-center gap-4 p-4 sm:p-5 [&::-webkit-details-marker]:hidden">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-bus"/></svg></span>
+        <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Ônibus<span data-mudou hidden class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] normal-case tracking-normal text-amber-800">alterado</span></span>
+            {% for item in opcoes %}{% if item.veiculo.pk|stringformat:'d' == escolhido %}
+            <span data-escolhido class="block truncate font-semibold text-gray-900">{{ item.veiculo.placa }} · {{ item.veiculo.modelo }}</span>
+            <span data-escolhido-detalhe class="block truncate text-sm text-gray-500">{{ item.veiculo.capacidade }} lugares</span>
+            {% endif %}{% endfor %}
+        </span>
+        <span class="shrink-0 rounded-lg border border-blue-200 px-3 py-1.5 text-sm font-semibold text-blue-700"><span class="group-open:hidden">Trocar</span><span class="hidden group-open:inline">Ocultar</span></span>
+    </summary>
+    <div data-lista-paginada data-por-pagina="5" data-nomes="ônibus,ônibus" class="border-t border-gray-100">
+        <div class="space-y-2 p-3 sm:px-5">
+            {% include 'transporte/_lista_busca.html' with rotulo='Buscar placa ou modelo' %}
+            {% if aviso_pico %}<p class="text-xs text-gray-500">Precisa de ao menos {{ aviso_pico }} lugares: é o trecho mais cheio das reservas.</p>{% endif %}
+        </div>
+        <ul data-itens data-required-group class="space-y-2 px-3 pb-3 sm:px-5">
+            {% for item in opcoes %}
+            {% with bloqueado=item.motivo %}
+            <li data-texto="{{ item.veiculo.placa }} {{ item.veiculo.modelo }}">
+                <label data-resumo="{{ item.veiculo.placa }} · {{ item.veiculo.modelo }}" data-detalhe="{{ item.veiculo.capacidade }} lugares" class="flex items-center gap-3 rounded-xl border p-3 transition {% if bloqueado and not item.atual %}cursor-not-allowed border-gray-100 bg-gray-50{% else %}cursor-pointer border-gray-200 hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% endif %}">
+                    <input type="radio" name="veiculo" value="{{ item.veiculo.pk }}" {% if item.veiculo.pk|stringformat:'d' == escolhido %}checked{% endif %} {% if bloqueado and not item.atual %}disabled{% endif %} class="h-4 w-4 shrink-0 accent-blue-600">
+                    <span class="min-w-0 flex-1">
+                        <span class="flex flex-wrap items-center gap-x-2 text-sm font-semibold {% if bloqueado and not item.atual %}text-gray-500{% else %}text-gray-900{% endif %}"><span class="font-mono">{{ item.veiculo.placa }}</span><span class="truncate font-normal">{{ item.veiculo.modelo }}</span>{% if item.atual %}<span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-800">Atual</span>{% endif %}{% if item.padrao and not item.atual %}<span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-600">Da programação</span>{% endif %}</span>
+                        <span class="block truncate text-xs {% if bloqueado %}text-amber-800{% else %}text-gray-500{% endif %}">{{ item.veiculo.capacidade }} lugares · {% if bloqueado %}{{ item.motivo }}{% else %}livre no horário{% endif %}</span>
+                    </span>
+                </label>
+            </li>
+            {% endwith %}
+            {% endfor %}
+            <li data-sem-resultado hidden class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum ônibus encontrado.</li>
+        </ul>
+        {% include 'transporte/_lista_rodape.html' %}
+    </div>
+</details>

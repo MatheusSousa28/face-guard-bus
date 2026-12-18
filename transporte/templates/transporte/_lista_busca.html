@@ -1,0 +1,5 @@
+{# Busca de uma lista da própria tela. Parâmetro: rotulo (texto de exemplo e nome acessível). #}
+<div class="relative">
+    <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+    <input type="text" inputmode="search" autocomplete="off" data-busca-lista data-no-counter="true" maxlength="100" placeholder="{{ rotulo }}" aria-label="{{ rotulo }}" class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm">
+</div>

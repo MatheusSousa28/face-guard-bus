@@ -262,3 +262,26 @@ class SimulacaoTests(TestCase):
         # Um aluno diferente em cada uma.
         self.assertEqual(len({o.aluno_id for o in ocorrencias}), criadas)
         self.assertEqual(simulacao.garantir_embarques_sem_reserva(), 0)
+
+    def test_motorista_da_demo_justifica_as_pendentes_que_continuam_para_a_instituicao(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        viagem = Rota.objects.filter(ativa=False).first().viagem
+        antiga = OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_SEM_RESERVA, alerta_instituicao=True,
+        )
+        OcorrenciaTransporte.objects.filter(pk=antiga.pk).update(criada_em=timezone.now() - timedelta(minutes=30))
+        recente = OcorrenciaTransporte.objects.create(
+            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO, alerta_instituicao=True,
+        )
+
+        simulacao.justificar_ocorrencias_pendentes()
+
+        antiga.refresh_from_db()
+        recente.refresh_from_db()
+        self.assertIn(antiga.justificativa, simulacao.JUSTIFICATIVAS_POR_TIPO['embarque_sem_reserva'])
+        self.assertEqual(antiga.justificada_por, viagem.motorista_efetivo)
+        self.assertFalse(antiga.instituicao_vista)  # segue pendente para a instituição
+        self.assertEqual(recente.justificativa, '')  # o motorista ainda não teve tempo

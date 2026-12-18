@@ -13,7 +13,7 @@
             <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Local da escola</h1>
             <p class="mt-1 text-sm text-gray-600">Fim de toda ida e começo de toda volta. Arraste o marcador ou clique no mapa; em cada trajeto, só o trecho que encosta na escola é refeito pelas ruas.</p>
         </div>
-        <a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>
+        {% if mostrar_voltar %}<a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>{% endif %}
     </header>
 
     {% if em_andamento %}
@@ -65,8 +65,8 @@
                     {% endfor %}
                 </ul>
                 {% if fora %}
-                <details class="border-t border-gray-100 px-4 py-3 text-sm">
-                    <summary class="cursor-pointer font-semibold text-gray-700">{{ fora|length }} trajeto{{ fora|length|pluralize }} não {{ fora|length|pluralize:'encosta,encostam' }} na escola e {{ fora|length|pluralize:'fica,ficam' }} como {{ fora|length|pluralize:'está,estão' }}</summary>
+                <details class="group border-t border-gray-100 px-4 py-3 text-sm">
+                    <summary class="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-gray-700 [&::-webkit-details-marker]:hidden"><span>{{ fora|length }} trajeto{{ fora|length|pluralize }} não {{ fora|length|pluralize:'encosta,encostam' }} na escola e {{ fora|length|pluralize:'fica,ficam' }} como {{ fora|length|pluralize:'está,estão' }}</span><span class="shrink-0 text-xs font-normal text-blue-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span></summary>
                     <ul class="mt-2 space-y-1 text-gray-600">{% for item in fora %}<li class="truncate">{{ item.rota.nome }} ({{ item.rota.get_sentido_display|lower }})</li>{% endfor %}</ul>
                 </details>
                 {% endif %}

@@ -1,0 +1,75 @@
+<script>
+// Listas da própria tela com busca e paginação: [data-lista-paginada] com [data-itens] (os <li>),
+// a busca de _lista_busca.html e o rodapé de _lista_rodape.html. A altura fica a de uma página
+// cheia, para a paginação não subir; numa lista de escolha, abre na página do item marcado.
+(() => {
+    const normalizar = texto => (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    document.querySelectorAll('[data-lista-paginada]').forEach(caixa => {
+        const porPagina = Number(caixa.dataset.porPagina || 5);
+        const [singular, plural] = (caixa.dataset.nomes || 'item,itens').split(',');
+        const lista = caixa.querySelector('[data-itens]');
+        const itens = [...lista.querySelectorAll(':scope > li:not([data-sem-resultado])')];
+        const semResultado = lista.querySelector(':scope > [data-sem-resultado]');
+        const busca = caixa.querySelector('[data-busca-lista]');
+        const resumo = caixa.querySelector('[data-resumo-lista]'), paginaAtual = caixa.querySelector('[data-pagina-lista]');
+        const anterior = caixa.querySelector('[data-anterior]'), proxima = caixa.querySelector('[data-proxima]');
+        itens.forEach(li => { li.dataset.busca = normalizar(li.dataset.texto || li.textContent); });
+        let filtrados = itens, pagina = 1, alturaFixa = false;
+        const marcado = itens.findIndex(li => li.querySelector('input:checked'));
+        if (marcado >= 0) pagina = Math.floor(marcado / porPagina) + 1;
+
+        function fixarAltura() {
+            if (alturaFixa || !lista.offsetParent || !itens.length) return;
+            const visiveis = itens.filter(li => !li.hidden);
+            const maior = Math.max(...visiveis.map(li => li.offsetHeight));
+            if (!maior) return;
+            const espaco = parseFloat(getComputedStyle(lista).rowGap) || 0;
+            const borda = visiveis.length > 1 ? visiveis[1].offsetTop - visiveis[0].offsetTop - visiveis[0].offsetHeight : espaco;
+            const estilo = getComputedStyle(lista);
+            lista.style.minHeight = `${porPagina * maior + (porPagina - 1) * Math.max(borda, 0) + parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom)}px`;
+            alturaFixa = true;
+        }
+        function mostrar() {
+            const total = filtrados.length, paginas = Math.max(1, Math.ceil(total / porPagina));
+            pagina = Math.min(Math.max(1, pagina), paginas);
+            const inicio = (pagina - 1) * porPagina;
+            const daPagina = new Set(filtrados.slice(inicio, inicio + porPagina));
+            itens.forEach(li => { li.hidden = !daPagina.has(li); });
+            if (semResultado) semResultado.hidden = total > 0;
+            resumo.textContent = !total ? 'Nenhum resultado'
+                : paginas > 1 ? `${inicio + 1} a ${Math.min(inicio + porPagina, total)} de ${total} ${plural}`
+                : `${total} ${total === 1 ? singular : plural}`;
+            paginaAtual.textContent = `Página ${pagina} de ${paginas}`;
+            anterior.disabled = pagina <= 1;
+            proxima.disabled = pagina >= paginas;
+            fixarAltura();
+        }
+        busca?.addEventListener('input', () => {
+            const termo = normalizar(busca.value);
+            filtrados = termo ? itens.filter(li => li.dataset.busca.includes(termo)) : itens;
+            pagina = 1;
+            mostrar();
+        });
+        // Enter na busca não envia o formulário da tela.
+        busca?.addEventListener('keydown', evento => { if (evento.key === 'Enter') evento.preventDefault(); });
+        anterior.addEventListener('click', () => { pagina -= 1; mostrar(); });
+        proxima.addEventListener('click', () => { pagina += 1; mostrar(); });
+        // Dentro de um bloco recolhido a altura só dá para medir quando ele abre.
+        caixa.closest('details')?.addEventListener('toggle', fixarAltura);
+        mostrar();
+    });
+    // Bloco recolhido de escolha: o resumo no topo acompanha a opção marcada.
+    document.querySelectorAll('details[data-escolha]').forEach(bloco => {
+        const titulo = bloco.querySelector('[data-escolhido]'), detalhe = bloco.querySelector('[data-escolhido-detalhe]');
+        const marca = bloco.querySelector('[data-mudou]');
+        const inicial = bloco.querySelector('input[type=radio]:checked')?.value;
+        bloco.addEventListener('change', evento => {
+            const opcao = evento.target.closest('[data-resumo]');
+            if (!opcao || evento.target.type !== 'radio') return;
+            titulo.textContent = opcao.dataset.resumo;
+            if (detalhe) detalhe.textContent = opcao.dataset.detalhe || '';
+            if (marca) marca.hidden = evento.target.value === inicial;
+        });
+    });
+})();
+</script>

@@ -1,12 +1,7 @@
 {% extends 'base.html' %}
 {% block content %}
 {% with rota=programacao.rota %}
-<div class="mx-auto max-w-6xl">
-    <nav aria-label="Caminho" class="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-500">
-        <a href="{% url 'painel_gestao_transporte' %}" class="hover:text-blue-700 hover:underline">Transporte</a><span aria-hidden="true">/</span>
-        <a href="{{ voltar }}" class="hover:text-blue-700 hover:underline">Viagens</a><span aria-hidden="true">/</span>
-        <span class="font-semibold text-gray-700">{{ dia_curto }}, {{ viagem.data|date:'d/m' }} · {{ rota.nome }}</span>
-    </nav>
+<div class="max-w-5xl">
     <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="flex min-w-0 items-start gap-4">
             <span class="flex h-16 w-20 shrink-0 flex-col items-center justify-center rounded-2xl bg-blue-700 text-white">
@@ -21,48 +16,17 @@
                 <p class="mt-1 text-sm text-gray-600">{{ rota.nome }} ({{ rota.get_sentido_display|lower }}). Vale só para {{ viagem.data|date:'d/m/Y' }}; a programação continua igual nos outros dias.</p>
             </div>
         </div>
-        <a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>
+        {% if mostrar_voltar %}<a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>{% endif %}
     </header>
 
-    <form method="post" data-require-change class="mt-6 grid items-start gap-5 lg:grid-cols-2"
+    <form method="post" data-require-change class="mt-6 space-y-4"
           data-confirm-title="Alterar a viagem de {{ viagem.data|date:'d/m' }}?" data-confirm-message="{% if reservados %}{{ reservados }} família{{ reservados|pluralize }} {{ reservados|pluralize:'recebe,recebem' }} um aviso com a mudança e o motivo.{% else %}Nenhum aluno tem reserva nesta data.{% endif %}">
         {% csrf_token %}<input type="hidden" name="voltar" value="{{ voltar }}">
 
-        <fieldset class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-            <legend class="sr-only">Ônibus</legend>
-            <h2 class="font-bold text-gray-900">Ônibus</h2>
-            <p class="mt-0.5 text-sm text-gray-500">{% if opcoes.pico %}A viagem chega a {{ opcoes.pico }} aluno{{ opcoes.pico|pluralize }} ao mesmo tempo.{% else %}Nenhum aluno com reserva nesta data.{% endif %}</p>
-            <div data-required-group class="mt-3 max-h-80 space-y-2 overflow-y-auto p-0.5">
-                {% for item in opcoes.onibus %}
-                <label class="flex items-center gap-3 rounded-xl border p-3 transition {% if item.motivo and not item.atual %}cursor-not-allowed border-gray-100 bg-gray-50{% else %}cursor-pointer border-gray-200 hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% endif %}">
-                    <input type="radio" name="veiculo" value="{{ item.veiculo.pk }}" {% if valores.veiculo == item.veiculo.pk|stringformat:'d' %}checked{% endif %} {% if item.motivo and not item.atual %}disabled{% endif %} class="h-4 w-4 shrink-0 accent-blue-600">
-                    <span class="min-w-0 flex-1">
-                        <span class="flex flex-wrap items-center gap-x-2 text-sm font-semibold {% if item.motivo and not item.atual %}text-gray-500{% else %}text-gray-900{% endif %}"><span class="font-mono">{{ item.veiculo.placa }}</span><span class="truncate font-normal">{{ item.veiculo.modelo }}</span>{% if item.padrao %}<span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-600">Da programação</span>{% endif %}</span>
-                        <span class="block text-xs {% if item.motivo %}text-amber-800{% else %}text-gray-500{% endif %}">{{ item.veiculo.capacidade }} lugares{% if item.motivo %} · {{ item.motivo }}{% elif item.atual %} · escolhido agora{% else %} · livre no horário{% endif %}</span>
-                    </span>
-                </label>
-                {% endfor %}
-            </div>
-        </fieldset>
+        {% include 'transporte/_escolha_onibus.html' with opcoes=opcoes.onibus escolhido=valores.veiculo aviso_pico=opcoes.pico %}
+        {% include 'transporte/_escolha_motorista.html' with opcoes=opcoes.motoristas escolhido=valores.motorista texto_autorizado='Já dirige o ônibus atual' texto_autorizar='Livre no horário' %}
 
-        <fieldset class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-            <legend class="sr-only">Motorista</legend>
-            <h2 class="font-bold text-gray-900">Motorista</h2>
-            <p class="mt-0.5 text-sm text-gray-500">Quem ainda não dirige o ônibus escolhido passa a ter autorização.</p>
-            <div data-required-group class="mt-3 max-h-80 space-y-2 overflow-y-auto p-0.5">
-                {% for item in opcoes.motoristas %}
-                <label class="flex items-center gap-3 rounded-xl border p-3 transition {% if item.motivo and not item.atual %}cursor-not-allowed border-gray-100 bg-gray-50{% else %}cursor-pointer border-gray-200 hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% endif %}">
-                    <input type="radio" name="motorista" value="{{ item.motorista.pk }}" {% if valores.motorista == item.motorista.pk|stringformat:'d' %}checked{% endif %} {% if item.motivo and not item.atual %}disabled{% endif %} class="h-4 w-4 shrink-0 accent-blue-600">
-                    <span class="min-w-0 flex-1">
-                        <span class="flex flex-wrap items-center gap-x-2 text-sm font-semibold {% if item.motivo and not item.atual %}text-gray-500{% else %}text-gray-900{% endif %}"><span class="truncate">{{ item.motorista.usuario.get_full_name }}</span>{% if item.padrao %}<span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-600">Da programação</span>{% endif %}</span>
-                        <span class="block text-xs {% if item.motivo %}text-amber-800{% else %}text-gray-500{% endif %}">{% if item.motivo %}{{ item.motivo }}{% elif item.atual %}Escolhido agora{% elif item.autorizado %}Já dirige o ônibus atual{% else %}Livre no horário{% endif %}</span>
-                    </span>
-                </label>
-                {% endfor %}
-            </div>
-        </fieldset>
-
-        <section class="space-y-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-2" aria-label="Horário e motivo">
+        <section class="space-y-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-label="Horário e motivo">
             <div class="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
                 <label class="block text-sm font-semibold text-gray-700">Saída
                     <input type="time" name="horario" required value="{{ valores.horario }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
@@ -80,4 +44,5 @@
     </form>
 </div>
 {% endwith %}
+{% include 'transporte/_lista_script.html' %}
 {% endblock %}

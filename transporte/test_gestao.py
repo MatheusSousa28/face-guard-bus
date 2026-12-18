@@ -597,7 +597,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
 
         # O painel gera as viagens da semana; a tela da programação mostra o impacto.
         self.client.get(url, {'aba': 'programacoes'})
-        livre = self.client.get(reverse('programacao_detalhe', args=[self.programacao.pk]))
+        livre = self.client.get(reverse('editar_programacao', args=[self.programacao.pk]))
         futuras = Viagem.objects.filter(
             programacao=self.programacao, data__gte=hoje, status=Viagem.STATUS_PROGRAMADA,
         ).count()

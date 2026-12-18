@@ -5,61 +5,94 @@
     <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
             <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Migrar reservas</h1>
-            <p class="mt-1 text-sm text-gray-600">
-                {{ total_alunos }} aluno{{ total_alunos|pluralize }} com reserva em <strong class="text-gray-900">{{ origem.rota.nome }}</strong>
-                ({{ origem.rota.get_sentido_display|lower }}, saída {{ origem.horario_saida|time:'H:i' }}, {{ origem.dias_resumo }}).
-                Escolha outra programação do mesmo sentido e turno; cada aluno vai para o ponto equivalente, a até 150 m do atual.
-            </p>
+            <p class="mt-1 text-sm text-gray-600">Leve os alunos desta programação para outra do mesmo sentido e turno. Cada aluno vai para o ponto equivalente, a até 150 m do atual, e a família recebe um aviso.</p>
         </div>
-        <a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>
+        {% if mostrar_voltar %}<a href="{{ voltar }}" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-200">Voltar</a>{% endif %}
     </header>
+
+    {# Resumo: de onde saem e, com um destino escolhido, quantos mudam e quantos ficam. #}
+    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:col-span-2">
+            <span class="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-gray-800 text-white"><span class="text-sm font-bold leading-tight">{{ origem.horario_saida|time:'H:i' }}</span><span class="text-[10px] font-semibold uppercase leading-tight text-gray-300">saída</span></span>
+            <div class="min-w-0">
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Origem</p>
+                <p class="truncate font-bold text-gray-900">{{ origem.rota.nome }}</p>
+                <p class="truncate text-xs text-gray-500">{{ origem.rota.get_sentido_display }} · <span class="font-mono font-semibold text-gray-700">{{ origem.veiculo.placa }}</span> · {{ origem_dias|join:', ' }}</p>
+            </div>
+        </div>
+        <div class="rounded-2xl border border-green-200 bg-green-50 p-4">
+            <p class="text-xs font-semibold uppercase tracking-wide text-green-800">Mudam de programação</p>
+            <p class="mt-1 text-2xl font-bold text-green-900">{% if escolhido %}{{ escolhido.alunos_migram }}{% else %}0{% endif %} <span class="text-sm font-semibold text-green-800">de {{ total_alunos }} aluno{{ total_alunos|pluralize }}</span></p>
+        </div>
+        <div class="rounded-2xl border {% if escolhido.alunos_ficam %}border-amber-200 bg-amber-50{% else %}border-gray-200 bg-white{% endif %} p-4">
+            <p class="text-xs font-semibold uppercase tracking-wide {% if escolhido.alunos_ficam %}text-amber-800{% else %}text-gray-500{% endif %}">Com dias que ficam</p>
+            <p class="mt-1 text-2xl font-bold {% if escolhido.alunos_ficam %}text-amber-900{% else %}text-gray-900{% endif %}">{% if escolhido %}{{ escolhido.alunos_ficam }}{% else %}0{% endif %} <span class="text-sm font-semibold">aluno{{ escolhido.alunos_ficam|pluralize }}</span></p>
+        </div>
+    </div>
 
     {% if not total_alunos %}
     <p class="mt-6 rounded-2xl border border-green-200 bg-green-50 p-5 text-sm font-semibold text-green-900">Esta programação não tem mais alunos com reserva. Já é possível desativá-la.</p>
     {% elif not destinos %}
     <p class="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">Nenhuma outra programação ativa de {{ origem.rota.get_sentido_display|lower }} no turno {{ origem.get_turno_display|lower }}{% if de_trajeto %} em outro trajeto{% endif %}. Cadastre uma programação compatível ou ajuste as reservas de cada aluno na aba Reservas.</p>
     {% else %}
-    <div class="mt-6 grid items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
-        <nav aria-label="Programações que podem receber os alunos" class="space-y-2 lg:sticky lg:top-24">
-            <h2 class="px-1 text-sm font-bold uppercase tracking-wide text-gray-500">Destino</h2>
-            {% for destino in destinos %}
-            <a href="?destino={{ destino.pk }}&amp;voltar={{ voltar|urlencode }}{% if de_trajeto %}&amp;de_trajeto=1{% endif %}" {% if destino.pk == escolhido.pk %}aria-current="true"{% endif %}
-               class="flex gap-3 rounded-xl border p-3 transition {% if destino.pk == escolhido.pk %}border-blue-600 bg-blue-50/60 ring-1 ring-blue-600{% else %}border-gray-200 bg-white hover:border-blue-300{% endif %}">
-                <span class="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-blue-700 text-white"><span class="text-sm font-bold leading-tight">{{ destino.horario_saida|time:'H:i' }}</span><span class="text-[10px] font-semibold uppercase leading-tight text-blue-100">saída</span></span>
-                <span class="min-w-0 flex-1">
-                    <span class="block truncate font-semibold text-gray-900">{{ destino.rota.nome }}</span>
-                    <span class="block truncate text-xs text-gray-500"><span class="font-mono font-semibold text-gray-700">{{ destino.veiculo.placa }}</span> · {{ destino.veiculo.capacidade }} lugares · {{ destino.dias_resumo }}</span>
-                    <span class="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
-                        {% if destino.alunos_migram %}<span class="rounded-full bg-green-100 px-2 py-0.5 text-green-800">{{ destino.alunos_migram }} aluno{{ destino.alunos_migram|pluralize }} {{ destino.alunos_migram|pluralize:"cabe,cabem" }}</span>{% endif %}
-                        {% if not destino.alunos_migram %}<span class="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">Nenhum aluno cabe</span>{% elif destino.alunos_ficam %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{{ destino.alunos_ficam }} com dias que não cabem</span>{% endif %}
-                    </span>
-                </span>
-            </a>
-            {% endfor %}
-        </nav>
-
-        <section class="rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-previa">
-            <div class="border-b border-gray-100 p-5">
-                <h2 id="titulo-previa" class="text-lg font-bold text-gray-900">Prévia: {{ escolhido.rota.nome }} às {{ escolhido.horario_saida|time:'H:i' }}</h2>
-                <p class="mt-0.5 text-sm text-gray-600">{{ escolhido.veiculo.modelo }} <span class="font-mono font-semibold">{{ escolhido.veiculo.placa }}</span> · {{ escolhido.motorista.usuario.get_full_name }} · {{ escolhido.dias_resumo }}</p>
+    <div class="mt-5 grid gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
+        {# Destinos: card da mesma altura da prévia, com busca e rolagem própria. #}
+        <section class="flex h-[36rem] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-destinos">
+            <div class="space-y-3 border-b border-gray-100 p-4">
+                <div>
+                    <h2 id="titulo-destinos" class="font-bold text-gray-900">Programações compatíveis</h2>
+                    <p class="text-xs text-gray-500">{{ destinos|length }} opç{{ destinos|length|pluralize:'ão,ões' }}, as que recebem mais alunos primeiro</p>
+                </div>
+                {% include 'transporte/_lista_busca.html' with rotulo='Buscar linha ou placa' %}
             </div>
-            <ul class="max-h-[34rem] divide-y divide-gray-100 overflow-y-auto">
+            <ul data-destinos class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+                {% for destino in destinos %}
+                <li data-texto="{{ destino.rota.nome }} {{ destino.veiculo.placa }} {{ destino.horario_saida|time:'H:i' }}">
+                    <a href="?destino={{ destino.pk }}&amp;voltar={{ voltar|urlencode }}{% if de_trajeto %}&amp;de_trajeto=1{% endif %}" {% if destino.pk == escolhido.pk %}aria-current="true"{% endif %}
+                       class="flex gap-3 rounded-xl border p-3 transition {% if destino.pk == escolhido.pk %}border-blue-600 bg-blue-50/60 ring-1 ring-blue-600{% else %}border-gray-200 hover:border-blue-300 hover:bg-gray-50{% endif %}">
+                        <span class="flex h-11 w-12 shrink-0 flex-col items-center justify-center rounded-lg {% if destino.pk == escolhido.pk %}bg-blue-700 text-white{% else %}bg-blue-50 text-blue-800{% endif %}"><span class="text-sm font-bold leading-tight">{{ destino.horario_saida|time:'H:i' }}</span></span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-sm font-semibold text-gray-900">{{ destino.rota.nome }}</span>
+                            <span class="block truncate text-xs text-gray-500"><span class="font-mono font-semibold text-gray-700">{{ destino.veiculo.placa }}</span> · {{ destino.veiculo.capacidade }} lugares · {{ destino.dias_resumo }}</span>
+                            <span class="mt-1 flex flex-wrap gap-1 text-[11px] font-bold">
+                                {% if not destino.alunos_migram %}<span class="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">Nenhum aluno cabe</span>
+                                {% else %}<span class="rounded-full bg-green-100 px-2 py-0.5 text-green-800">{{ destino.alunos_migram }} {{ destino.alunos_migram|pluralize:"cabe,cabem" }}</span>{% if destino.alunos_ficam %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{{ destino.alunos_ficam }} com dias que ficam</span>{% endif %}{% endif %}
+                            </span>
+                        </span>
+                    </a>
+                </li>
+                {% endfor %}
+                <li data-sem-destino hidden class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhuma programação encontrada.</li>
+            </ul>
+        </section>
+
+        {# Prévia do destino escolhido, aluno por aluno. #}
+        <section class="flex h-[36rem] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-previa">
+            <div class="flex items-start gap-3 border-b border-gray-100 p-4">
+                <span class="flex h-11 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-blue-700 text-white"><span class="text-sm font-bold leading-tight">{{ escolhido.horario_saida|time:'H:i' }}</span></span>
+                <div class="min-w-0">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Destino escolhido</p>
+                    <h2 id="titulo-previa" class="truncate font-bold text-gray-900">{{ escolhido.rota.nome }}</h2>
+                    <p class="truncate text-xs text-gray-500">{{ escolhido.veiculo.modelo }} <span class="font-mono font-semibold text-gray-700">{{ escolhido.veiculo.placa }}</span> · {{ escolhido.motorista.usuario.get_full_name }} · {{ escolhido.dias_resumo }}</p>
+                </div>
+            </div>
+            <ul class="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto">
                 {% for linha in resumo %}
-                <li class="flex gap-3 px-5 py-3">
+                <li class="flex gap-3 px-4 py-3">
                     <span class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-700 text-sm font-bold text-white" aria-hidden="true">{{ linha.aluno.nome|iniciais }}{% if linha.aluno.foto_perfil %}<img src="{{ linha.aluno.foto_perfil|miniatura }}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
-                    <div class="min-w-0 flex-1 space-y-1 text-sm">
+                    <div class="min-w-0 flex-1 space-y-1.5 text-sm">
                         <p class="font-semibold text-gray-900">{{ linha.aluno.nome }}</p>
                         {% for grupo in linha.migram %}
-                        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-700"><span class="rounded-md bg-green-100 px-1.5 py-0.5 text-[11px] font-bold text-green-800">{{ grupo.dias|join:', ' }}</span><span>Sobe em {{ grupo.embarque.nome }} · desce em {{ grupo.desembarque.nome }}</span></p>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-green-50 px-2.5 py-1.5 text-green-950"><span class="rounded-md bg-green-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ grupo.dias|join:', ' }}</span><span>Sobe em <strong class="font-semibold">{{ grupo.embarque.nome }}</strong> · desce em <strong class="font-semibold">{{ grupo.desembarque.nome }}</strong></span></div>
                         {% endfor %}
                         {% for fica in linha.ficam %}
-                        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-900"><span class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold">{{ fica.dias|join:', ' }}</span><span>Fica na atual: {{ fica.motivo }}</span></p>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-950"><span class="rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ fica.dias|join:', ' }}</span><span>Fica na atual: {{ fica.motivo }}</span></div>
                         {% endfor %}
                     </div>
                 </li>
                 {% endfor %}
             </ul>
-            <form method="post" data-custom-submit-validation="true" class="flex flex-col gap-3 border-t border-gray-100 p-5 sm:flex-row sm:items-center sm:justify-between"
+            <form method="post" data-custom-submit-validation="true" class="flex flex-col gap-3 border-t border-gray-100 bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between"
                   data-confirm-title="Migrar as reservas?" data-confirm-message="{{ escolhido.alunos_migram }} aluno{{ escolhido.alunos_migram|pluralize }} {{ escolhido.alunos_migram|pluralize:'passa,passam' }} para {{ escolhido.rota.nome }} às {{ escolhido.horario_saida|time:'H:i' }}. As famílias recebem um aviso com a nova linha e o horário.">
                 {% csrf_token %}
                 <input type="hidden" name="destino" value="{{ escolhido.pk }}"><input type="hidden" name="voltar" value="{{ voltar }}">{% if de_trajeto %}<input type="hidden" name="de_trajeto" value="1">{% endif %}
@@ -68,6 +101,24 @@
             </form>
         </section>
     </div>
+    <script>
+        // Filtra os destinos enquanto digita, sem diferenciar acentos.
+        (() => {
+            const normalizar = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const busca = document.querySelector('[data-busca-lista]'), lista = document.querySelector('[data-destinos]');
+            const itens = [...lista.querySelectorAll('li[data-texto]')], vazio = lista.querySelector('[data-sem-destino]');
+            busca.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+            busca.addEventListener('input', () => {
+                const termo = normalizar(busca.value);
+                let visiveis = 0;
+                itens.forEach(li => { li.hidden = termo && !normalizar(li.dataset.texto).includes(termo); visiveis += !li.hidden; });
+                vazio.hidden = visiveis > 0;
+            });
+            // Mostra o escolhido sem rolar a página inteira.
+            const escolhido = lista.querySelector('[aria-current]')?.closest('li');
+            if (escolhido) lista.scrollTop = Math.max(0, escolhido.offsetTop - lista.offsetTop - 12);
+        })();
+    </script>
     {% endif %}
 </div>
 {% endblock %}

@@ -1,0 +1,9 @@
+{# Paginação de uma lista da própria tela, sempre no rodapé, como nas listas da gestão. #}
+<footer class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
+    <span data-resumo-lista aria-live="polite"></span>
+    <div class="flex items-center gap-2">
+        <button type="button" data-anterior class="rounded-lg border bg-white px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Anterior</button>
+        <span data-pagina-lista class="whitespace-nowrap"></span>
+        <button type="button" data-proxima class="rounded-lg border bg-white px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Próxima</button>
+    </div>
+</footer>
