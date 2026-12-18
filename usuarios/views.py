@@ -815,8 +815,9 @@ def api_usuarios(request, tipo, obj_id=None):
                     except ValueError as exc:
                         return JsonResponse({'erro': str(exc)}, status=400)
                     responsavel = get_object_or_404(Responsavel, pk=data.get('responsavel_id'), usuario__is_aprovado=True)
+                    # Nasce pendente: a aprovação é onde o transporte é definido, e todo aluno tem transporte.
                     item = Aluno(nome=nome_aluno, data_nascimento=data_nascimento, responsavel=responsavel,
-                                 dados_faciais=dados_faciais, termo_consentimento=True, is_aprovado=True)
+                                 dados_faciais=dados_faciais, termo_consentimento=True, is_aprovado=False)
                 else:
                     item.nome, item.data_nascimento = nome_aluno, data_nascimento
                 if foto:
@@ -869,6 +870,12 @@ def api_usuarios(request, tipo, obj_id=None):
                 item.save()
                 if tipo == 'motorista' and data.get('atualizar_veiculos') == '1':
                     item.veiculos.set(Veiculo.objects.filter(pk__in=data.getlist('veiculos')))
+        if criando and tipo == 'aluno':
+            return JsonResponse({
+                'mensagem': 'Aluno cadastrado. Defina o transporte para concluir a aprovação.',
+                'item': _usuario_json(tipo, item, request),
+                'proximo': reverse('analisar_aluno_pendente', args=[item.pk]),
+            }, status=201)
         return JsonResponse({'mensagem': 'Cadastro salvo com sucesso.', 'item': _usuario_json(tipo, item, request)}, status=201 if criando else 200)
     except Exception as exc:
         if str(exc) and exc.__class__.__name__ in {'IntegrityError', 'ValidationError'}:

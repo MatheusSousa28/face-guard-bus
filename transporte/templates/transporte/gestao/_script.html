@@ -6,6 +6,131 @@ document.addEventListener('DOMContentLoaded', () => {
     let pedido = 0;
     let origem = null;
 
+    // Aba, filtro, busca e página trocam só a parte de baixo, sem recarregar a tela.
+    const regiao = document.getElementById('gestao-dinamico');
+    const aviso = document.getElementById('gestao-status');
+    const ORDEM = ['aba', 'filtro', 'q', 'pagina'];
+    const consulta = params => {
+        const limpa = new URLSearchParams();
+        ORDEM.forEach(chave => {
+            const valor = (params.get(chave) || '').trim();
+            if (valor && !(chave === 'pagina' && valor === '1')) limpa.set(chave, valor);
+        });
+        return limpa.toString();
+    };
+    let carregada = consulta(new URLSearchParams(location.search));
+    let controle = null;
+    let esperaBusca = null;
+    const campoBusca = () => document.getElementById('busca-gestao');
+
+    const ajustarLista = () => {
+        const area = document.getElementById('gestao-area');
+        if (!area) return;
+        window.faceguardAlturaDaPagina?.(area, document.getElementById('gestao-lista'), Number(area.dataset.porPagina), area.dataset.chave);
+        document.querySelector('#gaveta-icone use')?.setAttribute('href', `#i-${area.dataset.icone}`);
+    };
+    const ajustarLimpar = () => {
+        const campo = campoBusca();
+        regiao.querySelector('[data-limpar-busca]')?.classList.toggle('hidden', !campo?.value);
+    };
+    ajustarLista();
+
+    async function carregar(params, {historico = 'push', manterBusca = false, forcar = false, foco = null} = {}) {
+        const alvo = consulta(params);
+        // Mesma consulta já na tela: nenhuma requisição nova.
+        if (alvo === carregada && !forcar) return;
+        carregada = alvo;
+        controle?.abort();
+        controle = new AbortController();
+        regiao.setAttribute('aria-busy', 'true');
+        try {
+            const resposta = await fetch(`?${alvo}${alvo ? '&' : ''}parcial=1`, {
+                signal: controle.signal, headers: {'X-Requested-With': 'XMLHttpRequest'},
+            });
+            if (!resposta.ok) throw new Error(String(resposta.status));
+            const molde = document.createElement('template');
+            molde.innerHTML = await resposta.text();
+            // Quem está digitando continua no mesmo campo, com o cursor no lugar.
+            const atual = campoBusca();
+            const digitando = manterBusca && atual && document.activeElement === atual;
+            const [inicio, fim] = atual ? [atual.selectionStart, atual.selectionEnd] : [0, 0];
+            if (manterBusca && atual) molde.content.getElementById('busca-gestao')?.replaceWith(atual);
+            regiao.replaceChildren(molde.content);
+            // Mover o campo tira o foco dele; devolve o foco e o cursor.
+            if (digitando) {
+                atual.focus({preventScroll: true});
+                atual.setSelectionRange(inicio, fim);
+            }
+            const endereco = alvo ? `?${alvo}` : location.pathname;
+            if (historico === 'push') history.pushState(null, '', endereco);
+            else if (historico === 'replace') history.replaceState(null, '', endereco);
+            ajustarLimpar();
+            ajustarLista();
+            aviso.textContent = regiao.querySelector('[data-paginacao] span')?.textContent.trim() || '';
+            if (foco) regiao.querySelector(foco)?.focus({preventScroll: true});
+        } catch (erro) {
+            if (erro.name === 'AbortError') return;
+            // Se a troca parcial falhar, abre a página inteira, que sempre funciona.
+            window.location.href = alvo ? `?${alvo}` : location.pathname;
+        } finally {
+            regiao.setAttribute('aria-busy', 'false');
+        }
+    }
+
+    const paramsDaBusca = () => {
+        const params = new URLSearchParams(location.search);
+        const termo = campoBusca()?.value.trim() || '';
+        if (termo) params.set('q', termo); else params.delete('q');
+        params.delete('pagina');
+        return params;
+    };
+    const buscarAgora = () => {
+        clearTimeout(esperaBusca);
+        carregar(paramsDaBusca(), {historico: 'replace', manterBusca: true});
+    };
+
+    regiao.addEventListener('input', event => {
+        if (event.target.id !== 'busca-gestao') return;
+        ajustarLimpar();
+        clearTimeout(esperaBusca);
+        // Espera uma pausa na digitação: uma requisição por termo, não por tecla.
+        esperaBusca = setTimeout(buscarAgora, 300);
+    });
+    regiao.addEventListener('submit', event => {
+        if (!event.target.matches('[data-busca-gestao]')) return;
+        event.preventDefault();
+        buscarAgora();
+    });
+    regiao.addEventListener('click', event => {
+        const limpar = event.target.closest('[data-limpar-busca]');
+        if (limpar) {
+            campoBusca().value = '';
+            ajustarLimpar();
+            campoBusca().focus();
+            return buscarAgora();
+        }
+        const link = event.target.closest('a[href^="?"]');
+        if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        clearTimeout(esperaBusca);
+        const params = new URLSearchParams(link.getAttribute('href').slice(1));
+        let foco = null;
+        if (link.closest('[data-filtros]') || link.closest('[data-paginacao]')) {
+            // Filtro e página levam o que está digitado agora, mesmo antes da pausa.
+            const termo = campoBusca()?.value.trim() || '';
+            if (termo) params.set('q', termo); else params.delete('q');
+            foco = link.closest('[data-filtros]') ? '[data-filtros] [aria-current]' : '[data-pagina-atual]';
+        } else if (link.closest('nav')) {
+            foco = 'nav [aria-current="page"]';
+        }
+        carregar(params, {foco});
+        if (link.closest('[data-paginacao]')) {
+            const topo = regiao.querySelector('section')?.getBoundingClientRect().top;
+            if (topo < 0) regiao.querySelector('section').scrollIntoView({block: 'start', behavior: 'smooth'});
+        }
+    });
+    window.addEventListener('popstate', () => carregar(new URLSearchParams(location.search), {historico: 'none'}));
+
     const fecharGaveta = () => { pedido++; gaveta.classList.add('hidden'); corpo.replaceChildren(); origem?.focus(); };
 
     async function abrirGaveta(botao) {
@@ -40,7 +165,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!vista) return;
         vista.disabled = true;
         const resposta = await fetch(vista.dataset.marcarVista, {method: 'POST', headers: {'X-CSRFToken': csrf}}).catch(() => null);
-        if (resposta?.ok) return window.location.reload();
+        if (resposta?.ok) {
+            fecharGaveta();
+            return carregar(new URLSearchParams(location.search), {historico: 'none', forcar: true});
+        }
         vista.disabled = false;
         window.alert('Não foi possível marcar a ocorrência como vista.');
     });

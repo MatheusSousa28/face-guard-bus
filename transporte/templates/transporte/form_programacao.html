@@ -1,27 +1,196 @@
 {% extends 'base.html' %}
+{% load static avatar %}
 {% block content %}
-<div class="mx-auto max-w-3xl">
-    <h1 class="mb-2 font-display text-3xl font-bold text-gray-900">Nova programação</h1>
-    <p class="mb-6 text-gray-600">O ônibus e o motorista ficam reservados nos dias e horários selecionados.</p>
-    <form method="post" class="space-y-5 rounded-2xl border bg-white p-6 shadow-sm">
-        {% csrf_token %}
-        <label class="block text-sm font-semibold text-gray-700">Trajeto<select name="rota" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for rota in rotas %}<option value="{{ rota.pk }}">{{ rota.nome }} · {{ rota.get_sentido_display }} · {{ rota.paradas.count }} paradas</option>{% endfor %}</select></label>
-        <div class="grid gap-4 sm:grid-cols-2">
-            <label class="text-sm font-semibold text-gray-700">Ônibus<select name="veiculo" id="schedule-vehicle" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for item in veiculos_com_motoristas %}<option value="{{ item.id }}">{{ item.label }}</option>{% endfor %}</select></label>
-            <label class="text-sm font-semibold text-gray-700">Motorista escalado<select name="motorista" id="schedule-driver" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione o ônibus primeiro</option></select></label>
-            <label class="text-sm font-semibold text-gray-700">Turno<select name="turno" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for value,label in turnos %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
-            <label class="text-sm font-semibold text-gray-700">Horário previsto de saída<input type="time" name="horario_saida" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-            <label class="text-sm font-semibold text-gray-700">Duração prevista em minutos<input type="number" name="duracao_minutos" min="1" max="1440" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+<div class="mx-auto max-w-5xl">
+    <div class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Nova programação</h1>
+        <p class="mt-1 text-sm text-gray-600">Define qual ônibus faz o trajeto, com qual motorista, em que horário e dias. As viagens são geradas a partir dela.</p>
+    </div>
+
+    <form method="post" data-custom-submit-validation="true" class="space-y-6">
+        {% csrf_token %}<input type="hidden" name="voltar" value="{{ voltar }}">
+
+        {# 1. Trajeto #}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="titulo-trajeto">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 id="titulo-trajeto" class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">1</span>Trajeto <span class="text-red-600" aria-hidden="true">*</span></h2>
+                    <p class="mt-1 text-sm text-gray-600">O percurso e os pontos por onde o ônibus passa.</p>
+                </div>
+                <span id="trajeto-contagem" class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800" aria-live="polite"></span>
+            </div>
+            {% if rotas %}
+            <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div class="relative min-w-0 flex-1">
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input id="busca-trajeto" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar trajeto ou ponto" aria-label="Buscar trajeto" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
+                </div>
+                <div class="inline-flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1" role="group" aria-label="Filtrar por sentido">
+                    {% for valor, rotulo in sentidos %}<button type="button" data-sentido="{{ valor }}" aria-pressed="{% if not valor %}true{% else %}false{% endif %}" class="rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm">{{ rotulo }}</button>{% endfor %}
+                </div>
+            </div>
+            <div id="lista-trajetos" data-required-group role="radiogroup" aria-labelledby="titulo-trajeto" class="mt-4 grid max-h-[22rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 md:grid-cols-2">
+                {% for rota in rotas %}
+                <label data-item data-sentido-item="{{ rota.sentido }}" data-busca="{{ rota.nome }} {{ rota.inicio_trajeto }} {{ rota.fim_trajeto }}" class="relative flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                    <input type="radio" name="rota" value="{{ rota.pk }}" {% if rota.pk|stringformat:'s' == valores.rota %}checked{% endif %} class="peer sr-only">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl {% if rota.sentido == 'ida' %}bg-emerald-50 text-emerald-700{% else %}bg-violet-50 text-violet-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-route"/></svg></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="truncate font-bold text-gray-900">{{ rota.nome }}</span><span class="rounded-full px-2 py-0.5 text-xs font-bold {% if rota.sentido == 'ida' %}bg-emerald-100 text-emerald-800{% else %}bg-violet-100 text-violet-800{% endif %}">{{ rota.get_sentido_display }}</span></span>
+                        <span class="mt-0.5 block truncate text-sm text-gray-600">{% if rota.inicio_trajeto %}De {{ rota.inicio_trajeto }}{% if rota.fim_trajeto %} até {{ rota.fim_trajeto }}{% endif %}{% else %}Sem pontos cadastrados{% endif %}</span>
+                        <span class="text-xs text-gray-500">{{ rota.total_paradas }} ponto{{ rota.total_paradas|pluralize }}</span>
+                    </span>
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
+                </label>
+                {% endfor %}
+            </div>
+            <p id="trajeto-vazio" class="mt-3 hidden rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum trajeto encontrado.</p>
+            {% else %}
+            <p class="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Nenhum trajeto ativo. Cadastre um na aba Trajetos.</p>
+            {% endif %}
+        </section>
+
+        {# 2. Ônibus e motorista #}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="titulo-onibus">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 id="titulo-onibus" class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">2</span>Ônibus e motorista <span class="text-red-600" aria-hidden="true">*</span></h2>
+                    <p class="mt-1 text-sm text-gray-600">Só aparecem os motoristas autorizados a dirigir o ônibus escolhido.</p>
+                </div>
+                <span id="onibus-contagem" class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800" aria-live="polite"></span>
+            </div>
+            {% if veiculos %}
+            <div class="relative mt-4">
+                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="busca-onibus" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar modelo, placa ou motorista" aria-label="Buscar ônibus" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
+            </div>
+            <div id="lista-onibus" data-required-group role="radiogroup" aria-labelledby="titulo-onibus" class="mt-4 grid max-h-[22rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 sm:grid-cols-2 lg:grid-cols-3">
+                {% for veiculo in veiculos %}
+                <label data-item data-busca="{{ veiculo.modelo }} {{ veiculo.placa }}{% for motorista in veiculo.motoristas_aptos %} {{ motorista.usuario.get_full_name }}{% endfor %}" class="relative flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                    <input type="radio" name="veiculo" value="{{ veiculo.pk }}" {% if veiculo.pk|stringformat:'s' == valores.veiculo %}checked{% endif %} class="peer sr-only">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full" style="background-color:{% if veiculo.foto %}#ffffff{% else %}{{ veiculo.tom_azul }}{% endif %}">{% if veiculo.foto %}<img src="{{ veiculo.foto|miniatura }}" alt="" loading="lazy" class="h-full w-full object-contain p-[12%]">{% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-6 w-6 object-contain brightness-0 invert">{% endif %}</span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-mono font-bold text-gray-900">{{ veiculo.placa }}</span>
+                        <span class="block truncate text-sm text-gray-600">{{ veiculo.modelo }}</span>
+                        <span class="text-xs text-gray-500">{{ veiculo.capacidade }} lugares · {{ veiculo.motoristas_aptos|length }} motorista{{ veiculo.motoristas_aptos|length|pluralize }}</span>
+                    </span>
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
+                    <template data-motoristas>{% for motorista in veiculo.motoristas_aptos %}{% with nome=motorista.usuario.get_full_name %}
+                        <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                            <input type="radio" name="motorista" value="{{ motorista.pk }}" class="peer sr-only">
+                            <span class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">{{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                            <span class="min-w-0 flex-1 truncate font-semibold text-gray-900">{{ nome }}</span>
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
+                        </label>
+                    {% endwith %}{% endfor %}</template>
+                </label>
+                {% endfor %}
+            </div>
+            <p id="onibus-vazio" class="mt-3 hidden rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum ônibus encontrado.</p>
+            <fieldset class="mt-5 border-t border-gray-100 pt-5">
+                <legend class="text-sm font-bold text-gray-900">Motorista escalado</legend>
+                <div id="lista-motoristas" data-required-group role="radiogroup" aria-label="Motorista escalado" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+                <p id="motorista-aviso" class="mt-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Escolha o ônibus para ver os motoristas autorizados.</p>
+            </fieldset>
+            {% else %}
+            <p class="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Nenhum ônibus ativo. Cadastre um em Frota.</p>
+            {% endif %}
+        </section>
+
+        {# 3. Horário e dias #}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">3</span>Turno, horário e dias</h2>
+            <fieldset data-required-group class="mt-4">
+                <legend class="text-sm font-semibold text-gray-700">Turno <span class="text-red-600" aria-hidden="true">*</span></legend>
+                <div class="mt-2 flex flex-wrap gap-2">
+                    {% for valor, rotulo in turnos %}
+                    <label class="cursor-pointer rounded-full border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:border-blue-300 has-[:checked]:border-blue-700 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 has-[:focus-visible]:ring-offset-2">
+                        <input type="radio" name="turno" value="{{ valor }}" {% if valor == valores.turno %}checked{% endif %} class="sr-only">{{ rotulo }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <div class="mt-5 grid gap-4 sm:grid-cols-2">
+                <label class="block text-sm font-semibold text-gray-700">Horário previsto de saída <span class="text-red-600" aria-hidden="true">*</span>
+                    <input type="time" name="horario_saida" id="programacao-saida" value="{{ valores.horario_saida }}" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                </label>
+                <label class="block text-sm font-semibold text-gray-700">Duração prevista <span class="text-red-600" aria-hidden="true">*</span>
+                    <span class="relative mt-1 block">
+                        <input type="number" name="duracao_minutos" id="programacao-duracao" min="1" max="1440" value="{{ valores.duracao_minutos }}" required placeholder="Ex.: 45" class="w-full rounded-lg border border-gray-300 px-3 py-2 pr-20 font-normal">
+                        <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-normal text-gray-500">minutos</span>
+                    </span>
+                    <small id="programacao-chegada" class="mt-1 block font-normal text-gray-500" aria-live="polite"></small>
+                </label>
+            </div>
+            <fieldset data-required-group class="mt-5">
+                <legend class="sr-only">Dias de operação</legend>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-sm font-semibold text-gray-700" aria-hidden="true">Dias de operação <span class="text-red-600">*</span></p>
+                    <div class="flex gap-2 text-xs font-semibold">
+                        <button type="button" data-dias="0,1,2,3,4" class="rounded-lg border border-blue-200 px-2.5 py-1 text-blue-700 hover:bg-blue-50">Segunda a sexta</button>
+                        <button type="button" data-dias="" class="rounded-lg border border-gray-300 px-2.5 py-1 text-gray-700 hover:bg-gray-50">Limpar</button>
+                    </div>
+                </div>
+                <div class="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
+                    {% for valor, curto, rotulo in dias_semana %}
+                    <label title="{{ rotulo }}" class="flex cursor-pointer items-center justify-center rounded-xl border border-gray-300 py-2.5 text-sm font-semibold text-gray-700 transition hover:border-blue-300 has-[:checked]:border-blue-700 has-[:checked]:bg-blue-700 has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 has-[:focus-visible]:ring-offset-2">
+                        <input type="checkbox" name="dias_semana" value="{{ valor }}" aria-label="{{ rotulo }}" {% if valor|stringformat:'s' in valores.dias %}checked{% endif %} class="sr-only">{{ curto }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+        </section>
+
+        <div class="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+            <a href="{{ voltar }}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+            <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>Salvar programação</button>
         </div>
-        <fieldset data-required-group><legend class="mb-2 text-sm font-semibold text-gray-700">Dias de operação <span class="text-red-600" aria-hidden="true">*</span></legend><div class="grid grid-cols-2 gap-2 sm:grid-cols-4">{% for value,label in dias_semana %}<label class="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" name="dias_semana" value="{{ value }}" class="rounded"> {{ label }}</label>{% endfor %}</div></fieldset>
-        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar programação</button></div>
     </form>
 </div>
-{{ veiculos_com_motoristas|json_script:'schedule-vehicle-data' }}
+{% include 'transporte/_selecao_cartoes.html' with lista='lista-trajetos' busca='busca-trajeto' contagem='trajeto-contagem' vazio='trajeto-vazio' singular='trajeto' plural='trajetos' %}
+{% include 'transporte/_selecao_cartoes.html' with lista='lista-onibus' busca='busca-onibus' contagem='onibus-contagem' vazio='onibus-vazio' singular='ônibus' plural='ônibus' %}
 <script>
-const scheduleData=JSON.parse(document.getElementById('schedule-vehicle-data').textContent);
-const vehicleSelect=document.getElementById('schedule-vehicle'),driverSelect=document.getElementById('schedule-driver');
-function refreshDrivers(){const current=driverSelect.value,vehicle=scheduleData.find(item=>String(item.id)===vehicleSelect.value);driverSelect.replaceChildren(new Option(vehicle?'Selecione':'Selecione o ônibus primeiro',''));for(const driver of vehicle?.motoristas||[])driverSelect.add(new Option(driver.label,driver.id));if([...driverSelect.options].some(option=>option.value===current))driverSelect.value=current}
-vehicleSelect.addEventListener('change',refreshDrivers);refreshDrivers();
+(() => {
+    const listaOnibus = document.getElementById('lista-onibus');
+    const listaMotoristas = document.getElementById('lista-motoristas');
+    const aviso = document.getElementById('motorista-aviso');
+    const motoristaInicial = '{{ valores.motorista|escapejs }}';
+    // Os motoristas mostrados são os autorizados do ônibus escolhido; o já escolhido continua marcado se servir.
+    const mostrarMotoristas = () => {
+        const onibus = listaOnibus?.querySelector('input[name="veiculo"]:checked');
+        const atual = listaMotoristas.querySelector('input:checked')?.value || motoristaInicial;
+        listaMotoristas.replaceChildren();
+        if (!onibus) { aviso.textContent = 'Escolha o ônibus para ver os motoristas autorizados.'; aviso.hidden = false; return; }
+        listaMotoristas.append(onibus.closest('label').querySelector('template[data-motoristas]').content.cloneNode(true));
+        const opcoes = listaMotoristas.querySelectorAll('input');
+        opcoes.forEach(opcao => { opcao.checked = opcao.value === atual; });
+        if (opcoes.length === 1) opcoes[0].checked = true;
+        aviso.hidden = opcoes.length > 0;
+        aviso.textContent = 'Nenhum motorista autorizado neste ônibus. Autorize um em Frota ou escolha outro ônibus.';
+    };
+    listaOnibus?.addEventListener('change', mostrarMotoristas);
+    mostrarMotoristas();
+
+    // Chegada prevista calculada na hora, para conferir a duração.
+    const saida = document.getElementById('programacao-saida'), duracao = document.getElementById('programacao-duracao');
+    const chegada = document.getElementById('programacao-chegada');
+    const calcular = () => {
+        const [h, m] = (saida.value || '').split(':').map(Number), minutos = Number(duracao.value);
+        if (Number.isNaN(h) || !saida.value || !minutos) { chegada.textContent = ''; return; }
+        const total = (h * 60 + m + minutos) % 1440;
+        chegada.textContent = `Chegada prevista às ${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}.`;
+    };
+    saida.addEventListener('input', calcular);
+    duracao.addEventListener('input', calcular);
+    calcular();
+
+    document.querySelectorAll('[data-dias]').forEach(botao => botao.addEventListener('click', () => {
+        const escolhidos = botao.dataset.dias ? botao.dataset.dias.split(',') : [];
+        document.querySelectorAll('input[name="dias_semana"]').forEach(dia => {
+            dia.checked = escolhidos.includes(dia.value);
+            dia.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+    }));
+    document.querySelectorAll('#lista-trajetos input:checked, #lista-onibus input:checked').forEach(item => item.closest('label').scrollIntoView({block: 'nearest'}));
+})();
 </script>
 {% endblock %}

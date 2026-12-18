@@ -32,9 +32,13 @@
     }
 </style>
 <div class="mx-auto max-w-[1600px]">
-    <header class="mb-5">
-        <h1 class="font-display text-3xl font-bold text-gray-900">Acompanhamento da frota</h1>
-        <p class="mt-1 text-gray-600">Monitore viagens em andamento e consulte o histórico operacional.</p>
+    <header class="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Acompanhamento da frota</h1>
+            <p class="mt-1 text-gray-600">Monitore viagens em andamento e consulte o histórico operacional.</p>
+        </div>
+        {# Aparece só quando o mapa foi aberto de outra tela, como uma ocorrência da gestão. #}
+        <a href="#" data-usa-voltar data-so-com-voltar hidden class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50">Voltar para a tela anterior</a>
     </header>
     <div data-acoes class="mb-6 flex flex-wrap justify-center gap-2" role="tablist" aria-label="Visão da frota">
         <button id="aba-ativas" type="button" role="tab" aria-selected="true" class="aba-rota rounded-lg px-5 py-2 font-semibold bg-blue-700 text-white">Viagens ativas</button>
@@ -214,7 +218,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const reviewsApi = new URL('{% url "api_revisoes" %}', location.origin);
     const isInstitution = {% if user.instituicao or user.is_superuser %}true{% else %}false{% endif %};
     const mapa = L.map('mapa-frota').setView([-15.7801, -47.9292], 12);
-    const mapResizeObserver=new ResizeObserver(()=>mapa.invalidateSize({pan:false}));
+    const mapResizeObserver=new ResizeObserver(()=>{
+        mapa.invalidateSize({pan:false});
+        // Ocorrência em destaque continua enquadrada quando o mapa muda de tamanho, salvo se a pessoa mexeu nele.
+        if(occurrencePoints(lastSelectedRouteData).length&&!lastMapInteraction)focusRoute(lastSelectedRouteData);
+    });
     mapResizeObserver.observe(document.getElementById('mapa-frota-container'));
     const cartoApiKey = '{{ carto_api_key|default:""|escapejs }}';
     const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (cartoApiKey ? `?key=${encodeURIComponent(cartoApiKey)}` : '');
@@ -306,6 +314,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const initialQuery=new URLSearchParams(location.search);
     const initialTab=initialQuery.get('contexto')==='historico'?'historico':'ativas';
     const initialRoute=initialQuery.get('rota');
+    // Vindo de uma ocorrência da gestão: a viagem abre com ela destacada no mapa.
+    const occurrenceId=/^\d+$/.test(initialQuery.get('ocorrencia')||'')?initialQuery.get('ocorrencia'):null;
+    const occurrenceFor=routeId=>occurrenceId&&String(routeId)===String(initialRoute)?{ocorrencia:occurrenceId}:{};
     const initialPage=Math.max(1,Number.parseInt(initialQuery.get('pagina')||'1',10)||1);
     $('filters-toggle').addEventListener('click',event=>{
         const button=event.currentTarget, panel=$('filters-panel');
@@ -511,6 +522,8 @@ document.addEventListener('DOMContentLoaded', () => {
         url.searchParams.set('contexto',tab==='ativas'?'ativas':'historico');
         if(selected)url.searchParams.set('rota',selected);
         else url.searchParams.delete('rota');
+        if(occurrenceFor(selected).ocorrencia)url.searchParams.set('ocorrencia',occurrenceId);
+        else url.searchParams.delete('ocorrencia');
         if(page>1)url.searchParams.set('pagina',String(page));
         else url.searchParams.delete('pagina');
         ['q','situacao','aluno','motorista','veiculo'].forEach(key=>{if(applied[key])url.searchParams.set(key,applied[key]);else url.searchParams.delete(key);});
@@ -741,7 +754,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function loadRoute() {
         const routeId=String(selected), req=++counters.route;
         if(!lastSelectedRouteData || String(lastSelectedRouteData.rota?.id)!==routeId)showSummaryLoading();
-        return getJson(partUrl('rota',{rota:routeId}),'Não foi possível carregar os detalhes da viagem.').then(data=>{
+        return getJson(partUrl('rota',{rota:routeId,...occurrenceFor(routeId)}),'Não foi possível carregar os detalhes da viagem.').then(data=>{
             if(req!==counters.route || String(selected)!==routeId)return;
             if(tab==='ativas'){lastActivePositions=data.posicoes_ativas;drawVehicles(data.posicoes_ativas);}
             const loading=pendingRouteLoad && pendingRouteLoad.id===routeId?pendingRouteLoad:null;
@@ -864,10 +877,24 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             pendingRouteLoad=null;
             setMapLoading(false);
+            if(occurrencePoints(lastSelectedRouteData).length)focusRoute(lastSelectedRouteData);
             if(tab==='ativas')startSelectedPositionPolling();
         }));
     }
+    const occurrencePoints=data=>{
+        const o=data?.ocorrencia;
+        return o?[o.prevista,o.detectada,o.local].filter(Boolean).map(point=>[point.latitude,point.longitude]):[];
+    };
     function focusRoute(data,animate=false) {
+        // Com uma ocorrência em foco, o enquadramento mostra o previsto e o real juntos.
+        const occurrence=occurrencePoints(data);
+        if(occurrence.length){
+            // Mede o mapa antes: logo depois de abrir, o tamanho guardado pode ser o de antes do layout.
+            mapa.invalidateSize({pan:false});
+            if(occurrence.length===1)mapa.setView(occurrence[0],17,{animate});
+            else mapa.fitBounds(L.latLngBounds(occurrence),{padding:[90,90],maxZoom:17,animate});
+            return;
+        }
         if(followedBus&&followedBus===String(selected)&&focusBus(followedBus,animate))return;
         const coords=data?.trajeto?.map(point=>[point.latitude,point.longitude])||[];
         coords.push(...(data?.trajeto_previsto||[]));
@@ -1155,7 +1182,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const next=(data.pontos_trecho||[]).find(point=>forecast[point.id]);
             if(next)facts.push(fact('pin','Próximo ponto',`${next.nome}, às ${forecast[next.id].horario}`));
         } else facts.push(fact('user-plus','Embarques',r.embarques),fact('flag','Fim da viagem',r.fim||'Não informado'));
-        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><div class="flex flex-col items-stretch gap-2"><button type="button" data-alternar-detalhes aria-controls="detalhes-rota" aria-expanded="${detailsOpen}" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} ${detailsOpen?'Ocultar detalhes':'Ver detalhes da viagem'}</button>${r.ativa&&r.interrompida&&isInstitution?`<a href="${reviewsPage}?rota=${encodeURIComponent(r.id)}&amp;abrir=revisao" class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700">${ico('alert','h-4 w-4')} Revisar agora</a>`:''}</div></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>`;
+        const html=`<div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Viagem #${r.id}${r.trajeto_nome?` · ${safe(r.trajeto_nome)}`:''}</p><p class="flex flex-wrap items-center gap-2"><span class="font-display text-lg font-bold text-gray-900">${safe(r.placa)}</span><span class="rounded-full px-2.5 py-1 text-xs font-bold ${status[1]}">${status[0]}</span></p></div><div class="flex flex-col items-stretch gap-2"><button type="button" data-alternar-detalhes aria-controls="detalhes-rota" aria-expanded="${detailsOpen}" class="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} ${detailsOpen?'Ocultar detalhes':'Ver detalhes da viagem'}</button>${r.ativa&&r.interrompida&&isInstitution?`<a href="${reviewsPage}?rota=${encodeURIComponent(r.id)}&amp;abrir=revisao" class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700">${ico('alert','h-4 w-4')} Revisar agora</a>`:''}</div></div><div class="mt-3 grid gap-2 sm:grid-cols-3">${facts.join('')}</div>${occurrenceSummary(data.ocorrencia)}`;
         const fresh=box.getAttribute('aria-busy')==='true';
         box.classList.remove('hidden');
         box.setAttribute('aria-busy','false');
@@ -1173,6 +1200,35 @@ document.addEventListener('DOMContentLoaded', () => {
         if(detailsOpen)$('detalhes-rota').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     });
     // Desenha pontos da rota, início, fim e paradas; devolve só o que de fato foi para o mapa.
+    // Ocorrência em destaque: ponto previsto (verde), onde aconteceu (vermelho) e a distância entre eles.
+    const occurrencePin=(color,html)=>L.divIcon({className:'map-pin-icon',html:`<span style="display:grid;place-items:center;width:38px;height:38px;border-radius:9999px;background:${color};color:#fff;font-weight:800;font-size:13px;border:4px solid #fff;box-shadow:0 0 0 3px ${color},0 6px 14px rgb(15 23 42/.35)">${html}</span>`,iconSize:[38,38],iconAnchor:[19,19],tooltipAnchor:[0,-22]});
+    const OCCURRENCE_COLORS={prevista:'#15803d',real:'#dc2626'};
+    function occurrenceTexts(o) {
+        const embarque=o.tipo==='embarque_divergente', desembarque=o.tipo==='desembarque_divergente';
+        return {
+            previsto:embarque?'Embarque previsto':desembarque?'Desembarque previsto':'Ponto previsto',
+            real:embarque?'Embarcou aqui':desembarque?'Desembarcou aqui':o.tipo==='face_desconhecida'?'Face não reconhecida aqui':'Desvio registrado aqui',
+        };
+    }
+    function drawOccurrence(data) {
+        const o=data.ocorrencia;
+        if(!o)return;
+        const texts=occurrenceTexts(o);
+        const where=o.detectada||o.local;
+        if(o.prevista)L.marker([o.prevista.latitude,o.prevista.longitude],{zIndexOffset:900,icon:occurrencePin(OCCURRENCE_COLORS.prevista,safe(o.prevista.ordem))}).bindTooltip(`<strong>${texts.previsto}</strong><br>Ponto ${safe(o.prevista.ordem)} · ${safe(o.prevista.nome)}`,{permanent:true,direction:'top',className:'fleet-tooltip'}).addTo(pointLayer);
+        if(where){
+            const label=o.detectada?`Ponto ${safe(o.detectada.ordem)} · ${safe(o.detectada.nome)}`:o.prevista?'Fora dos pontos do trajeto':'';
+            L.marker([where.latitude,where.longitude],{zIndexOffset:1000,icon:occurrencePin(OCCURRENCE_COLORS.real,ico('alert','h-4 w-4'))}).bindTooltip(`<strong>${texts.real}</strong>${label?`<br>${label}`:''}${o.aproximado?'<br>Posição aproximada pelo GPS':''}`,{permanent:true,direction:'bottom',className:'fleet-tooltip'}).addTo(pointLayer);
+            if(o.prevista)L.polyline([[o.prevista.latitude,o.prevista.longitude],[where.latitude,where.longitude]],{color:OCCURRENCE_COLORS.real,weight:3,dashArray:'6 8',interactive:false}).addTo(pointLayer);
+        }
+    }
+    function occurrenceSummary(o) {
+        if(!o)return '';
+        const texts=occurrenceTexts(o);
+        const box=(color,tone,title,body,extra='')=>`<div class="flex min-w-0 items-start gap-2.5 rounded-xl border p-3 ${tone}"><span class="h-3 w-3 shrink-0 translate-y-1 rounded-full" style="background:${color}"></span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide">${title}</p><p class="break-words text-sm font-semibold text-slate-900">${body}</p>${extra}</div></div>`;
+        const places=o.prevista?`<div class="mt-3 grid gap-2 sm:grid-cols-2">${box(OCCURRENCE_COLORS.prevista,'border-green-200 bg-green-50 text-green-800',texts.previsto,`Ponto ${safe(o.prevista.ordem)} · ${safe(o.prevista.nome)}`)}${box(OCCURRENCE_COLORS.real,'border-red-200 bg-red-50 text-red-800',texts.real.replace(' aqui',' em'),o.detectada?`Ponto ${safe(o.detectada.ordem)} · ${safe(o.detectada.nome)}`:o.local?'Fora dos pontos do trajeto':'Local não registrado',o.distancia?`<p class="mt-0.5 text-xs font-bold text-red-800">A ${safe(o.distancia)} do ponto previsto</p>`:'')}</div>`:'';
+        return `<section class="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4" aria-label="Ocorrência em destaque"><p class="flex flex-wrap items-center gap-2 text-sm font-bold text-amber-950">${ico('alert','h-4 w-4 text-amber-700')} ${safe(o.rotulo)}<span class="font-semibold text-amber-800">· ${safe(o.quando)}${o.aluno?` · ${safe(o.aluno)}`:''}</span></p>${places}${!o.prevista&&o.local?`<p class="mt-2 text-sm text-amber-900">O marcador vermelho mostra onde aconteceu${o.aproximado?', pela posição do GPS mais próxima no tempo':''}.</p>`:''}${!o.local&&!o.prevista?'<p class="mt-2 text-sm text-amber-900">Não há posição registrada para esta ocorrência.</p>':''}${o.justificativa?`<p class="mt-2 text-sm text-amber-900"><strong>Justificativa:</strong> ${safe(o.justificativa)}</p>`:''}</section>`;
+    }
     function addRoutePoints(data) {
         const r=data.rota, kinds=new Set(), list=[];
         const add=(kind,position,title,lines=[],options={},forecastKey=null)=>{
@@ -1242,7 +1298,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if(kinds.has('planned'))route.push(item('<i class="w-7 border-t-2 border-dashed border-slate-900"></i>','Trajeto previsto'));
         if(kinds.has('skipped'))route.push(item('<i class="w-7 border-t-4 border-dashed border-red-600"></i>','Trecho não seguido (desvio)'));
         if(data.posicoes_ativas?.some(position=>String(position.rota_id)===String(data.rota.id)))route.push(item(busSymbol(color),'Ônibus','.fleet-bus-pin'));
-        mapLegend.definir([{titulo:'Percurso',itens:route},{titulo:'Locais',itens:pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])},{titulo:'Alunos',itens:pins(['board','leave','both'])}]);
+        const occurrence=data.ocorrencia?occurrenceTexts(data.ocorrencia):null;
+        const occurrenceItems=occurrence?[
+            ...(data.ocorrencia.prevista?[item(`<span style="display:block;width:16px;height:16px;border-radius:9999px;background:${OCCURRENCE_COLORS.prevista};border:2px solid #fff;box-shadow:0 0 0 2px ${OCCURRENCE_COLORS.prevista}"></span>`,occurrence.previsto)]:[]),
+            ...(data.ocorrencia.local||data.ocorrencia.detectada?[item(`<span style="display:block;width:16px;height:16px;border-radius:9999px;background:${OCCURRENCE_COLORS.real};border:2px solid #fff;box-shadow:0 0 0 2px ${OCCURRENCE_COLORS.real}"></span>`,occurrence.real.replace(' aqui',''))]:[]),
+        ]:[];
+        mapLegend.definir([...(occurrenceItems.length?[{titulo:'Ocorrência',itens:occurrenceItems}]:[]),{titulo:'Percurso',itens:route},{titulo:'Locais',itens:pins(['start','stop','finish','gpsStart','gpsEnd','last','pause'])},{titulo:'Alunos',itens:pins(['board','leave','both'])}]);
         // Embaixo do mapa fica só a lista dos pontos, que é informação da viagem.
         const box=$('legenda-mapa');
         const stopsScroll=box.querySelector('ol')?.scrollTop||0;
@@ -1279,7 +1340,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const coords = data.trajeto.map(p=>[p.latitude,p.longitude]);
         if (coords.length) {
             const line=L.polyline(coords,{color,weight:6,opacity:.9,pane:'trajeto'}).addTo(layerRoutes);
-            if(focusMap)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16});
+            // Com ocorrência em destaque, o enquadramento é o dela (feito mais abaixo), não o do trajeto inteiro.
+            if(focusMap&&!data.ocorrencia)mapa.fitBounds(L.latLngBounds(coords),{padding:[35,35],maxZoom:16});
             setTrail(data.trajeto,color);
             Object.assign(trail,{line});
         } else $('mensagem-mapa').textContent='Esta viagem não possui coordenadas GPS registradas.';
@@ -1289,6 +1351,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if((data.trajeto_previsto||[]).length>1&&focusMap)focusRoute(data);
         const eventKinds=addRouteEvents(data.eventos);
         const {kinds,list,end}=addRoutePoints(data);
+        drawOccurrence(data);
+        if(focusMap&&data.ocorrencia)focusRoute(data);
         if(trail)trail.end=end;
         legendState={color,eventKinds,kinds:new Set([...kinds,...eventKinds]),list};
         updateLegend(data,color,new Set([...legendState.kinds,...planned_]),list);

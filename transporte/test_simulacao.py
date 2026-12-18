@@ -129,7 +129,7 @@ class SimulacaoTests(TestCase):
         tipos = set(OcorrenciaTransporte.objects.filter(
             viagem=rota.viagem, alerta_instituicao=True, instituicao_vista=False,
         ).values_list('tipo', flat=True))
-        self.assertEqual(tipos, {'desvio_rota', 'ponto_divergente', 'face_desconhecida'})
+        self.assertEqual(tipos, {'desvio_rota', 'embarque_divergente', 'face_desconhecida'})
 
         # Resolvida a revisão, outra só surge depois da espera.
         agora = self.agora + timedelta(hours=2, minutes=5)

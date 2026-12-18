@@ -1,0 +1,40 @@
+{# Busca (sem acento e maiúscula) e filtro por sentido de uma lista de cartões de escolha. #}
+<script>
+(() => {
+    const lista = document.getElementById('{{ lista|escapejs }}');
+    if (!lista) return;
+    const busca = document.getElementById('{{ busca|escapejs }}');
+    const contagem = document.getElementById('{{ contagem|escapejs }}');
+    const vazio = document.getElementById('{{ vazio|escapejs }}');
+    const secao = lista.closest('section');
+    const filtros = secao.querySelectorAll('[data-sentido]');
+    const normalizar = texto => (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    let sentido = '';
+    const aplicar = () => {
+        const palavras = normalizar(busca?.value).split(/\s+/).filter(Boolean);
+        let visiveis = 0;
+        lista.querySelectorAll('[data-item]').forEach(item => {
+            const texto = normalizar(item.dataset.busca);
+            const mostra = (!sentido || item.dataset.sentidoItem === sentido) && palavras.every(p => texto.includes(p));
+            // O escolhido continua visível para não sumir da tela ao filtrar.
+            const escolhido = item.querySelector('input:checked');
+            item.hidden = !mostra && !escolhido;
+            if (!item.hidden) visiveis++;
+        });
+        const total = lista.querySelectorAll('[data-item]').length;
+        if (contagem) contagem.textContent = visiveis === total
+            ? `${total} ${total === 1 ? '{{ singular|escapejs }}' : '{{ plural|escapejs }}'}`
+            : `${visiveis} de ${total}`;
+        vazio?.classList.toggle('hidden', visiveis > 0);
+    };
+    busca?.addEventListener('input', aplicar);
+    filtros.forEach(botao => botao.addEventListener('click', () => {
+        sentido = botao.dataset.sentido;
+        filtros.forEach(outro => outro.setAttribute('aria-pressed', String(outro === botao)));
+        aplicar();
+    }));
+    lista.addEventListener('change', aplicar);
+    lista.addEventListener('faceguard:atualizar', aplicar);
+    aplicar();
+})();
+</script>

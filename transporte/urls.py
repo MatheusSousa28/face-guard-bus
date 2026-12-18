@@ -25,8 +25,7 @@ urlpatterns = [
     path('painel/veiculos/editar/<int:id>/', views.gerenciar_veiculo, name='editar_veiculo'),
     path('painel/veiculos/deletar/<int:id>/', views.deletar_veiculo, name='deletar_veiculo'),
     path('painel/gestao/', views.painel_gestao_transporte, name='painel_gestao_transporte'),
-    path('painel/gestao/alunos/<int:aluno_id>/vinculos/', views.vinculos_do_aluno, name='vinculos_do_aluno'),
-    path('painel/gestao/alunos/vincular/', views.vincular_aluno_transporte, name='vincular_aluno_transporte'),
+    path('painel/gestao/alunos/<int:aluno_id>/reservas/', views.editar_reservas_aluno, name='editar_reservas_aluno'),
     path('painel/gestao/rotas/nova/', views.gerenciar_rota_planejada, name='nova_rota_planejada'),
     path('painel/gestao/rotas/<int:rota_id>/editar/', views.gerenciar_rota_planejada, name='editar_rota_planejada'),
     path('painel/gestao/rotas/<int:rota_id>/status/', views.alterar_status_rota_planejada, name='alterar_status_rota_planejada'),
@@ -38,6 +37,5 @@ urlpatterns = [
     path('painel/gestao/viagens/<int:viagem_id>/cancelar/', views.cancelar_viagem, name='cancelar_viagem'),
     path('painel/gestao/ocorrencias/vistas/', views.marcar_ocorrencias_transporte_vistas, name='marcar_ocorrencias_transporte_vistas'),
     path('painel/gestao/ocorrencias/<int:ocorrencia_id>/vista/', views.marcar_ocorrencia_transporte_vista, name='marcar_ocorrencia_transporte_vista'),
-    path('painel/gestao/vinculos/<int:vinculo_id>/', views.alterar_vinculo_transporte, name='alterar_vinculo_transporte'),
     path('ocorrencias/<int:ocorrencia_id>/justificar/', views.justificar_ocorrencia_transporte, name='justificar_ocorrencia_transporte'),
 ]

@@ -1027,6 +1027,12 @@
         const wasCreating = creating;
         try {
             const result = await request(api(category, currentUser?.id), {method: 'POST', body: formData});
+            // Aluno novo segue para a aprovação, onde o transporte é definido.
+            if (result.proximo) {
+                try { sessionStorage.setItem('faceguard-toast', result.mensagem); } catch (_) {}
+                window.location.assign(result.proximo);
+                return;
+            }
             if (modoPagina === 'form') { voltarParaLista(result.mensagem); return; }
             closeModal(); creating = false; editing = false;
             if (wasCreating) pages[category] = 1;

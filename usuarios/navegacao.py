@@ -24,7 +24,7 @@ HIERARQUIA = {
     'editar_veiculo': ('Editar veículo', 'painel_veiculos'),
     'painel_gestao_transporte': ('Transporte', 'home'),
     'analisar_aluno_pendente': ('Analisar aluno', 'painel_aprovacoes'),
-    'vincular_aluno_transporte': ('Vincular aluno', 'painel_gestao_transporte'),
+    'editar_reservas_aluno': ('Reservas do aluno', 'painel_gestao_transporte'),
     'nova_rota_planejada': ('Novo trajeto', 'painel_gestao_transporte'),
     'editar_rota_planejada': ('Editar trajeto', 'painel_gestao_transporte'),
     'nova_programacao_transporte': ('Nova programação', 'painel_gestao_transporte'),
@@ -45,7 +45,7 @@ GRUPOS = {
     'painel_aprovacoes': {'painel_aprovacoes', 'editar_cadastro_pendente', 'analisar_aluno_pendente'},
     'painel_veiculos': {'painel_veiculos', 'novo_veiculo', 'editar_veiculo'},
     'painel_gestao_transporte': {
-        'painel_gestao_transporte', 'vincular_aluno_transporte', 'nova_rota_planejada',
+        'painel_gestao_transporte', 'editar_reservas_aluno', 'nova_rota_planejada',
         'editar_rota_planejada', 'nova_programacao_transporte', 'viagem_extra_nova',
     },
     'painel_usuarios': {'painel_usuarios', 'usuario_novo', 'usuario_editar', 'usuario_senha'},

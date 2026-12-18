@@ -131,7 +131,9 @@
 
             const modo = campo => {
                 if (!campo.matches?.(campos) || campo.readOnly || campo.hasAttribute('data-no-capitalize')
-                    || campo.hasAttribute('data-option-picker') || campo.dataset.datePicker === 'true') return null;
+                    || campo.hasAttribute('data-option-picker') || campo.dataset.datePicker === 'true'
+                    // Buscas guardam o que a pessoa digitou, como digitou.
+                    || campo.inputMode === 'search' || campo.closest('[role="search"]')) return null;
                 const identificacao = `${campo.name || ''} ${campo.id || ''} ${campo.autocomplete || ''}`;
                 if (excluidos.test(identificacao)) return null;
                 return nomes.test(identificacao) ? 'words' : 'sentences';

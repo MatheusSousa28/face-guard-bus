@@ -369,7 +369,7 @@ def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
         vinculo = sorteio.choice(vinculos)
         outra = programacao.rota.paradas.exclude(pk=vinculo.ponto_embarque_id).order_by('ordem').first()
         OcorrenciaTransporte.objects.create(
-            viagem=viagem, aluno=vinculo.aluno, tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
+            viagem=viagem, aluno=vinculo.aluno, tipo=OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE,
             parada_prevista=vinculo.ponto_embarque, parada_detectada=outra,
             alerta_instituicao=True, instituicao_vista=True, criada_em=momento,
             justificativa='Responsável pediu o embarque em outro ponto.',
@@ -597,7 +597,7 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
             )
             OcorrenciaTransporte.objects.create(
                 viagem=viagem, evento=embarque, aluno=embarque.aluno,
-                tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
+                tipo=OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE,
                 parada_prevista=embarque.parada_prevista, parada_detectada=outra,
                 latitude=outra.latitude, longitude=outra.longitude,
                 alerta_instituicao=True, criada_em=momento(0.3),

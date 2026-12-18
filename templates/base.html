@@ -84,7 +84,8 @@
             background: #e2e8f0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e3a8a' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E") center / 1rem no-repeat;
         }
         input[type="search"]::-webkit-search-cancel-button:hover { background-color: #cbd5e1; }
-        #pending-search::-webkit-search-cancel-button { display: none; }
+        /* Campo com botão de limpar próprio não mostra o do navegador: nunca dois "x". */
+        input[type="search"]:has(~ .campo-limpar)::-webkit-search-cancel-button { display: none; }
         .campo-limpar { position:absolute; top:50%; right:.5rem; display:flex; height:2rem; width:2rem; transform:translateY(-50%); align-items:center; justify-content:center; border-radius:9999px; background:#e2e8f0; color:#1e3a8a; white-space:nowrap; }
         .campo-limpar:hover { background:#cbd5e1; }
         .campo-limpar.hidden { display:none; }
@@ -303,7 +304,7 @@
                 {% for m in migalhas %}
                 <li class="flex items-center gap-2">
                     {% if forloop.first %}<svg class="h-4 w-4 text-slate-400" aria-hidden="true"><use href="#i-home"/></svg>{% endif %}
-                    {% if m.url and not forloop.last %}<a href="{{ m.url }}" class="font-medium text-blue-800 hover:underline">{{ m.rotulo }}</a><span aria-hidden="true" class="text-slate-300">/</span>
+                    {% if m.url and not forloop.last %}<a href="{{ m.url }}" data-usa-voltar class="font-medium text-blue-800 hover:underline">{{ m.rotulo }}</a><span aria-hidden="true" class="text-slate-300">/</span>
                     {% else %}<span {% if forloop.last %}aria-current="page" class="font-semibold text-slate-800"{% endif %}>{{ m.rotulo }}</span>{% endif %}
                 </li>
                 {% endfor %}
@@ -532,5 +533,33 @@
     </script>
 
 {% include '_grupo_acoes.html' %}
+<script>
+    // Telas de criar, editar ou ver abertas de uma lista recebem o endereço exato de onde vieram
+    // (aba, filtros, busca e página), para voltar e salvar levarem de volta ao mesmo lugar.
+    document.addEventListener('click', event => {
+        const link = event.target.closest('a[data-voltar]');
+        if (!link) return;
+        const destino = new URL(link.href, location.href);
+        destino.searchParams.set('voltar', location.pathname + location.search);
+        link.href = destino.pathname + destino.search + destino.hash;
+    }, true);
+    // Quem chega com ?voltar= leva esse endereço nos links e formulários marcados com data-usa-voltar.
+    (() => {
+        const voltar = new URLSearchParams(location.search).get('voltar');
+        if (!voltar || !voltar.startsWith('/') || voltar.startsWith('//')) return;
+        const destino = new URL(voltar, location.origin);
+        document.querySelectorAll('a[data-usa-voltar]').forEach(link => {
+            // Trilha e atalhos só trocam de endereço quando apontam para a mesma tela de origem.
+            if (link.hasAttribute('data-so-com-voltar')) link.hidden = false;
+            else if (new URL(link.href, location.href).pathname !== destino.pathname) return;
+            link.href = voltar;
+        });
+        document.querySelectorAll('form[data-usa-voltar]').forEach(form => {
+            if (form.querySelector('input[name="voltar"]')) return;
+            const campo = Object.assign(document.createElement('input'), {type: 'hidden', name: 'voltar', value: voltar});
+            form.append(campo);
+        });
+    })();
+</script>
 </body>
 </html>

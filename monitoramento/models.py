@@ -49,13 +49,17 @@ class Evento(models.Model):
 
 class OcorrenciaTransporte(models.Model):
     TIPO_DESVIO = 'desvio_rota'
-    TIPO_PONTO_DIVERGENTE = 'ponto_divergente'
+    TIPO_EMBARQUE_DIVERGENTE = 'embarque_divergente'
+    TIPO_DESEMBARQUE_DIVERGENTE = 'desembarque_divergente'
     TIPO_FACE = 'face_desconhecida'
     TIPOS = (
         (TIPO_FACE, 'Face não reconhecida'),
+        (TIPO_EMBARQUE_DIVERGENTE, 'Embarque em ponto diferente do previsto'),
+        (TIPO_DESEMBARQUE_DIVERGENTE, 'Desembarque em ponto diferente do previsto'),
         (TIPO_DESVIO, 'Desvio de rota'),
-        (TIPO_PONTO_DIVERGENTE, 'Embarque ou desembarque em ponto diferente'),
     )
+    # Ocorrências que comparam o ponto previsto com o ponto onde o aluno passou pela câmera.
+    TIPOS_PONTO = (TIPO_EMBARQUE_DIVERGENTE, TIPO_DESEMBARQUE_DIVERGENTE)
 
     viagem = models.ForeignKey(Viagem, on_delete=models.CASCADE, related_name='ocorrencias')
     evento = models.OneToOneField(

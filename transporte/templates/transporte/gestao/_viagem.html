@@ -34,7 +34,7 @@
         </div>
         {% if viagem.motivo_extra %}<p class="rounded-xl border border-violet-100 bg-violet-50 p-3 text-sm text-violet-900"><strong class="block text-xs font-semibold uppercase tracking-wide">Motivo da viagem extra</strong>{{ viagem.motivo_extra }}</p>{% endif %}
         {% if viagem.execucao %}
-        <a href="{% url 'mapa_unificado' %}?rota={{ viagem.execucao.pk }}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>{% if viagem.status == 'em_andamento' %}Acompanhar no mapa{% else %}Ver percurso no mapa{% endif %}</a>
+        <a href="{% url 'mapa_unificado' %}?rota={{ viagem.execucao.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>{% if viagem.status == 'em_andamento' %}Acompanhar no mapa{% else %}Ver percurso no mapa{% endif %}</a>
         {% endif %}
         {% if viagem.status == 'programada' %}
         <form method="post" action="{% url 'cancelar_viagem' viagem.pk %}" class="space-y-3 rounded-xl border border-gray-200 p-4">
@@ -47,7 +47,7 @@
         </form>
         {% elif viagem.status == 'cancelada' %}
         <p class="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-900"><strong class="block text-xs font-semibold uppercase tracking-wide">Motivo do cancelamento</strong>{{ viagem.motivo_cancelamento }}</p>
-        <a href="{% url 'viagem_extra_nova' %}?substitui={{ viagem.pk }}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-plus"/></svg>Cadastrar substituta</a>
+        <a href="{% url 'viagem_extra_nova' %}?substitui={{ viagem.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-plus"/></svg>Cadastrar substituta</a>
         {% endif %}
     </template>
 </li>

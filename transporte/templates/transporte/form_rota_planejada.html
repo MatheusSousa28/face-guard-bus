@@ -3,158 +3,394 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 {% include 'transporte/_legenda_mapa.html' %}
-<div class="mx-auto max-w-4xl">
-    <h1 class="mb-2 font-display text-3xl font-bold text-gray-900">{% if rota %}Editar trajeto{% else %}Cadastrar trajeto{% endif %}</h1>
-    <p class="mb-6 text-gray-600">Defina o sentido, as paradas em ordem e suas coordenadas geográficas.</p>
-    <form method="post" {% if rota.pk %}data-require-change {% endif %}class="space-y-6 rounded-2xl border bg-white p-6 shadow-sm">
-        {% csrf_token %}
-        <div class="grid gap-4 sm:grid-cols-2">
-            <label class="text-sm font-semibold text-gray-700">Nome do trajeto<input name="nome" data-filter="label" maxlength="120" required value="{{ rota.nome|default:'' }}" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-            <label class="text-sm font-semibold text-gray-700">Sentido<select name="sentido" required class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option>{% for value,label in sentidos %}<option value="{{ value }}" {% if rota.sentido == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+{% include 'transporte/_estilos_viagem.html' %}
+<style>
+    .trajeto-mapa { height:60vh; min-height:22rem; }
+    @media (min-width:1024px) { .trajeto-mapa { height:auto; min-height:max(34rem, calc(100vh - 17rem)); } }
+    .trajeto-mapa.modo-marcar .leaflet-container, .trajeto-mapa.modo-marcar { cursor:crosshair; }
+    .parada-pin-ativa .map-pin { outline:3px solid #2563eb; outline-offset:2px; }
+    .parada-linha.arrastando { opacity:.45; }
+    .parada-linha.alvo { box-shadow:inset 0 3px 0 #2563eb; }
+</style>
+<div class="mx-auto max-w-[1500px]">
+    <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">{% if rota %}Editar trajeto{% else %}Novo trajeto{% endif %}</h1>
+            <p class="mt-1 text-sm text-gray-600">Clique no mapa para marcar as paradas na ordem em que o ônibus passa. Arraste um marcador para ajustar a posição.</p>
         </div>
-        <section>
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 class="font-bold text-gray-900">Paradas na sequência do trajeto</h2><p class="text-sm text-gray-600">Informe latitude e longitude decimal de cada ponto.</p></div><button type="button" id="add-stop" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Adicionar parada</button></div>
-            <div id="stops" class="space-y-3">
-                {% for parada in rota.paradas.all %}
-                <div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" data-filter="label" maxlength="120" required value="{{ parada.nome }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required value="{{ parada.latitude }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required value="{{ parada.longitude }}" class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div>
-                {% empty %}
-                {% for index in '12' %}
-                <div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" data-filter="label" maxlength="120" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div>
-                {% endfor %}
-                {% endfor %}
+    </div>
+
+    {% if bloqueado %}
+    <div class="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+        <svg class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true"><use href="#i-lock"/></svg>
+        <p><strong>Trajeto em uso por programações.</strong> As paradas e o percurso ficam só para consulta enquanto houver programações usando este trajeto.</p>
+    </div>
+    {% endif %}
+
+    <form method="post" id="form-trajeto" {% if rota.pk %}data-require-change {% endif %}class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem]">
+        {% csrf_token %}<input type="hidden" name="voltar" value="{{ voltar }}"><input type="hidden" name="trajeto" id="route-path-input">
+
+        {# Mapa: a peça principal da tela. #}
+        <section class="order-2 flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:order-1" aria-label="Mapa do trajeto">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-3">
+                <div class="inline-flex rounded-xl border border-gray-200 bg-gray-50 p-1" role="group" aria-label="O que o clique no mapa faz">
+                    <button type="button" data-modo="parada" aria-pressed="true" {% if bloqueado %}disabled{% endif %} class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pin"/></svg>Marcar paradas</button>
+                    <button type="button" data-modo="percurso" aria-pressed="false" {% if bloqueado %}disabled{% endif %} class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold text-gray-600 aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-route"/></svg>Desenhar percurso</button>
+                </div>
+                <div id="acoes-percurso" class="hidden flex-wrap gap-2">
+                    <button type="button" id="percurso-desfazer" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Desfazer ponto</button>
+                    <button type="button" id="percurso-limpar" class="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Ligar só as paradas</button>
+                </div>
             </div>
+            <p id="map-instructions" class="border-b border-gray-100 bg-blue-50/60 px-4 py-2 text-sm text-blue-900" aria-live="polite"></p>
+            <div id="route-map" class="trajeto-mapa modo-marcar flex-1"></div>
         </section>
-        <section class="border-t pt-5">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div><h2 class="font-bold text-gray-900">Percurso no mapa</h2><p class="text-sm text-gray-600">Marque pontos ao longo das vias para definir o trajeto previsto. Para posicionar uma parada, use o controle ao lado dela e clique no mapa.</p></div>
-                <div class="flex gap-2"><button type="button" id="map-add-path" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Adicionar pontos do percurso</button><button type="button" id="map-clear-path" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpar percurso</button></div>
-            </div>
-            <p id="map-instructions" class="mb-2 text-sm text-blue-800" aria-live="polite">Selecione uma parada ou ative a marcação do percurso antes de clicar no mapa.</p>
-            <div id="route-map" class="h-80 overflow-hidden rounded-xl border border-gray-300"></div>
-            <input type="hidden" name="trajeto" id="route-path-input">
-        </section>
-        <div class="flex justify-end gap-3 border-t pt-4"><a href="{% url 'painel_gestao_transporte' %}" class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700">Cancelar</a><button class="rounded-lg bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800">Salvar trajeto</button></div>
+
+        {# Dados e lista de paradas. #}
+        <div class="order-1 flex min-w-0 flex-col gap-5 lg:order-2">
+            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                <label class="block text-sm font-semibold text-gray-700">Nome do trajeto
+                    <input name="nome" data-filter="label" maxlength="120" required value="{{ valores.nome }}" placeholder="Ex.: Circuito Centro" {% if bloqueado %}readonly data-no-counter="true"{% endif %} class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal{% if bloqueado %} bg-gray-50 text-gray-600{% endif %}">
+                </label>
+                <fieldset data-required-group class="mt-4">
+                    <legend class="text-sm font-semibold text-gray-700">Sentido <span class="text-red-600" aria-hidden="true">*</span></legend>
+                    <div class="mt-2 grid grid-cols-2 gap-2">
+                        {% for valor, rotulo in sentidos %}
+                        <label class="flex cursor-pointer flex-col rounded-xl border border-gray-300 px-3 py-2 transition hover:border-blue-300 has-[:checked]:border-blue-700 has-[:checked]:bg-blue-50 has-[:checked]:ring-1 has-[:checked]:ring-blue-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500">
+                            <input type="radio" name="sentido" value="{{ valor }}" {% if valor == valores.sentido %}checked{% endif %} {% if bloqueado %}disabled{% endif %} class="sr-only">
+                            <span class="font-bold text-gray-900">{{ rotulo }}</span>
+                            <span class="text-xs text-gray-600">{% if valor == 'ida' %}Termina na instituição{% else %}Começa na instituição{% endif %}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                    {% if bloqueado %}<input type="hidden" name="sentido" value="{{ valores.sentido }}">{% endif %}
+                </fieldset>
+            </section>
+
+            <section class="flex min-h-0 flex-1 flex-col rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-paradas">
+                <div class="flex items-center justify-between gap-3 border-b border-gray-100 p-4">
+                    <div>
+                        <h2 id="titulo-paradas" class="font-bold text-gray-900">Paradas em ordem</h2>
+                        <p id="paradas-resumo" class="text-xs text-gray-500" aria-live="polite"></p>
+                    </div>
+                    {% if not bloqueado %}<button type="button" id="add-stop" class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-plus"/></svg>Parada</button>{% endif %}
+                </div>
+                {% if bloqueado %}{% elif escola %}
+                <p class="mx-4 mt-3 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700"><svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"><use href="#i-lock"/></svg>A instituição ({{ escola.nome }}) é fixa: última parada da ida e primeira da volta.</p>
+                {% else %}
+                <p class="mx-4 mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-900"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Primeiro trajeto: a última parada da ida (ou a primeira da volta) passa a ser o local da instituição.</p>
+                {% endif %}
+                <ol id="stops" class="flex-1 space-y-2 overflow-y-auto p-4 lg:max-h-[calc(100vh-30rem)]"></ol>
+            </section>
+        </div>
+
+        <div class="order-3 sticky bottom-0 z-[1100] flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end lg:col-span-2">
+            <a href="{{ voltar }}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">{% if bloqueado %}Voltar{% else %}Cancelar{% endif %}</a>
+            {% if not bloqueado %}<button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>Salvar trajeto</button>{% endif %}
+        </div>
     </form>
 </div>
-<template id="stop-template"><div class="stop-row grid gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"><label class="text-xs font-semibold">Nome<input name="parada_nome" data-filter="label" maxlength="120" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><label class="text-xs font-semibold">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" required class="mt-1 w-full rounded border bg-white px-2 py-2"></label><button type="button" data-pick-stop class="self-end rounded border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">Marcar no mapa</button><button type="button" data-remove-stop class="self-end rounded border px-3 py-2 text-sm text-red-700 hover:bg-red-50">Remover</button></div></template>
-{{ rota.trajeto|json_script:'existing-route-path' }}
+{{ formulario|json_script:'dados-trajeto' }}
 <script>
 (() => {
-    const stopList = document.getElementById('stops');
+    const dados = JSON.parse(document.getElementById('dados-trajeto').textContent);
+    const bloqueado = {{ bloqueado|yesno:'true,false' }};
+    const escola = dados.escola;
+    const RAIO_ESCOLA = {{ raio_escola }};
+    const form = document.getElementById('form-trajeto');
+    const lista = document.getElementById('stops');
+    const resumo = document.getElementById('paradas-resumo');
+    const instrucoes = document.getElementById('map-instructions');
     const pathInput = document.getElementById('route-path-input');
-    const mapInstructions = document.getElementById('map-instructions');
-    const existingPath = JSON.parse(document.getElementById('existing-route-path').textContent || 'null');
-    let path = Array.isArray(existingPath) ? existingPath : [];
-    let pathMode = false;
-    let selectedStop = null;
-    const startingPoint = path[0] || [-23.55, -46.63];
-    const map = L.map('route-map').setView(startingPoint, path.length ? 13 : 11);
-    const apiKey = '{{ carto_api_key|escapejs }}';
-    const tiles = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (apiKey ? `?key=${encodeURIComponent(apiKey)}` : '');
-    L.tileLayer(tiles, {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20}).addTo(map);
-    const legenda = faceguardLegendaMapa(map);
-    let routeLine = null;
-    let pathMarkers = [];
-    let stopMarkers = [];
+    const ICONES = {pin: '#i-pin', flag: '#i-flag', lock: '#i-lock'};
+    const ico = nome => `<svg aria-hidden="true"><use href="${ICONES[nome]}"/></svg>`;
+    const safe = texto => String(texto ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
-    function refreshMap() {
-        pathMarkers.forEach(marker => map.removeLayer(marker));
-        stopMarkers.forEach(marker => map.removeLayer(marker));
-        pathMarkers = [];
-        stopMarkers = [];
-        if (routeLine) map.removeLayer(routeLine);
-        const pathPoints = path.map(point => [Number(point[0]), Number(point[1])]);
-        if (pathPoints.length) {
-            routeLine = L.polyline(pathPoints, {color: '#1d4ed8', weight: 5}).addTo(map);
-            pathPoints.forEach((point, index) => pathMarkers.push(
-                L.circleMarker(point, {radius: 4, color: '#1d4ed8', fillOpacity: 1}).bindTooltip(`Ponto do percurso ${index + 1}`).addTo(map),
-            ));
-            pathInput.value = JSON.stringify(pathPoints);
-        } else {
-            routeLine = null;
-            pathInput.value = '';
+    // Estado: paradas em ordem e, se desenhado, o percurso pelas ruas.
+    let paradas = (dados.paradas || []).map(p => ({nome: p.nome || '', lat: p.lat === '' ? null : Number(p.lat), lng: p.lng === '' ? null : Number(p.lng), escola: false}));
+    let percurso = Array.isArray(dados.trajeto) ? dados.trajeto.map(p => [Number(p[0]), Number(p[1])]) : [];
+    let modo = 'parada', selecionada = null;
+    const sentido = () => form.querySelector('input[name="sentido"]:checked')?.value || '';
+    const valida = p => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat !== null && p.lng !== null;
+    const distancia = (a, b) => {
+        const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r);
+        return 6371000 * Math.hypot(x, (b[0] - a[0]) * r);
+    };
+    // Um percurso salvo igual à sequência das paradas é só a ligação entre elas, não um desenho.
+    const mesmoQueParadas = () => percurso.length === paradas.length && percurso.every((p, i) => paradas[i] && valida(paradas[i]) && distancia(p, [paradas[i].lat, paradas[i].lng]) < 1);
+    if (mesmoQueParadas()) percurso = [];
+
+    // A instituição fica presa à ponta certa: fim da ida, começo da volta.
+    function posicionarEscola() {
+        if (!escola || bloqueado) return;
+        const atual = paradas.findIndex(p => p.escola);
+        let item = atual >= 0 ? paradas.splice(atual, 1)[0] : null;
+        if (!item) {
+            const pontas = [paradas[0], paradas[paradas.length - 1]].filter(Boolean);
+            const perto = pontas.find(p => valida(p) && distancia([p.lat, p.lng], [escola.lat, escola.lng]) <= RAIO_ESCOLA);
+            if (perto) { paradas.splice(paradas.indexOf(perto), 1); item = perto; }
         }
-        stopList.querySelectorAll('.stop-row').forEach((row, index) => {
-            const latitude = Number(row.querySelector('[name="parada_latitude"]').value);
-            const longitude = Number(row.querySelector('[name="parada_longitude"]').value);
-            if (Number.isFinite(latitude) && Number.isFinite(longitude)
-                && row.querySelector('[name="parada_latitude"]').value
-                && row.querySelector('[name="parada_longitude"]').value) {
-                const nome = row.querySelector('[name="parada_nome"]').value || `Parada ${index + 1}`;
-                stopMarkers.push(L.marker([latitude, longitude]).bindPopup(`${index + 1}. ${nome}`).addTo(map));
-            }
+        item = Object.assign(item || {}, {nome: escola.nome, lat: escola.lat, lng: escola.lng, escola: true});
+        if (sentido() === 'volta') paradas.unshift(item); else paradas.push(item);
+    }
+    posicionarEscola();
+
+    // ---------- Mapa no mesmo estilo do acompanhamento da frota ----------
+    const apiKey = '{{ carto_api_key|escapejs }}';
+    const referrerPolicy = 'strict-origin-when-cross-origin';
+    const camadas = {
+        'Padrão': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png' + (apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''), {attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20, referrerPolicy}),
+        'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics', maxZoom: 20, maxNativeZoom: 19, referrerPolicy}),
+        'Relevo': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap contributors, SRTM &copy; OpenTopoMap (CC-BY-SA)', maxZoom: 20, maxNativeZoom: 17, referrerPolicy}),
+    };
+    const map = L.map('route-map', {zoomControl: true}).setView(escola ? [escola.lat, escola.lng] : [-23.55, -46.63], escola ? 14 : 11);
+    let salva = null;
+    try { salva = localStorage.getItem('faceguard-camada-mapa'); } catch (_) {}
+    (camadas[salva] || camadas['Padrão']).addTo(map);
+    L.control.layers(camadas).addTo(map);
+    map.on('baselayerchange', e => { try { localStorage.setItem('faceguard-camada-mapa', e.name); } catch (_) {} });
+    const legenda = faceguardLegendaMapa(map);
+    const camadaLinhas = L.layerGroup().addTo(map), camadaPercurso = L.layerGroup().addTo(map), camadaParadas = L.layerGroup().addTo(map);
+
+    const CORES = {inicio: '#15803d', meio: '#475569', fim: '#111827', escola: '#1d4ed8'};
+    const tipoDaParada = (p, i, total) => p.escola ? 'escola' : i === 0 ? 'inicio' : i === total - 1 ? 'fim' : 'meio';
+    const pino = (tipo, numero, ativa) => L.divIcon({
+        className: `map-pin-icon${ativa ? ' parada-pin-ativa' : ''}`, iconSize: [28, 28], iconAnchor: [14, 14],
+        html: `<span class="map-pin" style="background:${CORES[tipo]}">${tipo === 'escola' ? ico('lock') : numero}</span>`,
+    });
+
+    function desenhar() {
+        camadaLinhas.clearLayers(); camadaPercurso.clearLayers(); camadaParadas.clearLayers();
+        const pontos = paradas.filter(valida).map(p => [p.lat, p.lng]);
+        const linha = (coords, cor, peso, tracejado) => L.polyline(coords, {color: cor, weight: peso, dashArray: tracejado ? '8 10' : null, lineCap: tracejado ? 'butt' : 'round', interactive: false}).addTo(camadaLinhas);
+        if (percurso.length > 1) {
+            linha(percurso, '#ffffff', 9, false);
+            linha(percurso, '#2563eb', 5, false);
+        } else if (pontos.length > 1) {
+            // Sem desenho, o caminho é a ligação direta entre as paradas, tracejada como o previsto no acompanhamento.
+            linha(pontos, '#ffffff', 5, true);
+            linha(pontos, '#111827', 2.5, true);
+        }
+        if (modo === 'percurso') percurso.forEach((ponto, i) => L.circleMarker(ponto, {radius: 5, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1})
+            .bindTooltip(`Ponto ${i + 1} do percurso`).addTo(camadaPercurso));
+        paradas.forEach((p, i) => {
+            if (!valida(p)) return;
+            const tipo = tipoDaParada(p, i, paradas.length);
+            const marcador = L.marker([p.lat, p.lng], {icon: pino(tipo, i + 1, selecionada === p), draggable: !p.escola && !bloqueado, keyboard: true, title: `${i + 1}. ${p.nome || 'Parada sem nome'}`, zIndexOffset: selecionada === p ? 500 : 0})
+                .bindTooltip(`<strong>${i + 1}. ${safe(p.nome || 'Parada sem nome')}</strong>${p.escola ? '<br>Instituição' : ''}`, {direction: 'top', offset: [0, -14]})
+                .addTo(camadaParadas);
+            marcador.on('click', () => selecionar(p, true));
+            marcador.on('dragend', () => {
+                const pos = marcador.getLatLng();
+                p.lat = Number(pos.lat.toFixed(6)); p.lng = Number(pos.lng.toFixed(6));
+                atualizarCampos(p); desenhar(); sincronizar();
+            });
         });
-        // Só entra na legenda o que já está desenhado no mapa.
+        const tipos = new Set(paradas.map((p, i) => valida(p) ? tipoDaParada(p, i, paradas.length) : null));
+        const simbolo = tipo => `<span class="map-pin" style="background:${CORES[tipo]};width:22px;height:22px;border-width:2px">${tipo === 'escola' ? ico('lock') : ''}</span>`;
         legenda.definir([{titulo: 'Trajeto', itens: [
-            ...(pathPoints.length > 1 ? [{simbolo: '<i style="display:block;width:28px;height:5px;border-radius:4px;background:#1d4ed8"></i>', rotulo: 'Percurso previsto'}] : []),
-            ...(pathPoints.length ? [{simbolo: '<i style="display:block;width:10px;height:10px;border:2px solid #1d4ed8;border-radius:50%;background:#1d4ed8"></i>', rotulo: 'Ponto marcado no percurso'}] : []),
-            ...(stopMarkers.length ? [{simbolo: `<img src="${L.Icon.Default.imagePath || 'https://unpkg.com/leaflet@1.9.4/dist/images/'}marker-icon.png" alt="" style="height:26px;width:auto">`, rotulo: 'Parada do trajeto', alvo: 'img'}] : []),
+            ...(tipos.has('inicio') ? [{simbolo: simbolo('inicio'), rotulo: 'Primeira parada'}] : []),
+            ...(tipos.has('meio') ? [{simbolo: simbolo('meio'), rotulo: 'Parada intermediária'}] : []),
+            ...(tipos.has('fim') ? [{simbolo: simbolo('fim'), rotulo: 'Última parada'}] : []),
+            ...(tipos.has('escola') ? [{simbolo: simbolo('escola'), rotulo: 'Instituição (fixa)'}] : []),
+            ...(percurso.length > 1 ? [{simbolo: '<i style="display:block;width:28px;height:5px;border-radius:4px;background:#2563eb"></i>', rotulo: 'Percurso desenhado'}] : []),
+            ...(percurso.length < 2 && pontos.length > 1 ? [{simbolo: '<i style="display:block;width:28px;border-top:3px dashed #111827"></i>', rotulo: 'Ligação direta entre as paradas'}] : []),
         ]}]);
     }
-    function atualizarInstrucoes() {
-        if (selectedStop) mapInstructions.textContent = 'Clique no mapa para posicionar a parada selecionada.';
-        else if (pathMode) mapInstructions.textContent = 'Clique em pontos sucessivos do mapa para desenhar o percurso.';
-        else mapInstructions.textContent = 'Selecione uma parada ou ative a marcação do percurso antes de clicar no mapa.';
+
+    // ---------- Lista de paradas ----------
+    const classeBotao = 'rounded-md px-2 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40';
+    function linhaDaParada(p, i) {
+        const tipo = tipoDaParada(p, i, paradas.length), travada = p.escola || bloqueado;
+        const li = document.createElement('li');
+        li.className = `parada-linha rounded-xl border p-3 transition ${selecionada === p ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-600' : 'border-gray-200 bg-white'}`;
+        li.dataset.indice = i;
+        li.draggable = !travada;
+        const podeSubir = !travada && i > 0 && !paradas[i - 1].escola, podeDescer = !travada && i < paradas.length - 1 && !paradas[i + 1].escola;
+        li.innerHTML = `
+            <div class="flex items-center gap-3">
+                <button type="button" data-selecionar class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold text-white ${travada ? '' : 'cursor-grab'}" style="background:${CORES[tipo]}" aria-label="Mostrar a parada ${i + 1} no mapa">${p.escola ? `<svg class="h-4 w-4" aria-hidden="true"><use href="#i-lock"/></svg>` : i + 1}</button>
+                <label class="min-w-0 flex-1"><span class="sr-only">Nome da parada ${i + 1}</span>
+                    <input name="parada_nome" value="${safe(p.nome)}" maxlength="120" data-filter="label" data-no-counter="true" placeholder="Nome da parada" ${travada ? 'readonly' : ''} class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm font-semibold ${travada ? 'bg-gray-50 text-gray-600' : ''}">
+                </label>
+                ${travada ? '' : `<button type="button" data-remover class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50" aria-label="Remover a parada ${i + 1}" title="Remover"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-trash"/></svg></button>`}
+            </div>
+            <div class="mt-2 grid grid-cols-2 gap-2 pl-11">
+                <label class="text-[11px] font-semibold text-gray-500">Latitude<input name="parada_latitude" type="number" step="any" min="-90" max="90" value="${valida(p) ? p.lat : ''}" ${travada ? 'readonly' : ''} data-no-counter="true" class="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1 text-xs font-normal text-gray-800 ${travada ? 'bg-gray-50' : ''}"></label>
+                <label class="text-[11px] font-semibold text-gray-500">Longitude<input name="parada_longitude" type="number" step="any" min="-180" max="180" value="${valida(p) ? p.lng : ''}" ${travada ? 'readonly' : ''} data-no-counter="true" class="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1 text-xs font-normal text-gray-800 ${travada ? 'bg-gray-50' : ''}"></label>
+            </div>
+            ${travada ? (p.escola ? '<p class="mt-2 pl-11 text-xs text-slate-500">Local da instituição</p>' : '') : `<div class="mt-2 flex flex-wrap gap-1 pl-11">
+                <button type="button" data-reposicionar class="${classeBotao} ${selecionada === p && modo === 'reposicionar' ? 'bg-blue-600 text-white' : 'text-blue-700 hover:bg-blue-50'}" aria-pressed="${selecionada === p && modo === 'reposicionar'}">Marcar no mapa</button>
+                <button type="button" data-subir ${podeSubir ? '' : 'disabled'} class="${classeBotao} text-gray-700 hover:bg-gray-100">Subir</button>
+                <button type="button" data-descer ${podeDescer ? '' : 'disabled'} class="${classeBotao} text-gray-700 hover:bg-gray-100">Descer</button>
+            </div>`}`;
+        return li;
     }
-    map.on('click', event => {
-        const latitude = event.latlng.lat.toFixed(6);
-        const longitude = event.latlng.lng.toFixed(6);
-        if (selectedStop) {
-            selectedStop.querySelector('[name="parada_latitude"]').value = latitude;
-            selectedStop.querySelector('[name="parada_longitude"]').value = longitude;
-            selectedStop = null;
-            refreshMap();
-            atualizarInstrucoes();
-        } else if (pathMode) {
-            path.push([Number(latitude), Number(longitude)]);
-            refreshMap();
-        }
-    });
-    document.getElementById('add-stop').addEventListener('click', () => {
-        stopList.append(document.getElementById('stop-template').content.cloneNode(true));
-    });
-    stopList.addEventListener('click', event => {
-        const pick = event.target.closest('[data-pick-stop]');
-        const remove = event.target.closest('[data-remove-stop]');
-        if (pick) {
-            selectedStop = pick.closest('.stop-row');
-            pathMode = false;
-            atualizarInstrucoes();
-        } else if (remove && stopList.querySelectorAll('.stop-row').length > 2) {
-            remove.closest('.stop-row').remove();
-            refreshMap();
-        }
-    });
-    stopList.addEventListener('input', refreshMap);
-    document.getElementById('map-add-path').addEventListener('click', event => {
-        selectedStop = null;
-        pathMode = !pathMode;
-        event.currentTarget.setAttribute('aria-pressed', String(pathMode));
-        event.currentTarget.classList.toggle('bg-blue-100', pathMode);
-        atualizarInstrucoes();
-    });
-    document.getElementById('map-clear-path').addEventListener('click', () => {
-        path = [];
-        refreshMap();
-    });
-    document.querySelector('form').addEventListener('submit', event => {
-        if (path.length < 2) {
-            const stopPoints = [...stopList.querySelectorAll('.stop-row')].map(row => [
-                Number(row.querySelector('[name="parada_latitude"]').value),
-                Number(row.querySelector('[name="parada_longitude"]').value),
-            ]);
-            if (stopPoints.length >= 2 && stopPoints.every(point => point.every(Number.isFinite))) {
-                path = stopPoints;
-                refreshMap();
+    function listar(foco) {
+        lista.replaceChildren(...paradas.map(linhaDaParada));
+        if (!paradas.length) lista.innerHTML = '<li class="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">Clique no mapa para marcar a primeira parada.</li>';
+        if (foco) lista.querySelector(`[data-indice="${paradas.indexOf(foco.parada)}"] ${foco.alvo}`)?.focus();
+        sincronizar();
+    }
+    function atualizarCampos(p) {
+        const li = lista.querySelector(`[data-indice="${paradas.indexOf(p)}"]`);
+        if (!li) return;
+        li.querySelector('[name="parada_latitude"]').value = valida(p) ? p.lat : '';
+        li.querySelector('[name="parada_longitude"]').value = valida(p) ? p.lng : '';
+        li.querySelectorAll('input').forEach(campo => campo.dispatchEvent(new Event('change', {bubbles: true})));
+    }
+    function sincronizar() {
+        const total = paradas.length, marcadas = paradas.filter(valida).length;
+        resumo.textContent = `${total} parada${total === 1 ? '' : 's'}${marcadas < total ? `, ${total - marcadas} sem local no mapa` : ''}`;
+        pathInput.value = percurso.length > 1 ? JSON.stringify(percurso) : '';
+        document.getElementById('percurso-desfazer').disabled = !percurso.length;
+        document.getElementById('percurso-limpar').disabled = !percurso.length;
+        pathInput.dispatchEvent(new Event('change', {bubbles: true}));
+        orientar();
+    }
+    function orientar() {
+        if (bloqueado) instrucoes.textContent = 'Somente consulta. Passe o mouse sobre os marcadores para ver cada parada.';
+        else if (modo === 'reposicionar' && selecionada) instrucoes.textContent = `Clique no mapa para posicionar "${selecionada.nome || 'parada'}".`;
+        else if (modo === 'percurso') instrucoes.textContent = percurso.length ? `Percurso com ${percurso.length} ponto${percurso.length === 1 ? '' : 's'}. Continue clicando ao longo das ruas, na ordem da viagem.` : 'Clique ao longo das ruas, na ordem da viagem, para o percurso seguir o caminho real. Sem desenho, as paradas são ligadas em linha reta.';
+        else instrucoes.textContent = sentido() === 'volta' && escola ? 'A volta começa na instituição. Clique no mapa para marcar as próximas paradas.' : escola ? 'Clique no mapa para marcar as paradas; a instituição fica sempre no fim da ida.' : 'Clique no mapa para marcar as paradas na ordem do trajeto.';
+    }
+    function selecionar(p, centralizar) {
+        selecionada = selecionada === p && !centralizar ? null : p;
+        if (modo === 'reposicionar' && selecionada !== p) definirModo('parada');
+        listar(); desenhar();
+        const li = lista.querySelector(`[data-indice="${paradas.indexOf(p)}"]`);
+        li?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+        if (centralizar && valida(p)) map.panTo([p.lat, p.lng]);
+    }
+    function definirModo(novo) {
+        modo = novo;
+        document.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === (novo === 'reposicionar' ? 'parada' : novo))));
+        document.getElementById('acoes-percurso').classList.toggle('hidden', novo !== 'percurso');
+        document.getElementById('acoes-percurso').classList.toggle('flex', novo === 'percurso');
+        document.getElementById('route-map').classList.toggle('modo-marcar', !bloqueado);
+        listar(); desenhar();
+    }
+    // Novas paradas entram antes da instituição na ida e depois dela na volta.
+    function novaParada(lat = null, lng = null) {
+        const p = {nome: `Parada ${paradas.filter(item => !item.escola).length + 1}`, lat, lng, escola: false};
+        const fim = paradas.length && paradas[paradas.length - 1].escola ? paradas.length - 1 : paradas.length;
+        paradas.splice(fim, 0, p);
+        selecionada = p;
+        listar({parada: p, alvo: '[name="parada_nome"]'});
+        lista.querySelector(`[data-indice="${paradas.indexOf(p)}"] [name="parada_nome"]`)?.select();
+        desenhar();
+        return p;
+    }
+    function mover(i, passo) {
+        const destino = i + passo;
+        if (destino < 0 || destino >= paradas.length || paradas[destino].escola || paradas[i].escola) return;
+        [paradas[i], paradas[destino]] = [paradas[destino], paradas[i]];
+        listar({parada: paradas[destino], alvo: passo < 0 ? '[data-subir]' : '[data-descer]'});
+        const alvo = lista.querySelector(`[data-indice="${destino}"] ${passo < 0 ? '[data-subir]' : '[data-descer]'}`);
+        if (alvo?.disabled) lista.querySelector(`[data-indice="${destino}"] [data-selecionar]`)?.focus();
+        desenhar();
+    }
+
+    if (!bloqueado) {
+        map.on('click', e => {
+            const lat = Number(e.latlng.lat.toFixed(6)), lng = Number(e.latlng.lng.toFixed(6));
+            if (modo === 'reposicionar' && selecionada) {
+                selecionada.lat = lat; selecionada.lng = lng;
+                atualizarCampos(selecionada); definirModo('parada');
+            } else if (modo === 'percurso') {
+                percurso.push([lat, lng]); desenhar(); sincronizar();
             } else {
-                event.preventDefault();
-                mapInstructions.textContent = 'Marque ao menos dois pontos geográficos para definir o percurso.';
-                document.getElementById('route-map').scrollIntoView({behavior: 'smooth', block: 'center'});
+                novaParada(lat, lng);
             }
-        }
-    });
-    refreshMap();
-    window.setTimeout(() => map.invalidateSize(), 0);
+        });
+        document.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => definirModo(b.dataset.modo)));
+        document.getElementById('percurso-desfazer').addEventListener('click', () => { percurso.pop(); desenhar(); sincronizar(); });
+        document.getElementById('percurso-limpar').addEventListener('click', () => { percurso = []; desenhar(); sincronizar(); });
+        document.getElementById('add-stop').addEventListener('click', () => {
+            const p = novaParada();
+            modo = 'reposicionar'; listar({parada: p, alvo: '[name="parada_nome"]'}); orientar();
+        });
+        form.querySelectorAll('input[name="sentido"]').forEach(r => r.addEventListener('change', () => {
+            posicionarEscola(); listar(); desenhar();
+        }));
+        lista.addEventListener('click', e => {
+            const li = e.target.closest('.parada-linha');
+            if (!li) return;
+            const i = Number(li.dataset.indice), p = paradas[i];
+            if (e.target.closest('[data-remover]')) {
+                paradas.splice(i, 1);
+                if (selecionada === p) selecionada = null;
+                if (modo === 'reposicionar') modo = 'parada';
+                listar(); desenhar();
+                (lista.querySelector(`[data-indice="${Math.min(i, paradas.length - 1)}"] [name="parada_nome"]`) || document.getElementById('add-stop')).focus();
+            } else if (e.target.closest('[data-subir]')) mover(i, -1);
+            else if (e.target.closest('[data-descer]')) mover(i, 1);
+            else if (e.target.closest('[data-reposicionar]')) {
+                selecionada = p;
+                definirModo(modo === 'reposicionar' ? 'parada' : 'reposicionar');
+                lista.querySelector(`[data-indice="${i}"] [data-reposicionar]`)?.focus();
+            } else if (e.target.closest('[data-selecionar]')) selecionar(p, true);
+        });
+        lista.addEventListener('input', e => {
+            const li = e.target.closest('.parada-linha');
+            if (!li) return;
+            const p = paradas[Number(li.dataset.indice)];
+            if (e.target.name === 'parada_nome') p.nome = e.target.value;
+            else {
+                const valor = e.target.value.trim() === '' ? null : Number(e.target.value);
+                if (e.target.name === 'parada_latitude') p.lat = valor; else p.lng = valor;
+            }
+            desenhar(); sincronizar();
+        });
+        // Arrastar a linha da lista também reordena.
+        let arrastada = null;
+        lista.addEventListener('dragstart', e => {
+            const li = e.target.closest('.parada-linha');
+            if (!li || e.target.closest('input')) { e.preventDefault(); return; }
+            arrastada = Number(li.dataset.indice); li.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move';
+        });
+        lista.addEventListener('dragover', e => {
+            const li = e.target.closest('.parada-linha');
+            if (arrastada === null || !li || paradas[Number(li.dataset.indice)].escola) return;
+            e.preventDefault();
+            lista.querySelectorAll('.alvo').forEach(item => item.classList.remove('alvo'));
+            li.classList.add('alvo');
+        });
+        lista.addEventListener('drop', e => {
+            const li = e.target.closest('.parada-linha');
+            if (arrastada === null || !li) return;
+            e.preventDefault();
+            const destino = Number(li.dataset.indice);
+            if (!paradas[destino].escola) {
+                const [item] = paradas.splice(arrastada, 1);
+                paradas.splice(destino, 0, item);
+            }
+            arrastada = null; listar(); desenhar();
+        });
+        lista.addEventListener('dragend', () => { arrastada = null; lista.querySelectorAll('.arrastando, .alvo').forEach(item => item.classList.remove('arrastando', 'alvo')); });
+
+        form.addEventListener('submit', e => {
+            const semLocal = paradas.findIndex(p => !valida(p));
+            const erro = !sentido() ? 'Escolha o sentido do trajeto.'
+                : paradas.length < 2 ? 'Marque ao menos duas paradas no mapa.'
+                : semLocal >= 0 ? `A parada ${semLocal + 1} ainda não tem local no mapa.`
+                : paradas.some(p => !p.nome.trim()) ? 'Dê um nome a todas as paradas.' : '';
+            if (!erro) return;
+            e.preventDefault();
+            instrucoes.textContent = erro;
+            instrucoes.classList.replace('text-blue-900', 'text-red-800');
+            instrucoes.classList.replace('bg-blue-50/60', 'bg-red-50');
+            setTimeout(() => { instrucoes.classList.replace('text-red-800', 'text-blue-900'); instrucoes.classList.replace('bg-red-50', 'bg-blue-50/60'); }, 4000);
+            if (semLocal >= 0) selecionar(paradas[semLocal]);
+            instrucoes.scrollIntoView({behavior: 'smooth', block: 'center'});
+        });
+    }
+
+    definirModo('parada');
+    const tudo = [...paradas.filter(valida).map(p => [p.lat, p.lng]), ...percurso];
+    if (tudo.length > 1) map.fitBounds(tudo, {padding: [50, 50], maxZoom: 16});
+    else if (tudo.length === 1) map.setView(tudo[0], 16);
+    new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById('route-map'));
 })();
 </script>
 {% endblock %}

@@ -345,25 +345,38 @@ class GestaoProgramacaoTransporteTests(TestCase):
 
         painel = self.client.get(reverse('painel_gestao_transporte'))
         formulario = self.client.get(reverse('nova_rota_planejada'))
+        escola = (float(self.parada_d.latitude), float(self.parada_d.longitude))
+        voltar = f"{reverse('painel_gestao_transporte')}?aba=trajetos&q=parques"
+        # A ida precisa terminar na instituição: o formulário volta preenchido com o erro.
+        fora = self.client.post(reverse('nova_rota_planejada'), {
+            'nome': 'Rota dos parques', 'sentido': 'ida', 'voltar': voltar,
+            'parada_nome': ['Portão', 'Praça'],
+            'parada_latitude': ['-23.40', '-23.41'], 'parada_longitude': ['-46.50', '-46.51'],
+        })
         response = self.client.post(reverse('nova_rota_planejada'), {
             'nome': 'Rota dos parques',
             'sentido': 'ida',
+            'voltar': voltar,
             'parada_nome': ['Portão', 'Escola'],
-            'parada_latitude': ['-23.50', '-23.51'],
-            'parada_longitude': ['-46.60', '-46.61'],
-            'trajeto': json.dumps([[-23.50, -46.60], [-23.505, -46.605], [-23.51, -46.61]]),
+            'parada_latitude': ['-23.50', str(escola[0])],
+            'parada_longitude': ['-46.60', str(escola[1])],
+            'trajeto': json.dumps([[-23.50, -46.60], [-23.505, -46.605], list(escola)]),
         })
 
         self.assertEqual(painel.status_code, 200)
         self.assertContains(painel, 'Gestão do transporte')
         self.assertEqual(formulario.status_code, 200)
         self.assertContains(formulario, 'route-map')
-        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertEqual(formulario.context["escola"]["nome"], self.parada_d.nome)
+        self.assertEqual(fora.status_code, 200)
+        self.assertContains(fora, 'O trajeto de ida precisa terminar na instituição.')
+        self.assertEqual(fora.context['valores']['paradas'][1]['nome'], 'Praça')
+        self.assertRedirects(response, voltar, fetch_redirect_response=False)
         rota_criada = RotaPlanejada.objects.get(nome='Rota dos parques')
         self.assertEqual(rota_criada.paradas.count(), 2)
         self.assertEqual(len(rota_criada.trajeto), 3)
 
-    def test_instituicao_pode_vincular_aluno_aprovado_ja_existente(self):
+    def test_reservas_do_aluno_sao_editadas_no_montador_e_substituem_as_antigas(self):
         dia = timezone.localdate().weekday()
         self.programacao.dias_semana = [dia]
         self.programacao.save(update_fields=['dias_semana'])
@@ -391,20 +404,31 @@ class GestaoProgramacaoTransporteTests(TestCase):
                 'ponto_desembarque_id': parada_fim.pk,
             },
         ]
+        antiga = self.criar_vinculo(self.aluno_a, self.parada_b, self.parada_c, dia_semana=dia)
         self.client.force_login(self.instituicao)
+        url = reverse('editar_reservas_aluno', args=(self.aluno_a.pk,))
+        voltar = f"{reverse('painel_gestao_transporte')}?aba=alunos&q=Ana&pagina=2"
 
-        pagina = self.client.get(reverse('vincular_aluno_transporte'))
-        response = self.client.post(reverse('vincular_aluno_transporte'), {
-            'aluno': self.aluno_a.pk,
+        pagina = self.client.get(url, {'voltar': voltar})
+        response = self.client.post(url, {
             'turno_estudo': 'manha',
             'vinculos_transporte': json.dumps(dados),
+            'voltar': voltar,
         })
 
         self.assertEqual(pagina.status_code, 200)
-        self.assertContains(pagina, 'Vincular aluno ao transporte')
-        self.assertRedirects(response, reverse('painel_gestao_transporte'))
+        self.assertContains(pagina, 'Reservas de transporte')
+        # O montador abre com a reserva atual: o ponto de ida é o embarque dela.
+        self.assertEqual(pagina.context['pedido']['ida']['nome'], self.parada_b.nome)
+        self.assertEqual(pagina.context['pedido']['linhas'], {'ida': self.programacao.pk})
+        self.assertRedirects(response, voltar, fetch_redirect_response=False)
+        antiga.refresh_from_db()
+        self.assertFalse(antiga.ativo)
         self.assertEqual(self.aluno_a.vinculos_transporte.filter(ativo=True).count(), 2)
         self.assertEqual(self.aluno_a.veiculos.count(), 1)
+        # Endereço de volta de outro site é ignorado.
+        externo = self.client.get(url, {'voltar': 'https://exemplo.com/'})
+        self.assertEqual(externo.context['voltar'], f"{reverse('painel_gestao_transporte')}?aba=alunos")
 
     def test_revisao_e_encerramento_automatico_concluem_a_viagem(self):
         def iniciar_viagem(dia):
@@ -451,20 +475,37 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.assertEqual([item.nome for item in busca.context['pagina']], ['Trajeto 11'])
         self.assertNotContains(primeira, 'Salvar viagem extra')
 
-    def test_reservas_do_aluno_sao_carregadas_sob_demanda(self):
-        self.veiculo.alunos_autorizados.add(self.aluno_a)
+    def test_aba_de_reservas_abre_a_tela_de_edicao_sem_vincular_nem_filtro_sem_vinculo(self):
         self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=0)
-        url = reverse('vinculos_do_aluno', args=(self.aluno_a.pk,))
+        url = reverse('editar_reservas_aluno', args=(self.aluno_a.pk,))
 
         self.client.force_login(self.instituicao)
         lista = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'alunos'})
-        detalhe = self.client.get(url)
 
-        self.assertContains(lista, url)
-        self.assertNotContains(lista, 'ponto_embarque')
-        self.assertContains(detalhe, 'ponto_embarque')
+        self.assertContains(lista, f'href="{url}" data-voltar')
+        self.assertNotContains(lista, 'Vincular')
+        self.assertNotContains(lista, 'sem_vinculo')
+        self.assertNotContains(lista, '<div data-filtros')
         self.client.force_login(self.motorista_usuario)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertRedirects(self.client.get(url), reverse('home'), fetch_redirect_response=False)
+
+    def test_reservas_viram_pedido_com_excecoes_por_dia(self):
+        from transporte.pedidos import pedido_das_reservas
+        self.programacao.dias_semana = [0, 1, 2]
+        self.programacao.save(update_fields=['dias_semana'])
+        for dia, embarque in ((0, self.parada_a), (1, self.parada_a), (2, self.parada_b)):
+            self.criar_vinculo(self.aluno_a, embarque, self.parada_c, dia_semana=dia)
+
+        pedido = pedido_das_reservas(self.aluno_a.vinculos_transporte.filter(ativo=True).select_related(
+            'programacao__rota', 'ponto_embarque', 'ponto_desembarque',
+        ))
+
+        self.assertEqual(pedido['dias'], [0, 1, 2])
+        self.assertEqual(pedido['ida']['nome'], self.parada_a.nome)
+        self.assertIsNone(pedido['volta'])
+        self.assertEqual(pedido['excecoes'], {'2-ida': {
+            'nome': self.parada_b.nome, 'lat': float(self.parada_b.latitude), 'lng': float(self.parada_b.longitude),
+        }})
 
     def test_contador_de_viagens_ignora_as_demonstracoes_encerradas_como_a_lista(self):
         from transporte.simulacao import MARCA
@@ -528,6 +569,26 @@ class GestaoProgramacaoTransporteTests(TestCase):
 
         self.assertEqual(list(por_placa.context['pagina']), [self.aluno_a])
         self.assertIn(self.aluno_b, list(por_responsavel.context['pagina']))
+
+    def test_parcial_traz_so_a_parte_que_muda_e_a_busca_tem_um_unico_limpar(self):
+        self.criar_vinculo(self.aluno_a, self.parada_a, self.parada_c, dia_semana=0)
+        self.client.force_login(self.instituicao)
+        url = reverse('painel_gestao_transporte')
+
+        parcial = self.client.get(url, {'aba': 'alunos', 'q': self.aluno_a.nome, 'parcial': '1'})
+        inteira = self.client.get(url, {'aba': 'alunos', 'q': self.aluno_a.nome})
+
+        self.assertTemplateUsed(parcial, 'transporte/gestao/_conteudo.html')
+        self.assertTemplateNotUsed(parcial, 'base.html')
+        self.assertEqual(list(parcial.context['pagina']), [self.aluno_a])
+        self.assertContains(parcial, 'id="gestao-lista"')
+        self.assertNotContains(parcial, 'id="gestao-dinamico"')
+        self.assertContains(inteira, 'id="gestao-dinamico"')
+        html = inteira.content.decode()
+        # Campo de texto comum com um único botão de limpar; sem o botão "Buscar".
+        self.assertIn('id="busca-gestao" type="text"', html)
+        self.assertEqual(html.count('<button type="button" data-limpar-busca'), 1)
+        self.assertNotIn('>Buscar</button>', html)
 
     def test_desativar_mostra_o_impacto_e_bloqueia_com_alunos_reservados(self):
         hoje = timezone.localdate()
@@ -684,6 +745,42 @@ class GestaoProgramacaoTransporteTests(TestCase):
             ocorrencia.justificativa, 'Desvio autorizado por bloqueio viário.',
         )
 
+    def test_ocorrencia_de_ponto_compara_previsto_e_real_e_abre_destacada_no_mapa(self):
+        viagem = Viagem.objects.create(
+            programacao=self.programacao, data=timezone.localdate(), horario_saida=time(7, 0),
+        )
+        execucao = Rota.objects.create(
+            veiculo=self.veiculo, motorista=self.motorista, viagem=viagem, inicio=timezone.now(), ativa=False,
+            fim=timezone.now(),
+        )
+        ocorrencia = OcorrenciaTransporte.objects.create(
+            viagem=viagem, aluno=self.aluno_a, tipo=OcorrenciaTransporte.TIPO_DESEMBARQUE_DIVERGENTE,
+            parada_prevista=self.parada_a, parada_detectada=self.parada_b,
+            latitude=self.parada_b.latitude, longitude=self.parada_b.longitude, alerta_instituicao=True,
+        )
+        self.client.force_login(self.instituicao)
+
+        lista = self.client.get(reverse('painel_gestao_transporte'), {'aba': 'ocorrencias'})
+        self.assertContains(lista, 'Desembarque em ponto diferente do previsto')
+        self.assertContains(lista, 'Desembarque previsto')
+        self.assertContains(lista, f'Ponto {self.parada_a.ordem}: </span>{self.parada_a.nome}')
+        self.assertContains(lista, f'Ponto {self.parada_b.ordem}: </span>{self.parada_b.nome}')
+        self.assertContains(lista, 'do ponto previsto')
+        self.assertContains(lista, f'?rota={execucao.pk}&amp;ocorrencia={ocorrencia.pk}')
+        self.assertContains(lista, 'Marcar como lida')
+
+        dados = self.client.get(
+            reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': execucao.pk, 'ocorrencia': ocorrencia.pk},
+        ).json()['ocorrencia']
+        self.assertEqual(dados['prevista']['id'], self.parada_a.pk)
+        self.assertEqual(dados['detectada']['id'], self.parada_b.pk)
+        self.assertTrue(dados['distancia'])
+        # Ocorrência de outra viagem não é mostrada nesta.
+        outra = self.client.get(
+            reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': execucao.pk, 'ocorrencia': ocorrencia.pk + 99},
+        ).json()
+        self.assertIsNone(outra['ocorrencia'])
+
     def test_reconhecimento_registra_divergencia_e_alerta_na_terceira_ocorrencia(self):
         dia = timezone.localdate().weekday()
         self.programacao.dias_semana = [dia]
@@ -724,9 +821,15 @@ class GestaoProgramacaoTransporteTests(TestCase):
                 )
 
         ocorrencias = OcorrenciaTransporte.objects.filter(
-            viagem=viagem, tipo=OcorrenciaTransporte.TIPO_PONTO_DIVERGENTE,
-        ).order_by('criada_em')
+            viagem=viagem, tipo__in=OcorrenciaTransporte.TIPOS_PONTO,
+        ).order_by('criada_em', 'pk')
         self.assertEqual(ocorrencias.count(), 3)
+        # Cada passagem pela câmera alterna embarque e desembarque, e o tipo acompanha.
+        self.assertEqual(
+            [ocorrencia.tipo for ocorrencia in ocorrencias],
+            ['embarque_divergente', 'desembarque_divergente', 'embarque_divergente'],
+        )
+        self.assertEqual(ocorrencias[1].parada_prevista, self.parada_c)
         self.assertEqual(ocorrencias.first().parada_prevista, self.parada_a)
         self.assertEqual(ocorrencias.first().parada_detectada, self.parada_b)
         self.assertFalse(ocorrencias[1].alerta_instituicao)

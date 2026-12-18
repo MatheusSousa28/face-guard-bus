@@ -1217,7 +1217,9 @@ class GerenciamentoUsuariosTests(TestCase):
             })
         self.assertEqual(response.status_code, 201, response.content)
         aluno = Aluno.objects.get(nome='Nova Criança')
-        self.assertTrue(aluno.is_aprovado)
+        # Nasce pendente e segue para a análise, onde o transporte é definido.
+        self.assertFalse(aluno.is_aprovado)
+        self.assertEqual(response.json()['proximo'], reverse('analisar_aluno_pendente', args=[aluno.pk]))
         self.assertTrue(aluno.termo_consentimento)
         codificar.assert_called_once()
         self.assertTrue(aluno.foto_perfil.name.startswith('perfil_alunos/'))

@@ -4,7 +4,7 @@ A escola não é cadastrada: é a última parada da ida e a primeira da volta.
 """
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import cos, hypot, radians
 
 from django.core.exceptions import ValidationError
@@ -37,13 +37,17 @@ def _distancia(a, b):
     return 6_371_000 * hypot(x, radians(b[0] - a[0]))
 
 
-def _ocupacao(programacoes):
+def _ocupacao(programacoes, ignorar_aluno=None):
     """Alunos por dia e trecho de cada programação, com uma única consulta."""
     reservas = defaultdict(list)
-    for item in VinculoTransporte.objects.filter(
+    ocupadas = VinculoTransporte.objects.filter(
         programacao__in=programacoes, ativo=True,
         aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
-    ).values_list('programacao_id', 'dia_semana', 'ponto_embarque__ordem', 'ponto_desembarque__ordem'):
+    )
+    # Ao editar as reservas de um aluno, os lugares dele não contam como ocupados.
+    if ignorar_aluno is not None:
+        ocupadas = ocupadas.exclude(aluno=ignorar_aluno)
+    for item in ocupadas.values_list('programacao_id', 'dia_semana', 'ponto_embarque__ordem', 'ponto_desembarque__ordem'):
         reservas[item[0], item[1]].append(item[2:])
     resultado = {}
     for programacao in programacoes:
@@ -58,10 +62,10 @@ def _ocupacao(programacoes):
     return resultado
 
 
-def montar_opcoes(com_vagas=True):
+def montar_opcoes(com_vagas=True, ignorar_aluno=None):
     """Dados do montador de transporte. Sem vagas, não expõe ônibus nem lotação ao responsável."""
     programacoes = list(programacoes_disponiveis())
-    ocupacao = _ocupacao(programacoes) if com_vagas else {}
+    ocupacao = _ocupacao(programacoes, ignorar_aluno) if com_vagas else {}
     pontos, dados, trajetos = [], [], {}
     for programacao in programacoes:
         paradas = list(programacao.rota.paradas.all())
@@ -108,6 +112,33 @@ def montar_opcoes(com_vagas=True):
     return {'programacoes': dados, 'pontos': pontos, 'trajetos': trajetos}
 
 
+def local_da_escola(ignorar_rota=None):
+    """Local da escola: o fim dos trajetos de ida e o começo dos de volta.
+
+    A instituição não guarda endereço; o ponto em que mais trajetos encostam (num raio de
+    MESMO_PONTO_METROS) é a escola. Sem trajetos, devolve None.
+    """
+    from .models import RotaPlanejada
+    pontas = []
+    rotas = RotaPlanejada.objects.prefetch_related('paradas')
+    if ignorar_rota is not None:
+        rotas = rotas.exclude(pk=ignorar_rota.pk)
+    for rota in rotas:
+        paradas = list(rota.paradas.all())
+        if len(paradas) >= 2:
+            pontas.append(paradas[-1] if rota.sentido == 'ida' else paradas[0])
+    if not pontas:
+        return None
+    posicoes = [(float(p.latitude), float(p.longitude)) for p in pontas]
+    melhor = max(range(len(pontas)), key=lambda i: sum(
+        _distancia(posicoes[i], outra) <= MESMO_PONTO_METROS for outra in posicoes
+    ))
+    return {'nome': pontas[melhor].nome, 'lat': posicoes[melhor][0], 'lng': posicoes[melhor][1]}
+
+
+distancia_metros = _distancia
+
+
 def _pontos_do_aluno(programacao):
     """Paradas em que o aluno pode subir ou descer: todas menos a escola."""
     paradas = list(programacao.rota.paradas.all())
@@ -124,6 +155,36 @@ def _passa_perto(programacao, parada):
         _distancia(posicao, (float(p.latitude), float(p.longitude))) <= MESMO_PONTO_METROS
         for p in _pontos_do_aluno(programacao)
     )
+
+
+def pedido_das_reservas(vinculos):
+    """Converte as reservas ativas no formato do montador, para editá-las como na aprovação.
+
+    O ponto e a linha mais usados de cada sentido viram o padrão; os dias diferentes
+    ficam como exceções (outro ponto, ou 'nao' quando o aluno não usa o ônibus).
+    """
+    vinculos = list(vinculos)
+    if not vinculos:
+        return None
+    dias = sorted({vinculo.dia_semana for vinculo in vinculos})
+    pedido = {'dias': dias, 'ida': None, 'volta': None, 'linhas': {}, 'excecoes': {}}
+    for sentido in ('ida', 'volta'):
+        do_sentido = [v for v in vinculos if v.programacao.rota.sentido == sentido]
+        if not do_sentido:
+            continue
+        # Na ida o aluno sobe no ponto dele; na volta, desce nele.
+        ponto = (lambda v: v.ponto_embarque) if sentido == 'ida' else (lambda v: v.ponto_desembarque)
+        principal = Counter(ponto(v).pk for v in do_sentido).most_common(1)[0][0]
+        pedido[sentido] = _local(next(ponto(v) for v in do_sentido if ponto(v).pk == principal))
+        pedido['linhas'][sentido] = Counter(v.programacao_id for v in do_sentido).most_common(1)[0][0]
+        por_dia = {v.dia_semana: v for v in do_sentido}
+        for dia in dias:
+            vinculo = por_dia.get(dia)
+            if vinculo is None:
+                pedido['excecoes'][f'{dia}-{sentido}'] = 'nao'
+            elif ponto(vinculo).pk != principal:
+                pedido['excecoes'][f'{dia}-{sentido}'] = _local(ponto(vinculo))
+    return pedido
 
 
 def ler_pedido(dados):

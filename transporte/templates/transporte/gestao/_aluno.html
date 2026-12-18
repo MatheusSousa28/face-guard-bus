@@ -4,13 +4,10 @@
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 class="truncate font-bold text-gray-900">{{ aluno.nome }}</h2>
-            {% if not aluno.vinculos_ativos %}<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Sem vínculo</span>{% endif %}
+            {% if not aluno.vinculos_ativos %}<span class="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Sem transporte definido</span>{% endif %}
         </div>
         <p class="mt-1 flex min-w-0 items-center gap-1 text-sm text-gray-600"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-route"/></svg><span class="truncate">{% if aluno.vinculos_ativos %}{% regroup aluno.vinculos_ativos|dictsort:"programacao_id" by programacao as grupos %}{% for grupo in grupos %}{{ grupo.grouper.rota.nome }} ({{ grupo.grouper.veiculo.placa }}){% if not forloop.last %} · {% endif %}{% endfor %}{% else %}Nenhuma viagem reservada{% endif %}</span></p>
     </div>
-    {% if aluno.vinculos_ativos %}
-    <button type="button" data-abrir data-url="{% url 'vinculos_do_aluno' aluno.pk %}" data-titulo="{{ aluno.nome }}" data-sub="Reservas de transporte" title="Editar reservas" aria-label="Editar reservas de {{ aluno.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></button>
-    {% else %}
-    <a href="{% url 'vincular_aluno_transporte' %}?aluno={{ aluno.pk }}" title="Vincular ao transporte" aria-label="Vincular {{ aluno.nome }} ao transporte" class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 text-sm font-bold text-white transition hover:bg-blue-700"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-plus"/></svg><span class="hidden sm:inline">Vincular</span></a>
-    {% endif %}
+    {# Abre a tela de reservas, a mesma da aprovação; ao salvar, volta para esta lista como estava. #}
+    <a href="{% url 'editar_reservas_aluno' aluno.pk %}" data-voltar title="Editar reservas" aria-label="Editar reservas de {{ aluno.nome }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {% if aluno.vinculos_ativos %}border border-blue-200 text-blue-700 hover:bg-blue-50{% else %}bg-blue-600 text-white hover:bg-blue-700{% endif %} transition"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>
 </li>

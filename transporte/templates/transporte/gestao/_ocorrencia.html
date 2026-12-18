@@ -1,6 +1,6 @@
 {% with programacao=ocorrencia.viagem.programacao pendente=ocorrencia.alerta_instituicao %}
 <li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5">
-    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'face_desconhecida' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'face_desconhecida' %}i-camera{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% else %}i-pin{% endif %}"/></svg></span>
+    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'face_desconhecida' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'face_desconhecida' %}i-camera{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% elif ocorrencia.tipo == 'embarque_divergente' %}i-user-plus{% else %}i-user-minus{% endif %}"/></svg></span>
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 class="truncate font-bold text-gray-900">{{ ocorrencia.get_tipo_display }}</h2>
@@ -18,21 +18,32 @@
         <dl class="grid grid-cols-2 gap-4">
             <div class="col-span-2"><dt class="text-xs text-gray-500">Viagem</dt><dd class="text-sm font-semibold text-gray-900">{{ programacao.rota.nome }} · {{ programacao.rota.get_sentido_display }} · {{ ocorrencia.viagem.horario_saida|time:'H:i' }}</dd></div>
             <div><dt class="text-xs text-gray-500">Registrada em</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.criada_em|date:'d/m/Y H:i' }}</dd></div>
-            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="font-mono text-sm font-semibold text-gray-900">{{ programacao.veiculo.placa }}</dd></div>
+            <div><dt class="text-xs text-gray-500">Ônibus</dt><dd class="text-sm font-semibold text-gray-900"><span class="font-mono">{{ programacao.veiculo.placa }}</span> · {{ programacao.veiculo.modelo }}</dd></div>
             {% if ocorrencia.aluno %}<div class="col-span-2"><dt class="text-xs text-gray-500">Aluno</dt><dd class="text-sm font-semibold text-gray-900">{{ ocorrencia.aluno.nome }}</dd></div>{% endif %}
         </dl>
-        {% if ocorrencia.tipo == 'ponto_divergente' %}
-        <div class="grid grid-cols-2 gap-2 text-sm">
-            <div class="rounded-xl bg-gray-50 p-3"><p class="text-xs text-gray-500">Ponto previsto</p><p class="font-semibold text-gray-900">{{ ocorrencia.parada_prevista.nome|default:'Ponto não registrado' }}</p></div>
-            <div class="rounded-xl bg-amber-50 p-3"><p class="text-xs text-amber-800">Ponto detectado</p><p class="font-semibold text-amber-950">{{ ocorrencia.parada_detectada.nome|default:'Fora das paradas cadastradas' }}</p></div>
-        </div>
+        {% if ocorrencia.tipo == 'embarque_divergente' or ocorrencia.tipo == 'desembarque_divergente' %}
+        {# Previsto e real lado a lado; o número do ponto e a distância deixam a diferença explícita. #}
+        <section aria-label="Comparação entre o ponto previsto e o real" class="space-y-2 text-sm">
+            <div class="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-3">
+                <span aria-hidden="true" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-700 text-xs font-bold text-white">{{ ocorrencia.parada_prevista.ordem|default:'?' }}</span>
+                <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-green-800">{% if ocorrencia.tipo == 'embarque_divergente' %}Embarque previsto{% else %}Desembarque previsto{% endif %}</p>
+                <p class="font-semibold text-gray-900">{% if ocorrencia.parada_prevista %}<span class="sr-only">Ponto {{ ocorrencia.parada_prevista.ordem }}: </span>{{ ocorrencia.parada_prevista.nome }}{% else %}Ponto previsto não registrado{% endif %}</p></div>
+            </div>
+            <div class="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3">
+                <span aria-hidden="true" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-600 text-xs font-bold text-white">{% if ocorrencia.parada_detectada and not ocorrencia.mesmo_ponto %}{{ ocorrencia.parada_detectada.ordem }}{% else %}<svg class="h-4 w-4" aria-hidden="true"><use href="#i-alert"/></svg>{% endif %}</span>
+                <div class="min-w-0"><p class="text-xs font-bold uppercase tracking-wide text-red-800">{% if ocorrencia.tipo == 'embarque_divergente' %}Embarcou em{% else %}Desembarcou em{% endif %}</p>
+                <p class="font-semibold text-gray-900">{% if ocorrencia.parada_detectada and not ocorrencia.mesmo_ponto %}<span class="sr-only">Ponto {{ ocorrencia.parada_detectada.ordem }}: </span>{{ ocorrencia.parada_detectada.nome }}{% elif ocorrencia.distancia_texto %}Fora dos pontos do trajeto{% else %}Local não registrado{% endif %}</p>
+                {% if ocorrencia.distancia_texto %}<p class="mt-0.5 font-semibold text-red-800">A {{ ocorrencia.distancia_texto }} do ponto previsto</p>{% elif not ocorrencia.parada_detectada %}<p class="mt-0.5 text-gray-600">Não havia posição do GPS no momento da câmera.</p>{% endif %}</div>
+            </div>
+        </section>
         {% endif %}
         <div class="rounded-xl p-3 text-sm {% if ocorrencia.justificativa %}border border-green-100 bg-green-50 text-green-900{% else %}bg-gray-50 text-gray-600{% endif %}">
             <p class="text-xs font-semibold uppercase tracking-wide">Justificativa do motorista</p>
             <p class="mt-1">{% if ocorrencia.justificativa %}{{ ocorrencia.justificativa }}{% else %}O motorista ainda não justificou.{% endif %}</p>
         </div>
-        {% if ocorrencia.viagem.execucao %}<a href="{% url 'mapa_unificado' %}?rota={{ ocorrencia.viagem.execucao.pk }}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Ver a viagem no mapa</a>{% endif %}
-        {% if pendente and not ocorrencia.instituicao_vista %}<button type="button" data-marcar-vista="{% url 'marcar_ocorrencia_transporte_vista' ocorrencia.pk %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-green-700 disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check"/></svg>Marcar como vista</button>{% endif %}
+        {% if ocorrencia.viagem.execucao %}<a href="{% url 'mapa_unificado' %}?rota={{ ocorrencia.viagem.execucao.pk }}&amp;ocorrencia={{ ocorrencia.pk }}" data-voltar class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Ver a viagem no mapa</a>
+        {% else %}<p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">A viagem ainda não começou, então não há trajeto para mostrar no mapa.</p>{% endif %}
+        {% if pendente and not ocorrencia.instituicao_vista %}<button type="button" data-marcar-vista="{% url 'marcar_ocorrencia_transporte_vista' ocorrencia.pk %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-green-700 disabled:opacity-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check"/></svg>Marcar como lida</button>{% endif %}
     </template>
 </li>
 {% endwith %}
