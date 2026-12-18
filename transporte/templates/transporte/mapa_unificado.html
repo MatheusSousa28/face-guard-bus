@@ -59,9 +59,9 @@
         {% endif %}
     </div>
     {% if user.instituicao or user.is_superuser %}
-    <div id="aviso-pendentes" class="mb-5 hidden flex-wrap items-center gap-3 rounded-2xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 p-4 shadow-sm" role="status">
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-700 shadow-sm" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
-        <div class="min-w-0 flex-1 basis-48"><p data-aviso-titulo class="font-bold text-gray-900"></p><p class="text-xs text-gray-600">Viagens interrompidas aguardam a sua verificação.</p></div>
+    <div id="aviso-pendentes" class="mb-5 hidden flex-wrap items-center gap-3 rounded-2xl border border-amber-300 border-l-4 border-l-amber-500 bg-amber-50 p-4 shadow-sm" role="alert">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
+        <div class="min-w-0 flex-1 basis-48"><p data-aviso-titulo class="font-bold text-gray-900"></p><p class="text-xs text-gray-700">Viagens interrompidas não aparecem no acompanhamento. Verifique os alunos e encerre cada uma na tela de revisões.</p></div>
         <a href="{% url 'revisoes_viagens' %}" class="rounded-lg bg-amber-800 px-4 py-2 text-sm font-bold text-white transition hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">Revisar agora</a>
     </div>
     {% endif %}
@@ -93,9 +93,9 @@
                                 <p class="mb-2 font-bold text-slate-900">Como as situações são definidas</p>
                                 <p><strong>Em andamento:</strong> viagem ativa que ainda não foi interrompida. Pode estar com GPS recente ou temporariamente sem sinal.</p>
                                 <p class="mt-2"><strong>Sem sinal:</strong> viagem ativa sem uma posição GPS nos últimos 90 segundos.</p>
-                                <p class="mt-2"><strong>Interrompida:</strong> sem posição GPS por 15 minutos; se nunca recebeu GPS, a contagem começa no início da viagem.</p>
-                                <p class="mt-2"><strong>Encerrada automaticamente:</strong> viagem interrompida sem alunos a bordo, fechada pelo sistema.</p>
-                                <p class="mt-2"><strong>Revisada:</strong> viagem interrompida que a instituição verificou e encerrou.</p>
+                                {% if not user.instituicao and not user.is_superuser %}<p class="mt-2"><strong>Interrompida:</strong> sem posição GPS por 15 minutos; se nunca recebeu GPS, a contagem começa no início da viagem.</p>
+                                <p class="mt-2"><strong>Encerrada pelo sistema:</strong> viagem interrompida sem alunos a bordo, fechada pelo sistema.</p>
+                                <p class="mt-2"><strong>Verificada pela escola:</strong> viagem interrompida em que a escola verificou a situação dos alunos e encerrou a viagem.</p>{% else %}<p class="mt-2">Viagens interrompidas, revisadas ou encerradas pelo sistema ficam na tela de revisões.</p>{% endif %}
                                 <p class="mt-2"><strong>Concluída:</strong> viagem encerrada normalmente, sem interrupção por falta de GPS.</p>
                             </div>
                         </details>
@@ -105,7 +105,6 @@
                             <option value="">Todas as situações</option>
                             <option value="andamento">Em andamento</option>
                             <option value="sem_sinal">Sem sinal</option>
-                            <option value="interrompida">Interrompida</option>
                         </select>
                         <button id="filtro-situacao-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="situacao-label filtro-situacao-valor" class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-left text-sm text-slate-700 outline-none transition focus-visible:ring-2 focus-visible:ring-slate-300">
                             <span id="filtro-situacao-valor">Todas as situações</span>
@@ -210,6 +209,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const filterApi = new URL('{% url "api_filtros_monitoramento" %}', location.origin);
     const positionApiTemplate = '{% url "api_posicao_rota" 0 %}';
     const reviewsPage = '{% url "revisoes_viagens" %}';
+    // A instituição revisa as interrompidas em outra tela; aqui elas não aparecem.
+    const reviewsElsewhere = {% if user.instituicao or user.is_superuser %}true{% else %}false{% endif %};
     const reviewsApi = new URL('{% url "api_revisoes" %}', location.origin);
     const isInstitution = {% if user.instituicao or user.is_superuser %}true{% else %}false{% endif %};
     const mapa = L.map('mapa-frota').setView([-15.7801, -47.9292], 12);
@@ -466,11 +467,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Esboços animados exibidos enquanto cada parte da tela carrega.
     const statSkeleton=()=>`<article class="rounded-2xl border border-gray-200 border-b-4 border-b-slate-200 bg-white p-4 shadow-sm"><div class="flex items-center justify-between gap-2"><span class="esboco h-3 w-24"></span><span class="esboco h-9 w-9 rounded-xl"></span></div><span class="esboco mt-3 h-7 w-14"></span></article>`;
     const cardSkeleton=()=>`<div class="flex items-center gap-3 rounded-xl border-2 border-gray-100 bg-white p-3"><span class="esboco h-12 w-12 shrink-0 rounded-xl"></span><span class="min-w-0 flex-1 space-y-2"><span class="esboco h-3.5 w-3/4"></span><span class="esboco h-3 w-1/3"></span><span class="esboco h-3 w-1/2"></span></span></div>`;
+    const historyGrid=reviewsElsewhere?'mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:mx-auto xl:w-2/3':'mb-5 grid grid-cols-2 gap-3 md:grid-cols-5 xl:mx-auto xl:w-5/6';
     function showStatsLoading() {
         const historical=tab==='historico';
-        $('indicadores').className=`esboco-onda ${historical?'mb-5 grid grid-cols-2 gap-3 md:grid-cols-5 xl:mx-auto xl:w-5/6':'mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6'}`;
+        $('indicadores').className=`esboco-onda ${historical?historyGrid:'mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6'}`;
         $('indicadores').setAttribute('aria-busy','true');
-        $('indicadores').innerHTML=Array.from({length:historical?5:6},statSkeleton).join('');
+        $('indicadores').innerHTML=Array.from({length:historical?(reviewsElsewhere?4:5):6},statSkeleton).join('');
     }
     function showSummaryLoading() {
         const box=$('resumo-viagem');
@@ -541,16 +543,16 @@ document.addEventListener('DOMContentLoaded', () => {
             ['users','Alunos embarcados',payload.resumo?.alunos_abordo ?? '—','#0ea5e9'],
             ['user-plus','Embarques realizados',payload.resumo?.embarques ?? '—','#3b82f6'],
             ['user-minus','Desembarques realizados',payload.resumo?.desembarques ?? '—','#0369a1'],
-            ['alert','Interrompidas / sem sinal',counts.interrupted + counts.noSignal,'#172554']
+            reviewsElsewhere?['alert','Sem sinal',counts.noSignal,'#172554']:['alert','Interrompidas / sem sinal',counts.interrupted + counts.noSignal,'#172554']
         ] : [
             ['compass','Viagens exibidas',payload.total,'#1e3a8a'],
             ['check-circle','Concluídas',payload.resumo?.concluidas ?? '—','#1d4ed8'],
-            ['shield','Revisadas',payload.resumo?.revisadas ?? '—','#172554'],
+            ...(reviewsElsewhere?[]:[['shield','Revisadas',payload.resumo?.revisadas ?? '—','#172554']]),
             ['user-plus','Embarques',payload.resumo?.embarques ?? '—','#3b82f6'],
             ['user-minus','Desembarques',payload.resumo?.desembarques ?? '—','#0369a1']
         ];
         const historical=tab==='historico', fresh=$('indicadores').getAttribute('aria-busy')==='true';
-        $('indicadores').className=`${fresh?'surgir-lista ':''}${historical?'mb-5 grid grid-cols-2 gap-3 md:grid-cols-5 xl:mx-auto xl:w-5/6':'mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6'}`;
+        $('indicadores').className=`${fresh?'surgir-lista ':''}${historical?historyGrid:'mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6'}`;
         $('indicadores').setAttribute('aria-busy','false');
         $('indicadores').innerHTML = stats.map(([icon,name,value,color]) =>
             `<article class="group w-full rounded-2xl border border-gray-200 border-b-4 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" style="border-bottom-color:${color}"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold text-gray-600">${name}</p><span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-slate-700" aria-hidden="true">${ico(icon)}</span></div><p class="mt-2 text-2xl font-bold text-gray-900">${value}</p></article>`
@@ -581,8 +583,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if(semAtivas){$('lista-rotas').innerHTML='';$('mensagem-mapa').textContent='';}
     }
-    const cardStatus=r=>r.revisada?['Revisada','bg-blue-100 text-blue-800']
-        :r.interrompida?[r.ativa?'Interrompida':'Encerrada automaticamente','bg-rose-100 text-rose-800']
+    // Para os responsáveis, os nomes das situações falam a língua da família.
+    const reviewedLabel=reviewsElsewhere?'Revisada':'Verificada pela escola';
+    const autoClosedLabel=reviewsElsewhere?'Encerrada automaticamente':'Encerrada pelo sistema';
+    const cardStatus=r=>r.revisada?[reviewedLabel,'bg-blue-100 text-blue-800']
+        :r.interrompida?[r.ativa?'Interrompida':autoClosedLabel,'bg-rose-100 text-rose-800']
         :r.ativa?[r.gps_status==='atualizado'?'Em andamento':'Sem sinal','bg-emerald-100 text-emerald-800']
         :['Concluída','bg-slate-100 text-slate-700'];
     function updateCardStatus(route) {
@@ -770,11 +775,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }).catch(()=>{});
     }
     function fetchData({append=false,listOnly=false}={}) {
-        if(listOnly)return Promise.all([loadList({append,quiet:true}),tab==='ativas'?loadPendingCount():null]);
+        if(listOnly)return Promise.all([loadList({append,quiet:true}),loadPendingCount()]);
         const jobs=[loadList({append}),loadStats()];
         if(selected)jobs.push(loadRoute());
         else{showNoSelection();jobs.push(loadPositions());}
-        if(tab==='ativas')jobs.push(loadPendingCount());
+        jobs.push(loadPendingCount());
         return Promise.all(jobs);
     }
     function drawVehicles(positions) {
@@ -1141,7 +1146,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderSummary() {
         const box=$('resumo-viagem'), data=lastSelectedRouteData, r=data?.rota;
         if(!r)return;
-        const status=r.revisada?['Revisada','bg-blue-100 text-blue-800']:r.interrompida?[r.ativa?'Interrompida':'Encerrada automaticamente','bg-rose-100 text-rose-800']:r.ativa?['Em andamento','bg-emerald-100 text-emerald-800']:['Concluída','bg-slate-100 text-gray-700'];
+        const status=r.revisada?[reviewedLabel,'bg-blue-100 text-blue-800']:r.interrompida?[r.ativa?'Interrompida':autoClosedLabel,'bg-rose-100 text-rose-800']:r.ativa?['Em andamento','bg-emerald-100 text-emerald-800']:['Concluída','bg-slate-100 text-gray-700'];
         const fact=(icon,label,value)=>`<div class="flex min-w-0 items-center gap-2.5 rounded-xl bg-slate-50 p-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">${ico(icon)}</span><div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wide text-slate-500">${label}</p><p class="break-words text-sm font-semibold text-slate-900">${safe(value)}</p></div></div>`;
         const facts=[fact('user','Motorista',r.motorista)];
         if(r.ativa){
@@ -1329,7 +1334,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if(!review)return '';
         const signature=(verb,fallback)=>review.em?`${verb}${review.por?` por ${safe(review.por)}`:''} em ${safe(review.em)}`:fallback;
         const box=(title,body)=>`<section class="mt-4 rounded-xl border border-blue-100 border-l-4 border-l-blue-700 bg-blue-50/60 p-4"><h3 class="flex items-center gap-2 font-bold text-gray-900">${ico('shield','h-5 w-5 text-blue-700')} ${title}</h3>${body}</section>`;
-        if(review.tipo==='revisao')return box('Revisão da instituição',`<p class="mt-1 text-xs font-semibold text-slate-600">${signature('Revisada','Autor e data não registrados')}</p><p class="mt-2 whitespace-pre-line break-words rounded-lg bg-white p-3 text-sm text-slate-800">${safe(review.observacao||'Sem descrição.')}</p>${reviewImages.length?`<button type="button" data-ver-imagens class="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} Ver ${reviewImages.length===1?'imagem anexada':`${reviewImages.length} imagens anexadas`}</button>`:''}`);
+        if(review.tipo==='revisao')return box(reviewsElsewhere?'Revisão da instituição':'Verificação da escola',`<p class="mt-1 text-xs font-semibold text-slate-600">${signature(reviewsElsewhere?'Revisada':'Verificada pela escola',reviewsElsewhere?'Autor e data não registrados':'Data não registrada')}</p><p class="mt-2 whitespace-pre-line break-words rounded-lg bg-white p-3 text-sm text-slate-800">${safe(review.observacao||'Sem descrição.')}</p>${reviewImages.length?`<button type="button" data-ver-imagens class="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-800">${ico('eye','h-4 w-4')} Ver ${reviewImages.length===1?'imagem anexada':`${reviewImages.length} imagens anexadas`}</button>`:''}`);
+        if(!reviewsElsewhere)return box('Encerrada pelo sistema','<p class="mt-2 text-sm text-slate-800">A viagem perdeu o sinal de GPS e foi encerrada pelo sistema. Nenhum aluno estava a bordo nesse momento.</p>');
         const acknowledged=review.ciente?signature('Ciência registrada','Ciência registrada; autor e data não foram guardados na época.'):'A instituição ainda não registrou ciência.';
         return box('Encerramento automático',`<p class="mt-2 text-sm text-slate-800">Encerrada por falta de GPS; nenhum aluno estava a bordo.</p><p class="mt-1 text-xs font-semibold text-slate-600">${acknowledged}</p>`);
     }
@@ -1826,8 +1832,8 @@ document.addEventListener('DOMContentLoaded', () => {
         $('titulo-lista').textContent=tab==='ativas'?'Viagens em andamento':'Histórico de viagens';
         $('filtros-historico').classList.toggle('hidden',tab!=='historico');
         $('filtro-situacao').innerHTML=tab==='ativas'
-            ? '<option value="">Todas as situações</option><option value="andamento">Em andamento</option><option value="sem_sinal">Sem sinal</option><option value="interrompida">Interrompida</option>'
-            : '<option value="">Todas as situações</option><option value="concluida">Concluída</option><option value="revisada">Revisada</option><option value="encerrada">Encerrada automaticamente</option>';
+            ? `<option value="">Todas as situações</option><option value="andamento">Em andamento</option><option value="sem_sinal">Sem sinal</option>${reviewsElsewhere?'':'<option value="interrompida">Interrompida</option>'}`
+            : `<option value="">Todas as situações</option><option value="concluida">Concluída</option>${reviewsElsewhere?'':'<option value="revisada">Verificada pela escola</option><option value="encerrada">Encerrada pelo sistema</option>'}`;
         $('filtro-situacao').value=statusByTab[tab];
         renderSituationOptions();
         setSituationMenuOpen(false);
@@ -1920,7 +1926,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function updatePendingNotice() {
         const notice=$('aviso-pendentes');
         if(!notice)return;
-        const show=tab==='ativas' && pendingReviews>0, wasHidden=notice.classList.contains('hidden');
+        const show=pendingReviews>0, wasHidden=notice.classList.contains('hidden');
         notice.classList.toggle('hidden',!show);
         notice.classList.toggle('flex',show);
         if(show && wasHidden){notice.classList.remove('surgir');void notice.offsetWidth;notice.classList.add('surgir');}

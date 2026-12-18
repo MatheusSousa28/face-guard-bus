@@ -1,0 +1,225 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-5xl">
+    <header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <h1 class="font-display text-3xl font-bold text-gray-900">Notificações</h1>
+            <p class="mt-1 text-gray-600">Avisos dos últimos 30 dias. Os que aguardam ação continuam aqui até serem resolvidos.</p>
+        </div>
+        <form id="marcar-todas" method="post" action="{% url 'marcar_todas_notificacoes_lidas' %}" data-async-submit="true">
+            {% csrf_token %}
+            <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-800 shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-check-circle"/></svg>Marcar todas como lidas</button>
+        </form>
+    </header>
+
+    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-lista-notificacoes">
+        <h2 id="titulo-lista-notificacoes" class="sr-only">Lista de notificações</h2>
+        <div class="space-y-4 border-b bg-gray-50 p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Exibir">
+                    <button type="button" role="tab" data-exibir="nao_lidas" aria-selected="true" class="rounded-lg px-4 py-2 text-sm font-semibold">Não lidas <span data-contagem="nao_lidas" class="ml-1 rounded-full px-2 py-0.5 text-xs">…</span></button>
+                    <button type="button" role="tab" data-exibir="todas" aria-selected="false" class="rounded-lg px-4 py-2 text-sm font-semibold">Todas <span data-contagem="todas" class="ml-1 rounded-full px-2 py-0.5 text-xs">…</span></button>
+                </div>
+                <fieldset class="flex items-center gap-2">
+                    <legend class="sr-only">Período</legend>
+                    <span class="text-sm font-semibold text-gray-700" aria-hidden="true">Período</span>
+                    <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                        {% for dias in periodos %}
+                        <label class="cursor-pointer">
+                            <input type="radio" name="dias" value="{{ dias }}" class="peer sr-only" {% if forloop.last %}checked{% endif %} data-no-validation-message="true">
+                            <span class="block rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 peer-checked:bg-blue-700 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-700 peer-focus-visible:ring-offset-1">{{ dias }} dias</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_12rem]">
+                <div>
+                    <label for="pesquisa-notificacoes" class="mb-1 block text-sm font-semibold text-gray-700">Pesquisar</label>
+                    <input id="pesquisa-notificacoes" type="search" maxlength="100" data-no-counter="true" placeholder="Aluno, placa ou número da viagem" class="w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm">
+                </div>
+                <div>
+                    <label for="categoria-notificacoes" class="mb-1 block text-sm font-semibold text-gray-700">Tipo</label>
+                    <select id="categoria-notificacoes" class="w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm">
+                        <option value="">Todos os tipos</option>
+                        {% for valor, rotulo in categorias %}<option value="{{ valor }}">{{ rotulo }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="situacao-notificacoes" class="mb-1 block text-sm font-semibold text-gray-700">Situação</label>
+                    <select id="situacao-notificacoes" class="w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm">
+                        <option value="">Todas as situações</option>
+                        <option value="aguardando">{{ rotulo_aguardando }}</option>
+                        <option value="resolvidas">Resolvidas</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <p id="resumo-notificacoes" class="px-4 pt-3 text-sm text-gray-600 sm:px-5" aria-live="polite"></p>
+        <div id="area-notificacoes" class="min-h-[38rem] p-3 sm:p-4 sm:px-5" aria-busy="true">
+            <ul id="lista-notificacoes" class="space-y-3"></ul>
+            <div id="vazio-notificacoes" class="hidden flex-col items-center justify-center py-16 text-center">
+                <span class="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-bell"/></svg></span>
+                <p data-vazio-titulo class="mt-3 font-semibold text-gray-800"></p>
+                <p data-vazio-texto class="mt-1 text-sm text-gray-500"></p>
+            </div>
+        </div>
+        <nav class="flex items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4" aria-label="Páginas das notificações">
+            <button id="notificacoes-anterior" type="button" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
+            <span id="notificacoes-pagina" class="text-sm text-gray-600" aria-live="polite"></span>
+            <button id="notificacoes-proxima" type="button" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-40">Próxima</button>
+        </nav>
+    </section>
+</div>
+
+<script>
+(() => {
+    const API = '{% url "api_notificacoes" %}';
+    const ROTULO_AGUARDANDO = '{{ rotulo_aguardando|escapejs }}';
+    const POR_PAGINA = 10;
+    const $ = id => document.getElementById(id);
+    const csrf = document.querySelector('#marcar-todas [name="csrfmiddlewaretoken"]').value;
+    const seguro = valor => String(valor ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const inicial = new URLSearchParams(location.search);
+    const estado = {
+        exibir: inicial.get('exibir') === 'todas' ? 'todas' : 'nao_lidas',
+        dias: ['7', '15', '30'].includes(inicial.get('dias')) ? inicial.get('dias') : '30',
+        categoria: inicial.get('categoria') || '',
+        situacao: inicial.get('situacao') || '',
+        q: inicial.get('q') || '',
+        pagina: Math.max(1, Number(inicial.get('pagina')) || 1),
+    };
+    $('pesquisa-notificacoes').value = estado.q;
+    $('categoria-notificacoes').value = estado.categoria;
+    $('situacao-notificacoes').value = estado.situacao;
+    document.querySelector(`input[name="dias"][value="${estado.dias}"]`).checked = true;
+
+    const ICONES = {viagens: 'bus', cadastros: 'user-plus', ocorrencias: 'alert'};
+    const CORES = {critico: 'bg-rose-100 text-rose-700', importante: 'bg-amber-100 text-amber-800', informativo: 'bg-blue-100 text-blue-800'};
+    const item = n => {
+        const situacao = n.situacao === 'aguardando'
+            ? `<span class="truncate rounded-full ${n.nivel === 'critico' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'} px-2 py-0.5 text-[11px] font-bold">${ROTULO_AGUARDANDO}</span>`
+            : n.situacao === 'resolvida' ? `<span class="truncate rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">Resolvida${n.resolvida_em ? ` em ${seguro(n.resolvida_em)}` : ''}</span>` : '';
+        // Linhas de altura igual: título e mensagem em uma linha cada (o texto completo fica no title),
+        // para a lista não mudar de tamanho entre as páginas.
+        return `<li data-id="${n.id}" class="rounded-xl border ${n.lida ? 'border-gray-200 bg-white' : 'border-blue-200 bg-blue-50/50'} px-3 py-3 sm:px-4">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${CORES[n.nivel] || CORES.informativo}" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-${ICONES[n.categoria] || 'bell'}"/></svg></span>
+                <div class="min-w-0 flex-1">
+                    <p class="flex min-w-0 items-center gap-2">${n.lida ? '' : '<span class="h-2 w-2 shrink-0 rounded-full bg-blue-600" aria-hidden="true"></span><span class="sr-only">Não lida.</span>'}<span class="truncate ${n.lida ? 'font-semibold text-gray-800' : 'font-bold text-gray-900'}" title="${seguro(n.titulo)}">${seguro(n.titulo)}</span></p>
+                    <p class="truncate text-sm text-gray-600" title="${seguro(n.mensagem)}">${seguro(n.mensagem) || '&nbsp;'}</p>
+                    <p class="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-gray-500"><span class="shrink-0">${seguro(n.categoria_rotulo)} · ${seguro(n.criada_em)}</span><span class="hidden min-w-0 sm:inline-flex">${situacao}</span></p>
+                </div>
+              </div>
+                <div class="flex shrink-0 items-center justify-end gap-1.5">
+                    ${situacao ? `<span class="mr-auto flex shrink-0 sm:hidden">${situacao}</span>` : ''}
+                    ${n.lida ? '' : `<button type="button" data-marcar-lida="${n.id}" class="whitespace-nowrap rounded-lg px-2 py-1.5 text-xs sm:px-3 font-semibold text-blue-800 transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">Marcar como lida</button>`}
+                    <a href="${seguro(n.url)}" class="rounded-lg bg-blue-700 px-3 py-1.5 text-center text-xs font-bold text-white transition hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Abrir</a>
+                </div>
+            </div>
+        </li>`;
+    };
+
+    const parametros = () => {
+        const p = new URLSearchParams();
+        Object.entries(estado).forEach(([chave, valor]) => {
+            const padrao = {exibir: 'nao_lidas', dias: '30', pagina: 1}[chave];
+            if (valor && valor !== padrao) p.set(chave, valor);
+        });
+        return p;
+    };
+    const pintarAbas = contagens => {
+        document.querySelectorAll('[data-exibir]').forEach(botao => {
+            const ativa = botao.dataset.exibir === estado.exibir;
+            botao.setAttribute('aria-selected', String(ativa));
+            botao.className = `rounded-lg px-4 py-2 text-sm font-semibold transition ${ativa ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`;
+            const selo = botao.querySelector('[data-contagem]');
+            selo.className = `ml-1 rounded-full px-2 py-0.5 text-xs ${ativa ? 'bg-white/20' : 'bg-slate-100'}`;
+            if (contagens) selo.textContent = contagens[botao.dataset.exibir];
+        });
+    };
+    let pedido = 0;
+    async function carregar() {
+        const atual = ++pedido;
+        $('area-notificacoes').setAttribute('aria-busy', 'true');
+        history.replaceState(null, '', `${location.pathname}${parametros().toString() ? `?${parametros()}` : ''}`);
+        try {
+            const p = parametros();
+            p.set('exibir', estado.exibir);
+            p.set('dias', estado.dias);
+            const resposta = await fetch(`${API}?${p}`, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            if (!resposta.ok) throw new Error();
+            const dados = await resposta.json();
+            if (atual !== pedido) return;
+            estado.pagina = dados.pagina;
+            pintarAbas(dados.contagens);
+            $('lista-notificacoes').innerHTML = dados.itens.map(item).join('');
+            const vazio = !dados.itens.length;
+            $('vazio-notificacoes').classList.toggle('hidden', !vazio);
+            $('vazio-notificacoes').classList.toggle('flex', vazio);
+            const filtrando = estado.q || estado.categoria || estado.situacao;
+            $('vazio-notificacoes').querySelector('[data-vazio-titulo]').textContent = filtrando
+                ? 'Nenhuma notificação encontrada' : estado.exibir === 'nao_lidas' ? 'Tudo em dia' : 'Nenhuma notificação no período';
+            $('vazio-notificacoes').querySelector('[data-vazio-texto]').textContent = filtrando
+                ? 'Tente outra pesquisa ou outros filtros.' : estado.exibir === 'nao_lidas' ? 'Não há notificações não lidas.' : 'As notificações aparecem aqui por até 30 dias.';
+            $('resumo-notificacoes').textContent = dados.total === 1 ? '1 notificação' : `${dados.total} notificações`;
+            $('notificacoes-pagina').textContent = `Página ${dados.pagina} de ${dados.paginas}`;
+            $('notificacoes-anterior').disabled = dados.pagina <= 1;
+            $('notificacoes-proxima').disabled = dados.pagina >= dados.paginas;
+            $('marcar-todas').querySelector('button').disabled = !dados.nao_lidas_total;
+            window.faceguardAtualizarNotificacoes?.(dados.nao_lidas_total);
+            window.faceguardAlturaDaPagina?.($('area-notificacoes'), $('lista-notificacoes'), POR_PAGINA, 'notificacoes');
+        } catch (_) {
+            if (atual !== pedido) return;
+            $('lista-notificacoes').innerHTML = '<li class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">Não foi possível carregar as notificações. Tente novamente em instantes.</li>';
+        } finally {
+            if (atual === pedido) $('area-notificacoes').setAttribute('aria-busy', 'false');
+        }
+    }
+    const mudar = alteracoes => { Object.assign(estado, alteracoes, {pagina: alteracoes.pagina ?? 1}); carregar(); };
+
+    document.querySelectorAll('[data-exibir]').forEach(botao => botao.addEventListener('click', () => mudar({exibir: botao.dataset.exibir})));
+    document.querySelectorAll('input[name="dias"]').forEach(opcao => opcao.addEventListener('change', () => mudar({dias: opcao.value})));
+    $('categoria-notificacoes').addEventListener('change', event => mudar({categoria: event.target.value}));
+    $('situacao-notificacoes').addEventListener('change', event => mudar({situacao: event.target.value}));
+    let espera;
+    $('pesquisa-notificacoes').addEventListener('input', event => {
+        clearTimeout(espera);
+        espera = setTimeout(() => mudar({q: event.target.value.trim()}), 300);
+    });
+    $('notificacoes-anterior').addEventListener('click', () => mudar({pagina: estado.pagina - 1}));
+    $('notificacoes-proxima').addEventListener('click', () => mudar({pagina: estado.pagina + 1}));
+
+    const enviar = url => fetch(url, {method: 'POST', headers: {'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest'}})
+        .then(resposta => { if (!resposta.ok) throw new Error(); return resposta.json(); });
+    $('lista-notificacoes').addEventListener('click', async event => {
+        const botao = event.target.closest('[data-marcar-lida]');
+        if (!botao) return;
+        botao.disabled = true;
+        try {
+            await enviar(`{% url 'marcar_notificacao_lida' 0 %}`.replace('/0/', `/${botao.dataset.marcarLida}/`));
+            carregar();
+        } catch (_) {
+            botao.disabled = false;
+            window.showActionToast?.('Não foi possível marcar a notificação como lida.', 'error');
+        }
+    });
+    $('marcar-todas').addEventListener('submit', async event => {
+        event.preventDefault();
+        const botao = event.currentTarget.querySelector('button');
+        botao.disabled = true;
+        try {
+            const dados = await enviar(event.currentTarget.action);
+            window.showActionToast?.(dados.marcadas === 1 ? '1 notificação marcada como lida.' : `${dados.marcadas} notificações marcadas como lidas.`, 'success');
+            carregar();
+        } catch (_) {
+            botao.disabled = false;
+            window.showActionToast?.('Não foi possível marcar as notificações como lidas.', 'error');
+        }
+    });
+    pintarAbas();
+    carregar();
+})();
+</script>
+{% endblock %}

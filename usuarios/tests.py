@@ -3,6 +3,7 @@ import base64
 import json
 import re
 import tempfile
+from datetime import timedelta
 from urllib.parse import urlencode
 from unittest.mock import patch
 
@@ -18,7 +19,7 @@ from monitoramento.models import Evento
 from transporte.models import (
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo,
 )
-from usuarios.models import Instituicao, Motorista, Responsavel, RegistroAuditoria
+from usuarios.models import Instituicao, Motorista, Notificacao, Responsavel, RegistroAuditoria
 
 
 Usuario = get_user_model()
@@ -480,25 +481,28 @@ class FluxosCadastroTests(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['notificacoes_instituicao_total'], 3)
-        self.assertContains(response, 'institution-notification-bell')
-        self.assertContains(response, '2 alunos aguardando aprovação')
-        self.assertContains(response, '1 viagem aguardando revisão')
-        self.assertContains(response, 'data-route-review-countdown')
-        self.client.post(reverse('marcar_notificacoes_rotas_vistas'))
+        self.assertEqual(response.context['notificacoes_nao_lidas'], 3)
+        self.assertContains(response, 'id="sino-notificacoes"')
+        self.assertEqual(response.context['alerta_critico']['titulo'], '1 viagem interrompida aguardando revisão')
+        menu = {item['rotulo']: item['contagem'] for item in response.context['menu_lateral']}
+        self.assertEqual((menu['Revisões'], menu['Aprovações'], menu['Notificações']), (1, 2, 3))
+        # Ler não resolve: a faixa crítica continua até a revisão.
+        self.client.post(reverse('marcar_todas_notificacoes_lidas'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         contexto = self.client.get(reverse('home')).context
-        self.assertEqual(contexto['notificacoes_instituicao_rotas'], [rota])
-        self.assertTrue(contexto['notificacoes_historico'][0]['urgente'])
+        self.assertEqual(contexto['notificacoes_nao_lidas'], 0)
+        self.assertIsNotNone(contexto['alerta_critico'])
+        rota.refresh_from_db()
+        self.assertTrue(rota.instituicao_notificacao_vista)
         self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
             'observacao': 'Situação verificada com a instituição.',
             'confirmacao_seguranca': 'on',
         })
-        rota.refresh_from_db()
-        self.assertFalse(rota.ativa)
-        self.assertEqual(
-            self.client.get(reverse('home')).context['notificacoes_instituicao_total'],
-            2,
-        )
+        contexto = self.client.get(reverse('home')).context
+        self.assertIsNone(contexto['alerta_critico'])
+        viagem = Notificacao.objects.get(chave=f'viagem:{rota.pk}')
+        self.assertIsNotNone(viagem.resolvida_em)
+        resolvidas = self.client.get(reverse('api_notificacoes'), {'exibir': 'todas', 'situacao': 'resolvidas'}).json()
+        self.assertEqual([item['id'] for item in resolvidas['itens']], [viagem.pk])
 
     def test_notificacao_de_aluno_so_e_marcada_vista_apos_clique_autorizado(self):
         aluno = Aluno.objects.create(
@@ -513,7 +517,7 @@ class FluxosCadastroTests(TestCase):
         aluno.refresh_from_db()
         self.assertTrue(aluno.instituicao_notificacao_vista)
 
-    def test_historico_institucional_mantem_notificacao_vista_em_cinza_sem_contagem(self):
+    def test_notificacao_lida_sai_da_contagem_mas_fica_na_lista_completa(self):
         aluno = Aluno.objects.create(
             nome='Aluno Histórico', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='fotos/aluno-historico.png',
@@ -522,26 +526,81 @@ class FluxosCadastroTests(TestCase):
         self.client.post(reverse('marcar_notificacao_aluno_vista', args=(aluno.pk,)))
 
         response = self.client.get(reverse('home'))
+        todas = self.client.get(reverse('api_notificacoes'), {'exibir': 'todas'}).json()
+        nao_lidas = self.client.get(reverse('api_notificacoes')).json()
 
-        self.assertEqual(response.context['notificacoes_instituicao_total'], 0)
-        self.assertEqual(len(response.context['notificacoes_historico']), 1)
-        self.assertTrue(response.context['notificacoes_historico'][0]['vista'])
-        self.assertContains(response, 'Aluno Histórico')
-        self.assertContains(response, 'Enviada em')
-        self.assertContains(response, 'bg-slate-100/80')
+        self.assertEqual(response.context['notificacoes_nao_lidas'], 0)
         self.assertNotContains(response, 'id="notification-count"')
+        self.assertEqual(nao_lidas['itens'], [])
+        self.assertEqual(len(todas['itens']), 1)
+        self.assertTrue(todas['itens'][0]['lida'])
+        self.assertEqual(todas['itens'][0]['titulo'], 'Cadastro de aluno: Aluno Histórico')
+        self.assertEqual(todas['itens'][0]['situacao'], 'aguardando')
 
-    def test_historico_de_notificacoes_mostra_no_maximo_dez_itens(self):
+    def test_tela_de_notificacoes_pagina_pesquisa_e_filtra_por_tipo_e_periodo(self):
         for indice in range(12):
             Aluno.objects.create(
                 nome=f'Aluno Histórico {indice}', data_nascimento='2018-01-01', responsavel=self.responsavel,
                 foto_perfil=f'fotos/aluno-historico-{indice}.png',
             )
+        antigo = Aluno.objects.create(
+            nome='Cadastro Antigo', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/cadastro-antigo.png', is_aprovado=True,
+        )
+        Aluno.objects.filter(pk=antigo.pk).update(instituicao_notificacao_enviada_em=timezone.now() - timedelta(days=20))
+        self.client.force_login(self.instituicao_usuario)
+        api = reverse('api_notificacoes')
+
+        self.assertEqual(self.client.get(reverse('notificacoes')).status_code, 200)
+        primeira = self.client.get(api).json()
+        busca = self.client.get(api, {'q': 'Histórico 11'}).json()
+        viagens = self.client.get(api, {'categoria': 'viagens'}).json()
+        trinta = self.client.get(api, {'exibir': 'todas', 'dias': '30'}).json()
+        quinze = self.client.get(api, {'exibir': 'todas', 'dias': '15'}).json()
+
+        self.assertEqual((len(primeira['itens']), primeira['paginas'], primeira['total']), (10, 2, 12))
+        self.assertEqual([item['titulo'] for item in busca['itens']], ['Cadastro de aluno: Aluno Histórico 11'])
+        self.assertEqual(viagens['itens'], [])
+        self.assertEqual(trinta['total'], 13)
+        self.assertEqual(quinze['total'], 12)
+
+    def test_notificacoes_somem_depois_de_30_dias_salvo_as_que_aguardam_acao(self):
+        agora = timezone.now()
+        Notificacao.objects.create(
+            chave='aviso-antigo', publico=Notificacao.PUBLICO_INSTITUICAO, categoria='ocorrencias',
+            nivel='importante', titulo='Aviso antigo', criada_em=agora - timedelta(days=31),
+        )
+        pendente = Aluno.objects.create(
+            nome='Cadastro Esquecido', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/cadastro-esquecido.png',
+        )
+        Aluno.objects.filter(pk=pendente.pk).update(instituicao_notificacao_enviada_em=agora - timedelta(days=40))
         self.client.force_login(self.instituicao_usuario)
 
-        response = self.client.get(reverse('home'))
+        self.client.get(reverse('home'))
+        sete_dias = self.client.get(reverse('api_notificacoes'), {'dias': '7'}).json()
 
-        self.assertEqual(len(response.context['notificacoes_historico']), 10)
+        self.assertEqual(list(Notificacao.objects.values_list('chave', flat=True)), [f'cadastro:{pendente.pk}'])
+        self.assertEqual([item['titulo'] for item in sete_dias['itens']], ['Cadastro de aluno: Cadastro Esquecido'])
+
+    def test_abrir_notificacao_marca_como_lida_e_leva_ao_item(self):
+        aluno = Aluno.objects.create(
+            nome='Aluno Aberto', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/aluno-aberto.png',
+        )
+        self.client.force_login(self.instituicao_usuario)
+        self.client.get(reverse('home'))
+        notificacao = Notificacao.objects.get(chave=f'cadastro:{aluno.pk}')
+
+        response = self.client.get(reverse('abrir_notificacao', args=(notificacao.pk,)))
+
+        self.assertRedirects(response, notificacao.url, fetch_redirect_response=False)
+        notificacao.refresh_from_db()
+        aluno.refresh_from_db()
+        self.assertIsNotNone(notificacao.lida_em)
+        self.assertTrue(aluno.instituicao_notificacao_vista)
+        self.client.force_login(self.responsavel_usuario)
+        self.assertEqual(self.client.get(reverse('abrir_notificacao', args=(notificacao.pk,))).status_code, 404)
 
     def test_notificacao_abre_o_cadastro_selecionado_no_topo_da_lista(self):
         Aluno.objects.create(
@@ -581,6 +640,22 @@ class FluxosCadastroTests(TestCase):
         aluno.refresh_from_db()
         self.assertTrue(aluno.responsavel_aprovacao_notificada)
 
+    def test_tela_de_notificacoes_e_so_de_instituicao_e_responsaveis(self):
+        motorista_usuario = Usuario.objects.create_user(
+            username='motorista.sino@test.local', email='motorista.sino@test.local',
+            password='SenhaForte123!', is_aprovado=True,
+        )
+        Motorista.objects.create(usuario=motorista_usuario, cpf='12345678931')
+        self.client.force_login(motorista_usuario)
+
+        self.assertRedirects(self.client.get(reverse('notificacoes')), reverse('home'), fetch_redirect_response=False)
+        self.assertEqual(self.client.get(reverse('api_notificacoes')).status_code, 403)
+        self.assertNotContains(self.client.get(reverse('home')), 'id="sino-notificacoes"')
+        self.client.force_login(self.responsavel_usuario)
+        tela = self.client.get(reverse('notificacoes'))
+        self.assertContains(tela, '<option value="aguardando">Em verificação</option>', html=True)
+        self.assertNotContains(tela, 'value="ocorrencias"')
+
     def test_responsavel_acknowledge_aprovacao_remove_contagem_mas_preserva_historico(self):
         aluno = Aluno.objects.create(
             nome='Aluno Histórico Pai', data_nascimento='2018-01-01', responsavel=self.responsavel,
@@ -590,22 +665,20 @@ class FluxosCadastroTests(TestCase):
         self.client.force_login(self.responsavel_usuario)
 
         inicial = self.client.get(reverse('home'))
-        self.assertEqual(inicial.context['notificacoes_responsavel_total'], 1)
-        self.assertContains(inicial, 'data-acknowledge-url')
-        self.assertContains(inicial, 'Entendi')
+        self.assertEqual(inicial.context['notificacoes_nao_lidas'], 1)
 
         marcada = self.client.post(
             reverse('marcar_aviso_aprovacao_aluno_visto', args=(aluno.pk,)),
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
         depois = self.client.get(reverse('home'))
+        todas = self.client.get(reverse('api_notificacoes'), {'exibir': 'todas'}).json()
 
         self.assertEqual(marcada.status_code, 200)
-        self.assertEqual(depois.context['notificacoes_responsavel_total'], 0)
-        self.assertEqual(len(depois.context['notificacoes_historico']), 1)
-        self.assertTrue(depois.context['notificacoes_historico'][0]['vista'])
-        self.assertContains(depois, 'Aluno Histórico Pai foi aprovado(a)')
+        self.assertEqual(depois.context['notificacoes_nao_lidas'], 0)
         self.assertNotContains(depois, 'id="notification-count"')
+        self.assertEqual([item['titulo'] for item in todas['itens']], ['Aluno Histórico Pai foi aprovado(a)'])
+        self.assertTrue(todas['itens'][0]['lida'])
 
     def test_responsavel_recebe_aviso_tranquilizador_de_rota_pendente(self):
         aluno = Aluno.objects.create(
@@ -629,11 +702,12 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.get(reverse('home'))
 
-        self.assertContains(response, 'A instituição está verificando uma viagem')
-        self.assertContains(response, 'A equipe da instituição já foi avisada')
-        self.assertEqual(len(response.context['avisos_rotas_interrompidas']), 1)
-        self.assertContains(response, 'institution-notification-bell')
-        self.assertEqual(response.context['notificacoes_responsavel_total'], 1)
+        alerta = response.context['alerta_critico']
+        self.assertEqual(alerta['titulo'], 'Viagem interrompida com Aluno a Bordo a bordo')
+        self.assertEqual(alerta['mensagem'], 'A escola já foi avisada e está verificando a situação.')
+        self.assertContains(response, 'Acompanhar viagem')
+        self.assertContains(response, 'id="sino-notificacoes"')
+        self.assertEqual(response.context['notificacoes_nao_lidas'], 1)
         mapa = self.client.get(reverse('api_mapa_unificado'), {'contexto': 'ativas', 'rota': rota.pk})
         self.assertEqual(mapa.status_code, 200)
         self.assertEqual(mapa.json()['rota']['id'], rota.pk)

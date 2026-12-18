@@ -47,3 +47,25 @@ class FotosDePerfilTests(SimpleTestCase):
         foto, mini = comprimir(original)
         self.assertLessEqual(foto.size, original.size)
         self.assertLessEqual(mini.size, original.size)
+
+
+class DataDaVersaoTests(SimpleTestCase):
+    def test_le_a_data_do_commit_de_um_objeto_solto(self):
+        import hashlib
+        import tempfile
+        import zlib
+        from pathlib import Path
+
+        from core.versao import _data_do_commit
+
+        corpo = (b'tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n'
+                 b'author Teste <t@exemplo.com> 1766015987 -0300\n'
+                 b'committer Teste <t@exemplo.com> 1766015987 -0300\n\nMensagem\n')
+        bruto = b'commit %d\x00' % len(corpo) + corpo
+        commit = hashlib.sha1(bruto).hexdigest()
+        with tempfile.TemporaryDirectory() as pasta:
+            destino = Path(pasta) / 'objects' / commit[:2]
+            destino.mkdir(parents=True)
+            (destino / commit[2:]).write_bytes(zlib.compress(bruto))
+            momento = _data_do_commit(pasta, commit)
+        self.assertEqual(int(momento.timestamp()), 1766015987)

@@ -1,6 +1,8 @@
-{# Legenda dentro do mapa: um botão no canto abre um painel sobre o mapa, com só os símbolos que
+{% comment %}
+Legenda dentro do mapa: um botão no canto abre um painel sobre o mapa, com só os símbolos que
    estão desenhados. Passar o mouse (ou tocar) num item destaca no mapa os marcadores daquele tipo.
-   Uso: const legenda = faceguardLegendaMapa(mapa); legenda.definir([{titulo, itens: [{simbolo, rotulo, alvo}]}]); #}
+   Uso: const legenda = faceguardLegendaMapa(mapa); legenda.definir([{titulo, itens: [{simbolo, rotulo, alvo}]}]);
+{% endcomment %}
 <style>
     .legenda-mapa-controle.leaflet-control { margin-top:10px; }
     .legenda-mapa-botao { display:flex; align-items:center; gap:.4rem; height:38px; padding:0 .8rem; border:2px solid rgba(0,0,0,.2); border-radius:.65rem; background:#fff; background-clip:padding-box; color:#1e293b; font-family:inherit; font-size:13px; font-weight:700; line-height:1; cursor:pointer; transition:background .15s,color .15s; }

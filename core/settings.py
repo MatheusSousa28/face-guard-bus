@@ -73,7 +73,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
-                'usuarios.context_processors.notificacoes_instituicao',
+                'usuarios.context_processors.notificacoes_do_usuario',
                 'usuarios.navegacao.navegacao',
                 'core.versao.versao',
             ],

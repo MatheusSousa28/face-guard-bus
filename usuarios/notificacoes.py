@@ -1,0 +1,295 @@
+"""Notificações da instituição e dos responsáveis.
+
+Cada notificação nasce do estado do sistema: cadastros enviados, viagens interrompidas e
+ocorrências de transporte. A sincronização acontece ao abrir as páginas de quem as recebe,
+de modo que qualquer caminho que mude esse estado (telas, simulação, comandos) aparece aqui.
+
+Níveis:
+- crítico: viagem interrompida que ainda aguarda revisão; vira uma faixa fixa no topo das telas;
+- importante: cadastros para analisar, ocorrências e viagens encerradas pelo sistema;
+- informativo: o que só precisa ser sabido, como um cadastro aprovado.
+
+"Lida" e "resolvida" são diferentes: ler uma viagem pendente não tira a pendência.
+"""
+
+from collections import defaultdict
+from datetime import timedelta
+
+from django.db import IntegrityError, transaction
+from django.db.models import F, OuterRef, Q, Subquery
+from django.urls import reverse
+from django.utils import timezone
+
+from alunos.models import Aluno
+from monitoramento.models import Evento, OcorrenciaTransporte
+from transporte.models import Rota
+
+from .models import Notificacao, Responsavel
+
+RETENCAO = timedelta(days=30)
+PERIODOS = (7, 15, 30)
+CAMPOS = ('categoria', 'nivel', 'titulo', 'mensagem', 'url', 'requer_acao', 'criada_em', 'resolvida_em')
+
+
+def e_da_instituicao(usuario):
+    return usuario.is_superuser or hasattr(usuario, 'instituicao')
+
+
+def recebe_notificacoes(usuario):
+    return usuario.is_authenticated and (e_da_instituicao(usuario) or hasattr(usuario, 'responsavel'))
+
+
+def rotulo_aguardando(usuario):
+    # Para a família, quem age é a escola: a pendência é uma verificação em andamento.
+    return 'Aguardando ação' if e_da_instituicao(usuario) else 'Em verificação'
+
+
+def visiveis(usuario):
+    if e_da_instituicao(usuario):
+        return Notificacao.objects.filter(publico=Notificacao.PUBLICO_INSTITUICAO)
+    if hasattr(usuario, 'responsavel'):
+        return Notificacao.objects.filter(publico=Notificacao.PUBLICO_RESPONSAVEL, destinatario=usuario)
+    return Notificacao.objects.none()
+
+
+def _nome(usuario):
+    return (usuario.get_full_name() or usuario.email) if usuario else ''
+
+
+def _lista_de_nomes(nomes):
+    nomes = sorted(set(nomes))
+    return nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} e {nomes[-1]}"
+
+
+def _desejadas_da_instituicao(agora):
+    limite = agora - RETENCAO
+    alunos = Aluno.objects.filter(
+        deleted_at__isnull=True, instituicao_notificacao_enviada_em__isnull=False,
+    ).filter(
+        Q(is_aprovado=False) | Q(instituicao_notificacao_enviada_em__gte=limite),
+    ).select_related('responsavel__usuario')
+    for aluno in alunos:
+        responsavel = _nome(aluno.responsavel.usuario) if aluno.responsavel_id else ''
+        yield {
+            'chave': f'cadastro:{aluno.pk}', 'categoria': 'cadastros', 'nivel': 'importante',
+            'titulo': f'Cadastro de aluno: {aluno.nome}',
+            'mensagem': 'Cadastro aprovado.' if aluno.is_aprovado else (
+                f'Enviado por {responsavel}. Aguardando análise.' if responsavel else 'Aguardando análise.'
+            ),
+            'url': f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}",
+            'requer_acao': True, 'criada_em': aluno.instituicao_notificacao_enviada_em,
+            'resolvida_em': (aluno.responsavel_aprovacao_enviada_em or agora) if aluno.is_aprovado else None,
+            'lida': aluno.instituicao_notificacao_vista or aluno.is_aprovado,
+        }
+
+    rotas = Rota.objects.filter(interrompida=True).filter(
+        Q(ativa=True) | Q(interrompida_em__gte=limite)
+        | Q(ativa=False, resolvida_em__isnull=True, instituicao_ciente_encerramento=False),
+    ).select_related('veiculo', 'resolvida_por')
+    revisoes = reverse('revisoes_viagens')
+    for rota in rotas:
+        titulo = f'Viagem #{rota.pk}' + (f' · {rota.veiculo.placa}' if rota.veiculo_id else '')
+        if rota.ativa:
+            nivel, mensagem, resolvida, aba = (
+                'critico', 'Interrompida por falta de GPS. Verifique os alunos e registre a revisão.', None, 'pendentes',
+            )
+        elif rota.resolvida_em:
+            revisor = _nome(rota.resolvida_por)
+            nivel, mensagem, resolvida, aba = (
+                'critico', f'Revisada por {revisor}.' if revisor else 'Revisada pela instituição.',
+                rota.resolvida_em, 'historico',
+            )
+        elif rota.instituicao_ciente_encerramento:
+            nivel, mensagem, resolvida, aba = (
+                'importante', 'Encerrada pelo sistema, sem alunos a bordo. Ciência registrada.',
+                rota.ciente_em or rota.fim or agora, 'historico',
+            )
+        else:
+            nivel, mensagem, resolvida, aba = (
+                'importante', 'Encerrada pelo sistema, sem alunos a bordo. Registre a ciência.', None, 'pendentes',
+            )
+        yield {
+            'chave': f'viagem:{rota.pk}', 'categoria': 'viagens', 'nivel': nivel, 'titulo': titulo,
+            'mensagem': mensagem, 'url': f'{revisoes}?aba={aba}&rota={rota.pk}', 'requer_acao': True,
+            'criada_em': rota.interrompida_em or rota.inicio or agora, 'resolvida_em': resolvida,
+            'lida': rota.instituicao_notificacao_vista,
+        }
+
+    ocorrencias = OcorrenciaTransporte.objects.filter(
+        alerta_instituicao=True, criada_em__gte=limite,
+    ).select_related('viagem__programacao__veiculo', 'aluno')
+    gestao = reverse('painel_gestao_transporte')
+    for ocorrencia in ocorrencias:
+        veiculo = ocorrencia.viagem.programacao.veiculo if ocorrencia.viagem_id else None
+        yield {
+            'chave': f'ocorrencia:{ocorrencia.pk}', 'categoria': 'ocorrencias', 'nivel': 'importante',
+            'titulo': ocorrencia.get_tipo_display() + (f' · {ocorrencia.aluno.nome}' if ocorrencia.aluno_id else ''),
+            'mensagem': ocorrencia.justificativa or (f'Veículo {veiculo.placa}.' if veiculo else ''),
+            'url': f'{gestao}?aba=ocorrencias', 'requer_acao': False,
+            'criada_em': ocorrencia.criada_em, 'resolvida_em': None, 'lida': ocorrencia.instituicao_vista,
+        }
+
+
+def _alunos_a_bordo(responsavel, limite):
+    """Viagens interrompidas em que algum aluno do responsável estava a bordo, com os nomes."""
+    ultimo_na_rota = Evento.objects.filter(
+        rota_id=OuterRef('rota_id'), aluno_id=OuterRef('aluno_id'), autorizado=True,
+    ).exclude(tipo='desconhecido').order_by('-data_hora', '-pk').values('pk')[:1]
+    eventos = Evento.objects.filter(
+        aluno__responsavel=responsavel, tipo='embarque', autorizado=True, rota__interrompida=True,
+    ).filter(
+        Q(rota__ativa=True) | Q(rota__interrompida_em__gte=limite) | Q(rota__resolvida_em__gte=limite),
+    ).annotate(ultimo=Subquery(ultimo_na_rota)).filter(pk=F('ultimo')).values_list('rota_id', 'aluno__nome')
+    por_rota = defaultdict(list)
+    for rota_id, nome in eventos:
+        por_rota[rota_id].append(nome)
+    return por_rota
+
+
+def _desejadas_do_responsavel(responsavel, agora):
+    limite = agora - RETENCAO
+    usuario_id = responsavel.usuario_id
+    aprovados = Aluno.objects.filter(
+        responsavel=responsavel, is_aprovado=True, deleted_at__isnull=True,
+        responsavel_aprovacao_enviada_em__gte=limite,
+    )
+    for aluno in aprovados:
+        yield {
+            'chave': f'aprovacao:{aluno.pk}', 'destinatario_id': usuario_id,
+            'categoria': 'cadastros', 'nivel': 'informativo', 'titulo': f'{aluno.nome} foi aprovado(a)',
+            'mensagem': 'A escola concluiu a análise do cadastro.', 'url': reverse('home'),
+            'requer_acao': False, 'criada_em': aluno.responsavel_aprovacao_enviada_em,
+            'resolvida_em': None, 'lida': aluno.responsavel_aprovacao_notificada,
+        }
+
+    por_rota = _alunos_a_bordo(responsavel, limite)
+    mapa = reverse('mapa_unificado')
+    for rota in Rota.objects.filter(pk__in=por_rota):
+        nomes = _lista_de_nomes(por_rota[rota.pk])
+        if rota.ativa or (rota.interrompida_em and rota.interrompida_em >= limite):
+            yield {
+                'chave': f'viagem:{rota.pk}:responsavel:{usuario_id}', 'destinatario_id': usuario_id,
+                'categoria': 'viagens', 'nivel': 'critico',
+                'titulo': f'Viagem interrompida com {nomes} a bordo',
+                'mensagem': (
+                    'A escola já foi avisada e está verificando a situação.' if rota.ativa
+                    else 'A escola verificou a situação e encerrou a viagem.'
+                ),
+                'url': f'{mapa}?contexto={"ativas" if rota.ativa else "historico"}&rota={rota.pk}',
+                'requer_acao': True, 'criada_em': rota.interrompida_em or rota.inicio or agora,
+                'resolvida_em': None if rota.ativa else (rota.resolvida_em or rota.fim or agora),
+                'lida': False,
+            }
+        if rota.resolvida_em and rota.resolvida_em >= limite:
+            yield {
+                'chave': f'viagem-verificada:{rota.pk}:responsavel:{usuario_id}', 'destinatario_id': usuario_id,
+                'categoria': 'viagens', 'nivel': 'informativo',
+                'titulo': f'A viagem em que {nomes} estava foi verificada pela escola',
+                'mensagem': rota.observacao_resolucao or 'A escola concluiu a verificação.',
+                'url': f'{mapa}?contexto=historico&rota={rota.pk}',
+                'requer_acao': False, 'criada_em': rota.resolvida_em, 'resolvida_em': None, 'lida': False,
+            }
+
+
+def _aplicar(desejadas, existentes, publico, agora):
+    """Cria o que falta e atualiza o que mudou, sem reescrever o que já está igual."""
+    novas, alteradas = [], []
+    for dados in desejadas:
+        dados = dict(dados)
+        lida = dados.pop('lida')
+        atual = existentes.pop(dados['chave'], None)
+        if atual is None:
+            novas.append(Notificacao(publico=publico, lida_em=agora if lida else None, **dados))
+            continue
+        mudou = False
+        for campo in CAMPOS:
+            if getattr(atual, campo) != dados[campo]:
+                setattr(atual, campo, dados[campo])
+                mudou = True
+        if lida and atual.lida_em is None:
+            atual.lida_em = agora
+            mudou = True
+        if mudou:
+            alteradas.append(atual)
+    # Pendências cujo objeto sumiu (cadastro recusado, viagem apagada) deixam de aguardar ação.
+    orfas = [item for item in existentes.values() if item.aguardando_acao]
+    aprovados = set(Aluno.objects.filter(
+        pk__in=[int(item.chave.split(':')[1]) for item in orfas if item.chave.startswith('cadastro:')],
+        is_aprovado=True, deleted_at__isnull=True,
+    ).values_list('pk', flat=True))
+    for orfa in orfas:
+        orfa.resolvida_em = agora
+        if orfa.chave.startswith('cadastro:'):
+            aprovado = int(orfa.chave.split(':')[1]) in aprovados
+            orfa.mensagem = 'Cadastro aprovado.' if aprovado else 'Cadastro recusado ou removido.'
+        alteradas.append(orfa)
+    if alteradas:
+        Notificacao.objects.bulk_update(alteradas, [*CAMPOS, 'lida_em'])
+    if novas:
+        try:
+            with transaction.atomic():
+                Notificacao.objects.bulk_create(novas)
+        except IntegrityError:
+            # Outra requisição criou as mesmas ao mesmo tempo: cria só as que faltam.
+            for nova in novas:
+                Notificacao.objects.get_or_create(chave=nova.chave, defaults={
+                    campo: getattr(nova, campo)
+                    for campo in ('publico', 'destinatario_id', 'lida_em', *CAMPOS)
+                })
+
+
+def _apagar_antigas(agora):
+    Notificacao.objects.filter(criada_em__lt=agora - RETENCAO).exclude(
+        requer_acao=True, resolvida_em__isnull=True,
+    ).delete()
+
+
+def sincronizar(usuario, agora=None):
+    """Atualiza as notificações do público de quem está usando o sistema."""
+    agora = agora or timezone.now()
+    if e_da_instituicao(usuario):
+        publico = Notificacao.PUBLICO_INSTITUICAO
+        desejadas = list(_desejadas_da_instituicao(agora))
+        existentes = Notificacao.objects.filter(publico=publico).filter(
+            Q(chave__in=[d['chave'] for d in desejadas]) | Q(requer_acao=True, resolvida_em__isnull=True),
+        )
+    elif hasattr(usuario, 'responsavel'):
+        publico = Notificacao.PUBLICO_RESPONSAVEL
+        desejadas = list(_desejadas_do_responsavel(usuario.responsavel, agora))
+        existentes = Notificacao.objects.filter(publico=publico, destinatario=usuario).filter(
+            Q(chave__in=[d['chave'] for d in desejadas]) | Q(requer_acao=True, resolvida_em__isnull=True),
+        )
+    else:
+        return
+    _aplicar(desejadas, {item.chave: item for item in existentes}, publico, agora)
+    _apagar_antigas(agora)
+
+
+def marcar_lidas(notificacoes, agora=None):
+    """Marca como lidas e repassa a leitura aos avisos de origem, que outras telas usam."""
+    agora = agora or timezone.now()
+    notificacoes = [item for item in notificacoes if item.lida_em is None]
+    if not notificacoes:
+        return 0
+    Notificacao.objects.filter(pk__in=[item.pk for item in notificacoes]).update(lida_em=agora)
+    por_tipo = defaultdict(list)
+    for item in notificacoes:
+        partes = item.chave.split(':')
+        if len(partes) > 1 and partes[1].isdigit():
+            por_tipo[partes[0] if item.publico == Notificacao.PUBLICO_INSTITUICAO else f'{partes[0]}-familia'].append(int(partes[1]))
+    if por_tipo['cadastro']:
+        Aluno.objects.filter(pk__in=por_tipo['cadastro']).update(instituicao_notificacao_vista=True)
+    if por_tipo['viagem']:
+        Rota.objects.filter(pk__in=por_tipo['viagem']).update(instituicao_notificacao_vista=True)
+    if por_tipo['ocorrencia']:
+        OcorrenciaTransporte.objects.filter(pk__in=por_tipo['ocorrencia']).update(instituicao_vista=True)
+    if por_tipo['aprovacao-familia']:
+        Aluno.objects.filter(pk__in=por_tipo['aprovacao-familia']).update(responsavel_aprovacao_notificada=True)
+    return len(notificacoes)
+
+
+def cadastros_pendentes():
+    return (
+        Aluno.objects.filter(is_aprovado=False, deleted_at__isnull=True).count()
+        + Responsavel.objects.filter(usuario__is_aprovado=False, deleted_at__isnull=True).count()
+    )

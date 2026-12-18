@@ -19,6 +19,9 @@ import json
 import io
 import secrets
 from django.core.paginator import Paginator, EmptyPage
+from datetime import timedelta
+from . import notificacoes as servico
+from .context_processors import preparar
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
 from transporte.pedidos import ler_vinculos, montar_opcoes
@@ -1010,3 +1013,113 @@ def deletar_usuario(request, tipo, obj_id):
 
     messages.success(request, 'Usuário movido para excluídos com sucesso.')
     return redirect('painel_usuarios')
+
+
+NOTIFICACOES_POR_PAGINA = 10
+
+
+def _somente_quem_recebe_notificacoes(view):
+    def protegida(request, *args, **kwargs):
+        if not servico.recebe_notificacoes(request.user):
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.path.endswith('/api/'):
+                return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+            return redirect('home')
+        return view(request, *args, **kwargs)
+    return login_required(protegida, login_url='login')
+
+
+@_somente_quem_recebe_notificacoes
+def tela_notificacoes(request):
+    da_instituicao = servico.e_da_instituicao(request.user)
+    return render(request, 'usuarios/notificacoes.html', {
+        'periodos': servico.PERIODOS,
+        'rotulo_aguardando': servico.rotulo_aguardando(request.user),
+        'categorias': [
+            (valor, rotulo) for valor, rotulo in servico.Notificacao.CATEGORIAS
+            if da_instituicao or valor != 'ocorrencias'
+        ],
+    })
+
+
+def _situacao_da_notificacao(item):
+    if item.requer_acao and item.resolvida_em is None:
+        return 'aguardando'
+    if item.requer_acao:
+        return 'resolvida'
+    return ''
+
+
+@_somente_quem_recebe_notificacoes
+def api_notificacoes(request):
+    preparar(request)
+    agora = timezone.now()
+    base = servico.visiveis(request.user)
+    try:
+        dias = int(request.GET.get('dias', '30'))
+    except ValueError:
+        dias = 30
+    if dias not in servico.PERIODOS:
+        dias = 30
+    # Pendências seguem visíveis em qualquer período, por mais antigas que sejam.
+    itens = base.filter(
+        Q(criada_em__gte=agora - timedelta(days=dias)) | Q(requer_acao=True, resolvida_em__isnull=True),
+    )
+    categoria = request.GET.get('categoria', '')
+    if categoria in dict(servico.Notificacao.CATEGORIAS):
+        itens = itens.filter(categoria=categoria)
+    situacao = request.GET.get('situacao', '')
+    if situacao == 'aguardando':
+        itens = itens.filter(requer_acao=True, resolvida_em__isnull=True)
+    elif situacao == 'resolvidas':
+        itens = itens.filter(requer_acao=True, resolvida_em__isnull=False)
+    termo = request.GET.get('q', '').strip()[:100]
+    if termo:
+        itens = itens.filter(Q(titulo__icontains=termo) | Q(mensagem__icontains=termo))
+    nao_lidas_filtradas = itens.filter(lida_em__isnull=True)
+    contagens = {'nao_lidas': nao_lidas_filtradas.count(), 'todas': itens.count()}
+    if request.GET.get('exibir') != 'todas':
+        itens = nao_lidas_filtradas
+    itens = itens.order_by('-criada_em', '-pk')
+    pagina = Paginator(itens, NOTIFICACOES_POR_PAGINA).get_page(request.GET.get('pagina'))
+
+    def quando(momento):
+        return timezone.localtime(momento).strftime('%d/%m/%Y %H:%M') if momento else ''
+
+    return JsonResponse({
+        'itens': [{
+            'id': item.pk, 'categoria': item.categoria, 'categoria_rotulo': item.get_categoria_display(),
+            'nivel': item.nivel, 'titulo': item.titulo, 'mensagem': item.mensagem,
+            'url': reverse('abrir_notificacao', args=(item.pk,)), 'lida': item.lida_em is not None,
+            'situacao': _situacao_da_notificacao(item), 'criada_em': quando(item.criada_em),
+            'resolvida_em': quando(item.resolvida_em),
+        } for item in pagina.object_list],
+        'pagina': pagina.number, 'paginas': pagina.paginator.num_pages, 'total': pagina.paginator.count,
+        'contagens': contagens,
+        'nao_lidas_total': base.filter(lida_em__isnull=True).count(),
+    })
+
+
+@_somente_quem_recebe_notificacoes
+def abrir_notificacao(request, notificacao_id):
+    item = get_object_or_404(servico.visiveis(request.user), pk=notificacao_id)
+    servico.marcar_lidas([item])
+    return redirect(item.url or 'notificacoes')
+
+
+@_somente_quem_recebe_notificacoes
+def marcar_notificacao_lida(request, notificacao_id):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    item = get_object_or_404(servico.visiveis(request.user), pk=notificacao_id)
+    servico.marcar_lidas([item])
+    return JsonResponse({'ok': True, 'nao_lidas_total': servico.visiveis(request.user).filter(lida_em__isnull=True).count()})
+
+
+@_somente_quem_recebe_notificacoes
+def marcar_todas_notificacoes_lidas(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    total = servico.marcar_lidas(list(servico.visiveis(request.user).filter(lida_em__isnull=True)))
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'ok': True, 'marcadas': total, 'nao_lidas_total': 0})
+    return redirect('notificacoes')

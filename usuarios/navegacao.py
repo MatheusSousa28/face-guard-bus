@@ -4,11 +4,15 @@ from django.urls import reverse
 
 from transporte.models import Rota
 
+from . import notificacoes
+from .context_processors import preparar
+
 # nome da rota -> (rótulo, nome da rota "pai" na hierarquia de navegação)
 HIERARQUIA = {
     'home': ('Início', None),
     'mapa_unificado': ('Acompanhamento da frota', 'home'),
     'revisoes_viagens': ('Revisões de viagens', 'mapa_unificado'),
+    'notificacoes': ('Notificações', 'home'),
     'painel_aprovacoes': ('Aprovações', 'home'),
     'editar_cadastro_pendente': ('Editar cadastro pendente', 'painel_aprovacoes'),
     'painel_usuarios': ('Usuários', 'home'),
@@ -37,6 +41,7 @@ GRUPOS = {
     'home': {'home'},
     'mapa_unificado': {'mapa_unificado'},
     'revisoes_viagens': {'revisoes_viagens'},
+    'notificacoes': {'notificacoes'},
     'painel_aprovacoes': {'painel_aprovacoes', 'editar_cadastro_pendente', 'analisar_aluno_pendente'},
     'painel_veiculos': {'painel_veiculos', 'novo_veiculo', 'editar_veiculo'},
     'painel_gestao_transporte': {
@@ -54,7 +59,7 @@ def _itens(usuario):
     if usuario.is_superuser or hasattr(usuario, 'instituicao'):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Mapa da frota', 'map'),
-            ('revisoes_viagens', 'Revisões', 'shield'),
+            ('revisoes_viagens', 'Revisões', 'shield'), ('notificacoes', 'Notificações', 'bell'),
             ('painel_aprovacoes', 'Aprovações', 'approve'), ('painel_veiculos', 'Frota', 'bus'),
             ('painel_gestao_transporte', 'Transporte', 'route'), ('painel_usuarios', 'Usuários', 'users'),
             ('editar_perfil', 'Meu perfil', 'user'),
@@ -69,7 +74,7 @@ def _itens(usuario):
     if hasattr(usuario, 'responsavel'):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar viagem', 'map'),
-            ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'), ('editar_perfil', 'Meu perfil', 'user'),
+            ('notificacoes', 'Notificações', 'bell'), ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'), ('editar_perfil', 'Meu perfil', 'user'),
         ]
     return [('home', 'Início', 'home'), ('editar_perfil', 'Meu perfil', 'user')]
 
@@ -79,10 +84,19 @@ def navegacao(request):
     if not usuario.is_authenticated:
         return {}
     atual = getattr(request.resolver_match, 'url_name', None)
+    # Contadores do menu: o que aguarda ação em cada tela.
+    contagens = {}
+    dados = preparar(request)
+    if dados is not None:
+        contagens['notificacoes'] = dados['nao_lidas']
+        if notificacoes.e_da_instituicao(usuario):
+            contagens['revisoes_viagens'] = dados['pendentes_viagens']
+            contagens['painel_aprovacoes'] = notificacoes.cadastros_pendentes()
     menu = [
         {
             'url': reverse(nome), 'rotulo': rotulo, 'icone': icone,
             'ativo': atual in GRUPOS.get(nome, {nome}),
+            'contagem': contagens.get(nome, 0),
         }
         for nome, rotulo, icone in _itens(usuario)
     ]

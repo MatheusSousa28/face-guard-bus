@@ -106,3 +106,46 @@ class RegistroAuditoria(models.Model):
 
     def __str__(self):
         return f'{self.usuario_email or "Usuário removido"} — {self.acao}'
+
+
+class Notificacao(models.Model):
+    """Aviso guardado para a tela de notificações.
+
+    É mantido em dia a partir do estado do sistema (cadastros, viagens e ocorrências) por
+    usuarios.notificacoes, e some depois de 30 dias, salvo se ainda aguardar ação.
+    """
+
+    PUBLICO_INSTITUICAO = 'instituicao'
+    PUBLICO_RESPONSAVEL = 'responsavel'
+    PUBLICOS = ((PUBLICO_INSTITUICAO, 'Instituição'), (PUBLICO_RESPONSAVEL, 'Responsável'))
+    CATEGORIAS = (('viagens', 'Viagens'), ('cadastros', 'Cadastros'), ('ocorrencias', 'Ocorrências'))
+    NIVEIS = (('critico', 'Crítico'), ('importante', 'Importante'), ('informativo', 'Informativo'))
+
+    chave = models.CharField(max_length=80, unique=True)
+    publico = models.CharField(max_length=12, choices=PUBLICOS)
+    # Só nas do responsável; as da instituição são compartilhadas pela equipe.
+    destinatario = models.ForeignKey(
+        Usuario, null=True, blank=True, on_delete=models.CASCADE, related_name='notificacoes',
+    )
+    categoria = models.CharField(max_length=12, choices=CATEGORIAS)
+    nivel = models.CharField(max_length=12, choices=NIVEIS)
+    titulo = models.CharField(max_length=160)
+    mensagem = models.CharField(max_length=500, blank=True)
+    url = models.CharField(max_length=300, blank=True)
+    requer_acao = models.BooleanField(default=False)
+    criada_em = models.DateTimeField(db_index=True)
+    lida_em = models.DateTimeField(null=True, blank=True)
+    resolvida_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-criada_em', '-pk']
+        indexes = [models.Index(fields=['publico', 'destinatario', '-criada_em'])]
+        verbose_name = 'notificação'
+        verbose_name_plural = 'notificações'
+
+    def __str__(self):
+        return self.titulo
+
+    @property
+    def aguardando_acao(self):
+        return self.requer_acao and self.resolvida_em is None

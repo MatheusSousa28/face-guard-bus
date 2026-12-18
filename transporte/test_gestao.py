@@ -608,7 +608,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
     @patch('transporte.views.ROTAS_POR_PAGINA', 5)
     def test_rota_encerrada_abre_no_historico_e_na_pagina_em_que_esta(self):
         antiga, *recentes = [
-            Rota.objects.create(veiculo=self.veiculo, ativa=False, interrompida=True)
+            Rota.objects.create(veiculo=self.veiculo, ativa=False)
             for _ in range(7)
         ]
         self.client.force_login(self.instituicao)

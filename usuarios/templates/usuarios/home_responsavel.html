@@ -13,17 +13,6 @@
         </div>
     </header>
 
-    {% if avisos_rotas_interrompidas %}
-    <section class="space-y-3" aria-label="Avisos de transporte">
-        {% for aviso in avisos_rotas_interrompidas %}
-        <article class="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950 shadow-sm sm:flex-row sm:items-center sm:p-5" role="status">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-blue-800 shadow-sm" aria-hidden="true"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-shield"/></svg></span>
-            <div class="min-w-0 flex-1"><p class="font-bold">A instituição está verificando uma viagem</p><p class="mt-1 text-sm text-sky-900">A viagem em que {{ aviso.alunos|join:', ' }} está precisa de revisão. A equipe da instituição já foi avisada e está cuidando da situação; você não precisa tomar nenhuma providência agora.</p></div>
-            <a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ aviso.rota.id }}" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 py-2.5 text-sm font-bold text-sky-900 transition hover:bg-sky-100">Acompanhar</a>
-        </article>
-        {% endfor %}
-    </section>
-    {% endif %}
 
     {% if alunos_aprovados_aviso %}
     <section class="space-y-3" aria-label="Avisos de aprovação">

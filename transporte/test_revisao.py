@@ -9,6 +9,8 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+
+from usuarios.models import Notificacao
 from PIL import Image
 
 from alunos.models import Aluno
@@ -140,9 +142,47 @@ class RegistroDaRevisaoTests(TestCase):
         revisada = self.interrompida()
         self.revisar(revisada)
         encerrada = self.interrompida(ativa=False)
+        # O responsável continua vendo as interrompidas no acompanhamento, separadas pelo filtro.
         for estado, esperada in (('revisada', revisada), ('encerrada', encerrada)):
-            rotas = self.detalhes(self.escola, esperada, situacao=estado)['rotas']
+            rotas = self.detalhes(self.pai, esperada, situacao=estado)['rotas']
             self.assertEqual([item['id'] for item in rotas], [esperada.pk])
+
+    def test_responsavel_ve_a_verificacao_sem_o_nome_de_quem_revisou(self):
+        revisada = self.interrompida()
+        self.revisar(revisada, imagens=[imagem()])
+        encerrada = self.interrompida(ativa=False)
+
+        da_familia = self.detalhes(self.pai, revisada, parte='rota')['rota']['revisao']
+        da_escola = self.detalhes(self.escola, revisada, parte='rota')['rota']['revisao']
+        self.assertEqual(da_familia['observacao'], 'Alunos entregues.')
+        self.assertEqual(da_familia['por'], '')
+        self.assertEqual(da_familia['imagens'], [])
+        self.assertTrue(da_escola['por'])
+        self.assertEqual(len(da_escola['imagens']), 1)
+        self.assertEqual(
+            self.detalhes(self.pai, encerrada, parte='rota')['rota']['revisao'], {'tipo': 'automatica'},
+        )
+
+    def test_instituicao_nao_ve_interrompidas_no_acompanhamento(self):
+        pendente = self.interrompida()
+        revisada = self.interrompida()
+        self.revisar(revisada)
+        encerrada = self.interrompida(ativa=False)
+        self.client.force_login(self.escola)
+        url = reverse('api_mapa_unificado')
+
+        ativas = self.client.get(url, {'contexto': 'ativas'}).json()
+        historico = self.client.get(url, {'contexto': 'historico'}).json()
+        self.assertEqual(ativas['rotas'], [])
+        self.assertEqual(historico['rotas'], [])
+        self.assertEqual(ativas['resumo']['rotas_interrompidas'], 0)
+        self.assertEqual(historico['resumo']['revisadas'], 0)
+        # Os detalhes seguem disponíveis, e quem abre o link é levado à tela de revisões.
+        self.assertTrue(self.detalhes(self.escola, revisada, parte='rota')['rota']['revisada'])
+        mapa = reverse('mapa_unificado')
+        self.assertRedirects(self.client.get(mapa, {'rota': pendente.pk}), f"{reverse('revisoes_viagens')}?aba=pendentes&rota={pendente.pk}", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(mapa, {'rota': encerrada.pk}), f"{reverse('revisoes_viagens')}?aba=pendentes&rota={encerrada.pk}", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(mapa, {'rota': revisada.pk}), f"{reverse('revisoes_viagens')}?aba=historico&rota={revisada.pk}", fetch_redirect_response=False)
 
     def test_pai_e_avisado_mesmo_depois_de_o_aluno_viajar_de_novo(self):
         rota = self.interrompida()
@@ -152,8 +192,10 @@ class RegistroDaRevisaoTests(TestCase):
         Evento.objects.create(rota=outra, aluno=self.aluno, tipo='embarque', autorizado=True)
 
         self.client.force_login(self.pai)
-        avisos = self.client.get(reverse('home')).context['notificacoes_responsavel_rotas_revisadas']
-        self.assertEqual([item.pk for item in avisos], [rota.pk])
+        self.client.get(reverse('home'))
+        verificadas = Notificacao.objects.filter(destinatario=self.pai, chave__startswith='viagem-verificada:')
+        self.assertEqual([item.chave for item in verificadas], [f'viagem-verificada:{rota.pk}:responsavel:{self.pai.pk}'])
+        self.assertEqual(verificadas[0].mensagem, 'Alunos entregues.')
 
     def test_filtro_recupera_o_nome_pelo_codigo_respeitando_o_perfil(self):
         url = reverse('api_filtros_monitoramento')

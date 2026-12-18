@@ -466,13 +466,15 @@ class TransporteFluxosTests(TestCase):
         self.client.post(reverse('resolver_rota_interrompida', args=(rota.pk,)), {
             'observacao': 'Situação verificada.', 'confirmacao_seguranca': 'on',
         })
-        historico = self.client.get(url, {'contexto': 'historico', 'rota': rota.pk}).json()
+        historico = self.client.get(url, {'contexto': 'historico'}).json()
+        detalhes = self.client.get(url, {'parte': 'rota', 'rota': rota.pk}).json()
 
-        self.assertTrue(historico['rotas'][0]['revisada'])
-        self.assertTrue(historico['rota']['revisada'])
+        # A revisada fica só na tela de revisões; os detalhes continuam acessíveis.
+        self.assertEqual(historico['rotas'], [])
+        self.assertTrue(detalhes['rota']['revisada'])
         lista = self.client.get(url, {'somente_lista': '1'}).json()
         self.assertFalse(lista['possui_ativas'])
-        self.assertTrue(lista['possui_historico'])
+        self.assertFalse(lista['possui_historico'])
 
     @patch('transporte.views.ROTAS_POR_PAGINA', 5)
     def test_historico_carrega_cinco_rotas_por_pagina(self):

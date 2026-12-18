@@ -195,7 +195,11 @@ def _imagem_valida(arquivo):
 
 
 def _registro_da_revisao(rota, ver_imagens):
-    """Como uma viagem interrompida foi encerrada; None para as demais."""
+    """Como uma viagem interrompida foi encerrada; None para as demais.
+
+    ver_imagens é verdadeiro só para a instituição: os responsáveis não recebem as imagens,
+    o nome de quem revisou nem o registro interno de ciência.
+    """
     if rota.ativa or not rota.interrompida:
         return None
 
@@ -208,10 +212,12 @@ def _registro_da_revisao(rota, ver_imagens):
     if rota.resolvida_em:
         imagens = rota.imagens_revisao.all() if ver_imagens else []
         return {
-            'tipo': 'revisao', 'por': autor(rota.resolvida_por), 'em': quando(rota.resolvida_em),
+            'tipo': 'revisao', 'por': autor(rota.resolvida_por) if ver_imagens else '', 'em': quando(rota.resolvida_em),
             'observacao': rota.observacao_resolucao,
             'imagens': [{'url': item.imagem.url, 'nome': item.nome_original} for item in imagens],
         }
+    if not ver_imagens:
+        return {'tipo': 'automatica'}
     return {
         'tipo': 'automatica', 'ciente': rota.instituicao_ciente_encerramento,
         'por': autor(rota.ciente_por), 'em': quando(rota.ciente_em),
@@ -909,6 +915,10 @@ def api_frota_mapa_unificada(request):
         if rota is None:
             return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
         return JsonResponse(_detalhes_da_rota(rota, usuario, is_admin, is_responsavel, timezone.now()))
+    # Para a instituição, as viagens interrompidas (pendentes, revisadas ou encerradas pelo sistema)
+    # ficam só na tela de revisões; o acompanhamento mostra apenas um aviso das pendentes.
+    if _usuario_da_instituicao(usuario):
+        rotas = rotas.exclude(interrompida=True)
     # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
     possui_ativas = rotas.filter(ativa=True).exists()
     possui_historico = rotas.filter(ativa=False).exists()
@@ -1354,6 +1364,10 @@ def tela_mapa_unificado(request):
     contexto = {}
     rota_id = request.GET.get('rota', '')
     if rota_id.isdigit():
+        # Viagem interrompida é acompanhada na tela de revisões, não aqui.
+        if _usuario_da_instituicao(request.user) and Rota.objects.filter(pk=rota_id, interrompida=True).exists():
+            aba = 'pendentes' if _revisoes_pendentes().filter(pk=rota_id).exists() else 'historico'
+            return redirect(f"{reverse('revisoes_viagens')}?aba={aba}&rota={rota_id}")
         ativa = Rota.objects.filter(pk=rota_id).values_list('ativa', flat=True).first()
         aba = 'ativas' if ativa else 'historico'
         if ativa is not None and request.GET.get('contexto', 'ativas') != aba:

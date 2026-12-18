@@ -193,12 +193,12 @@
                 <li><a href="{{ item.url }}" title="{{ item.rotulo }}" {% if item.ativo %}aria-current="page"{% endif %} class="sb-item group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {% if item.ativo %}bg-white text-blue-900 shadow-md{% else %}text-blue-100 hover:bg-white/10 hover:text-white{% endif %}">
                     <svg class="h-5 w-5 shrink-0 {% if item.ativo %}text-blue-700{% else %}text-cyan-300 group-hover:text-white{% endif %}" aria-hidden="true"><use href="#i-{{ item.icone }}"/></svg>
                     <span class="sb-label truncate">{{ item.rotulo }}</span>
-                    {% if item.contagem %}<span class="sb-label ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white">{{ item.contagem }}</span>{% endif %}
+                    {% if item.contagem %}<span data-contagem-menu class="sb-label ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white"><span class="sr-only">, </span>{{ item.contagem }}<span class="sr-only"> {% if item.icone == 'bell' %}não lida{{ item.contagem|pluralize }}{% else %}pendente{{ item.contagem|pluralize }}{% endif %}</span></span>{% endif %}
                 </a></li>
                 {% endfor %}
             </ul>
         </nav>
-        {% if versao_sistema %}<p class="sb-label shrink-0 px-6 pb-2 text-[11px] text-blue-200/70" title="Versão do sistema (commit publicado)">Versão {{ versao_sistema }}</p>{% endif %}
+        {% if versao_sistema %}<p class="sb-label shrink-0 px-6 pb-2 text-[11px] text-blue-200/70" title="Versão do sistema (commit publicado{% if versao_data %} em {{ versao_data|date:'d/m/Y \à\s H:i' }}{% endif %})">Versão {{ versao_sistema }}{% if versao_data %} · {{ versao_data|date:'d/m/Y H:i' }}{% endif %}</p>{% endif %}
         <div class="shrink-0 border-t border-white/10 p-3">
             <form method="POST" action="{% url 'logout' %}">{% csrf_token %}
                 <button type="submit" title="Sair" class="sb-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-blue-100 transition hover:bg-white/10 hover:text-white"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-logout"/></svg><span class="sb-label">Sair</span></button>
@@ -214,15 +214,36 @@
                 <span class="hidden truncate font-display text-lg font-semibold text-blue-900 sm:block">{{ titulo_secao|default:'FaceGuard Bus' }}</span>
             </div>
             <div class="flex items-center gap-2">
-                {% if exibir_sino_instituicao or exibir_sino_responsavel %}
-                    <button id="institution-notification-bell" type="button" aria-label="Notificações" aria-expanded="false" class="relative z-[110] flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-blue-900 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+                {% if exibir_sino %}
+                <div class="relative">
+                    <a id="sino-notificacoes" href="{% url 'notificacoes' %}" aria-controls="previa-notificacoes" aria-expanded="false" aria-label="Notificações{% if notificacoes_nao_lidas %}, {{ notificacoes_nao_lidas }} não lida{{ notificacoes_nao_lidas|pluralize }}{% endif %}" title="Notificações" class="relative flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-blue-900 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
                         <svg class="h-6 w-6" aria-hidden="true"><use href="#i-bell"/></svg>
-                        {% if exibir_sino_instituicao and notificacoes_instituicao_total %}
-                        <span id="notification-count" class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white">{{ notificacoes_instituicao_total }}</span>
-                        {% elif exibir_sino_responsavel and notificacoes_responsavel_total %}
-                        <span id="notification-count" class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white">{{ notificacoes_responsavel_total }}</span>
-                        {% endif %}
-                    </button>
+                        {% if notificacoes_nao_lidas %}<span id="notification-count" class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white" aria-hidden="true">{% if notificacoes_nao_lidas > 99 %}99+{% else %}{{ notificacoes_nao_lidas }}{% endif %}</span>{% endif %}
+                    </a>
+                    {# Prévia leve, sem cobrir a tela: as cinco mais recentes não lidas e o caminho para a lista completa. #}
+                    <section id="previa-notificacoes" hidden aria-labelledby="previa-notificacoes-titulo" class="absolute right-0 top-full z-50 mt-2 w-[23rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl">
+                        <form class="hidden">{% csrf_token %}</form>
+                        <header class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+                            <h2 id="previa-notificacoes-titulo" class="font-display text-base font-bold text-slate-900">Notificações</h2>
+                            {% if notificacoes_recentes %}<button type="button" data-marcar-todas-previa data-url="{% url 'marcar_todas_notificacoes_lidas' %}" class="rounded-lg px-2 py-1 text-xs font-semibold text-blue-800 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700">Marcar todas como lidas</button>{% endif %}
+                        </header>
+                        <ul data-lista-previa class="max-h-[26rem] divide-y divide-slate-100 overflow-y-auto">
+                            {% for n in notificacoes_recentes %}
+                            <li><a href="{% url 'abrir_notificacao' n.pk %}" class="flex gap-3 px-4 py-3 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none">
+                                <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl {% if n.nivel == 'critico' %}bg-rose-100 text-rose-700{% elif n.nivel == 'importante' %}bg-amber-100 text-amber-800{% else %}bg-blue-100 text-blue-800{% endif %}" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-{% if n.categoria == 'viagens' %}bus{% elif n.categoria == 'cadastros' %}user-plus{% else %}alert{% endif %}"/></svg></span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-slate-900">{{ n.titulo }}</span>{% if n.aguardando_acao %}<span class="shrink-0 rounded-full {% if n.nivel == 'critico' %}bg-rose-100 text-rose-800{% else %}bg-amber-100 text-amber-900{% endif %} px-2 py-0.5 text-[10px] font-bold">{{ notificacoes_rotulo_aguardando }}</span>{% endif %}</span>
+                                    {% if n.mensagem %}<span class="mt-0.5 line-clamp-2 block text-xs text-slate-600">{{ n.mensagem }}</span>{% endif %}
+                                    <span class="mt-1 block text-[11px] text-slate-500">{{ n.criada_em|date:'d/m/Y H:i' }}</span>
+                                </span>
+                            </a></li>
+                            {% empty %}
+                            <li class="px-4 py-8 text-center text-sm text-slate-600">Nenhuma notificação nova.</li>
+                            {% endfor %}
+                        </ul>
+                        <a href="{% url 'notificacoes' %}" class="block border-t border-slate-100 bg-slate-50 px-4 py-3 text-center text-sm font-bold text-blue-800 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700">Ver todas as notificações</a>
+                    </section>
+                </div>
                 {% endif %}
                 <div class="relative">
                     <button id="profile-menu-button" type="button" aria-expanded="false" aria-controls="profile-menu" class="flex items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">
@@ -264,69 +285,18 @@
     {% endif %}
 
 
-    {% if exibir_sino_instituicao or exibir_sino_responsavel %}
-        <form id="institution-notification-csrf" class="hidden">{% csrf_token %}</form>
-        <div id="institution-notification-overlay" class="fixed inset-0 z-[120] hidden items-center justify-center bg-slate-950/30 p-4 backdrop-blur-md transition-opacity duration-300" role="dialog" aria-modal="true" aria-labelledby="institution-notification-title">
-            <div id="institution-notification-dialog" class="relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-white/70 bg-slate-50 shadow-2xl">
-                <button type="button" data-close-notification-dialog aria-label="Fechar notificações" disabled class="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-sm font-extrabold leading-none text-slate-700 shadow-sm transition hover:bg-slate-200 hover:text-slate-900 disabled:cursor-default">
-                    <span data-notification-countdown data-route-review-countdown>5</span><span data-notification-close-icon class="hidden text-2xl font-normal">&times;</span>
-                </button>
-                <div data-notification-scroll class="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-7">
-                <div id="institution-notification-summary-view" class="flex flex-col gap-4">
-                    <div class="order-1 text-center">
-                        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-2xl text-black shadow-sm ring-1 ring-slate-200" aria-hidden="true"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.25 2.25 0 0 0 2.2-1.8H9.8A2.25 2.25 0 0 0 12 22Zm7-6.2-1.5-1.7V10a5.5 5.5 0 0 0-4.5-5.4V4a1 1 0 1 0-2 0v.6A5.5 5.5 0 0 0 6.5 10v4.1L5 15.8a1 1 0 0 0 .8 1.7h12.4a1 1 0 0 0 .8-1.7Z"/></svg></span>
-                        <h2 id="institution-notification-title" class="mt-3 pr-10 font-display text-2xl font-bold text-slate-900">{% if exibir_sino_instituicao %}Atenção da instituição{% else %}Avisos da sua família{% endif %}</h2>
-                        <p class="mt-1 text-sm text-slate-600">Há itens que precisam da sua atenção. Você pode voltar a eles pelo sino na parte superior da tela inicial, ao lado da foto de perfil.</p>
-                    </div>
-                    {% if notificacoes_instituicao_alunos %}
-                    <article data-notification-summary data-notification-ids="{% for aluno in notificacoes_instituicao_alunos %}cadastro-{{ aluno.id }} {% endfor %}" class="order-3 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-slate-200 border-l-blue-600"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true">{% include '_icone_notificacao.html' with icone='aluno' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cadastros para analisar</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-blue-50 text-blue-800">Para analisar</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">{{ notificacoes_instituicao_alunos|length }} aluno{% if notificacoes_instituicao_alunos|length != 1 %}s{% endif %} aguardando aprovação</h3><p class="mt-1 text-sm text-slate-600">Confira os dados e conclua a análise quando puder.</p><a href="{% url 'painel_aprovacoes' %}?categoria=aluno" data-mark-institution-notifications="{% url 'marcar_notificacoes_alunos_vistas' %}" class="mt-4 inline-flex rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition bg-blue-700 text-white hover:bg-blue-800">Ver cadastros pendentes</a></div></div></article>
-                    {% endif %}
-                    {% if notificacoes_instituicao_ocorrencias %}
-                    <article data-notification-summary data-notification-ids="{% for ocorrencia in notificacoes_instituicao_ocorrencias %}ocorrencia-transporte-{{ ocorrencia.id }} {% endfor %}" class="order-2 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-slate-200 border-l-amber-500"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700" aria-hidden="true">{% include '_icone_notificacao.html' with icone='alerta' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Ocorrências de transporte</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-amber-100 text-amber-900">Atenção</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">{{ notificacoes_instituicao_ocorrencias|length }} alerta{% if notificacoes_instituicao_ocorrencias|length != 1 %}s{% endif %} para analisar</h3><p class="mt-1 text-sm text-slate-600">Há desvios de percurso, faces não reconhecidas ou divergências de ponto.</p><a href="{% url 'painel_gestao_transporte' %}?aba=ocorrencias" class="mt-4 inline-flex rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition bg-slate-900 text-white hover:bg-slate-700">Revisar ocorrências</a></div></div></article>
-                    {% endif %}
-                    {% if notificacoes_instituicao_rotas %}
-                    <article data-notification-summary data-notification-ids="{% for rota in notificacoes_instituicao_rotas %}rota-{{ rota.id }} {% endfor %}" class="order-1 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-rose-300 border-l-rose-600 ring-1 ring-rose-200"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white" aria-hidden="true">{% include '_icone_notificacao.html' with icone='rota' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Revisão prioritária</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-rose-600 text-white"><span class="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true"></span>Urgente</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">{{ notificacoes_instituicao_rotas|length }} {% if notificacoes_instituicao_rotas|length == 1 %}viagem{% else %}viagens{% endif %} aguardando revisão</h3><p class="mt-1 text-sm text-slate-600">A verificação ajuda a confirmar que todos os alunos estão bem. Este aviso permanece até a revisão ser concluída.</p><button type="button" data-route-review-link data-mark-institution-notifications="{% url 'marcar_notificacoes_rotas_vistas' %}" data-route-url="{% url 'revisoes_viagens' %}{% if notificacoes_instituicao_rotas|length == 1 %}?rota={{ notificacoes_instituicao_rotas.0.id }}{% endif %}" disabled class="mt-4 inline-flex rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition bg-rose-700 text-white hover:bg-rose-800 cursor-not-allowed opacity-60">Ver viagens pendentes</button></div></div></article>
-                    {% endif %}
-                    {% if exibir_sino_responsavel %}
-                        {% for rota in notificacoes_responsavel_rotas %}
-                        <article data-notification-summary data-notification-ids="responsavel-rota-{{ rota.id }}" class="order-1 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-rose-300 border-l-rose-600 ring-1 ring-rose-200"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white" aria-hidden="true">{% include '_icone_notificacao.html' with icone='rota' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Aviso de transporte</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-rose-600 text-white"><span class="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true"></span>Urgente</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">A viagem em que {{ rota.alunos_do_responsavel|join:', ' }} está aguarda revisão</h3><p class="mt-1 text-sm text-slate-600">A instituição já foi avisada e está verificando a situação.</p><a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ rota.id }}" class="mt-4 inline-flex rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition bg-rose-700 text-white hover:bg-rose-800">Acompanhar</a></div></div></article>
-                        {% endfor %}
-                        {% for rota in notificacoes_responsavel_rotas_revisadas %}
-                        <article data-notification-summary data-notification-ids="responsavel-rota-revisada-{{ rota.id }}" class="order-3 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-slate-200 border-l-slate-300"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600" aria-hidden="true">{% include '_icone_notificacao.html' with icone='aprovado' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Revisão concluída</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-slate-100 text-slate-600">Informativo</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">A viagem em que {{ rota.alunos_do_responsavel|join:', ' }} está foi verificada</h3><p class="mt-1 text-sm text-slate-600">{{ rota.resolvida_por.get_full_name|default:rota.resolvida_por.first_name }} verificou e encerrou a viagem. {{ rota.observacao_resolucao }}</p></div></div></article>
-                        {% endfor %}
-                        {% for aluno in notificacoes_responsavel_aprovacoes %}
-                        <article data-notification-summary data-notification-ids="responsavel-aprovacao-{{ aluno.id }}" class="order-4 relative rounded-2xl border border-l-4 bg-white p-5 shadow-md transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] border-slate-200 border-l-slate-300"><div class="flex items-start gap-4"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600" aria-hidden="true">{% include '_icone_notificacao.html' with icone='aprovado' %}</span><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cadastro aprovado</p><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-slate-100 text-slate-600">Informativo</span></div><h3 class="mt-1 text-lg font-bold text-slate-900">Boa notícia: {{ aluno.nome }} foi aprovado(a)!</h3><p class="mt-1 text-sm text-slate-600">A instituição concluiu a análise do cadastro.</p><p class="mt-2 text-xs text-slate-500">{% if aluno.responsavel_aprovacao_enviada_em %}Enviada em {{ aluno.responsavel_aprovacao_enviada_em|date:'d/m/Y H:i' }}{% else %}Data de envio não registrada{% endif %}</p><button type="button" data-acknowledge-url="{% url 'marcar_aviso_aprovacao_aluno_visto' aluno.id %}" class="mt-4 inline-flex rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">Entendi</button></div></div></article>
-                        {% endfor %}
-                    {% endif %}
-                </div>
-                <div id="institution-notification-list-view" class="hidden">
-                    <div class="sticky -top-5 z-[5] -mx-5 -mt-5 mb-1 flex items-start justify-between gap-4 bg-slate-50 px-5 pb-4 pt-5 sm:-top-7 sm:-mx-7 sm:-mt-7 sm:px-7 sm:pt-7">
-                        <div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Central de avisos</p><h2 id="institution-notification-list-title" class="mt-1 pr-10 font-display text-2xl font-bold text-slate-900">Notificações</h2><p class="mt-1 text-sm text-slate-600">Pendências urgentes aparecem primeiro, seguidas das notificações recentes.</p></div>
-                    </div>
-                    <div class="space-y-3">
-                        {% for aviso in notificacoes_historico %}
-                        <div data-notification-row class="flex items-center gap-3 rounded-2xl border border-l-4 p-4 shadow-sm {% if aviso.urgente %}border-rose-300 border-l-rose-600 bg-white ring-1 ring-rose-200{% elif aviso.vista %}border-slate-200 border-l-slate-200 bg-slate-100/80 opacity-70{% elif aviso.tipo == 'ocorrencia_transporte' %}border-slate-200 border-l-amber-500 bg-white{% elif aviso.tipo == 'aluno_instituicao' %}border-slate-200 border-l-blue-600 bg-white{% else %}border-slate-200 border-l-slate-300 bg-white{% endif %}">
-                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl {% if aviso.urgente %}bg-rose-600 text-white{% elif aviso.vista %}bg-slate-100 text-slate-500{% elif aviso.tipo == 'ocorrencia_transporte' %}bg-amber-50 text-amber-700{% elif aviso.tipo == 'aluno_instituicao' %}bg-blue-50 text-blue-700{% else %}bg-slate-100 text-slate-600{% endif %}" aria-hidden="true">{% if aviso.tipo == 'rota_instituicao' or aviso.tipo == 'rota_responsavel' %}{% include '_icone_notificacao.html' with icone='rota' %}{% elif aviso.tipo == 'ocorrencia_transporte' %}{% include '_icone_notificacao.html' with icone='alerta' %}{% elif aviso.tipo == 'aluno_instituicao' %}{% include '_icone_notificacao.html' with icone='aluno' %}{% else %}{% include '_icone_notificacao.html' with icone='aprovado' %}{% endif %}</span>
-                            <span class="min-w-0 flex-1">{% if aviso.urgente %}<span class="mb-1 inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-bold text-white"><span class="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true"></span>Urgente</span>{% endif %}<strong class="block truncate text-sm text-slate-900">{{ aviso.titulo }}</strong><span class="mt-0.5 block text-xs text-slate-600">{{ aviso.mensagem }}</span><span data-notification-meta class="mt-1 block text-[11px] text-slate-500">{% if aviso.enviada_em %}Enviada em {{ aviso.enviada_em|date:'d/m/Y H:i' }}{% else %}Data de envio não registrada{% endif %}{% if aviso.vista %} · Vista{% endif %}</span></span>
-                            {% if not aviso.vista and aviso.tipo == 'aprovacao_responsavel' %}
-                            <button type="button" data-acknowledge-url="{{ aviso.url_vista }}" class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Entendi</button>
-                            {% elif aviso.url %}
-                            <a href="{{ aviso.url }}" {% if aviso.url_vista %}data-mark-seen-url="{{ aviso.url_vista }}"{% endif %} class="shrink-0 rounded-lg px-3 py-2 text-xs font-bold {% if aviso.urgente %}bg-rose-700 text-white hover:bg-rose-800{% else %}border border-slate-300 bg-white text-slate-700 hover:bg-slate-50{% endif %}">{% if aviso.urgente %}{% if exibir_sino_instituicao %}Revisar{% else %}Acompanhar{% endif %}{% else %}Abrir{% endif %}</a>
-                            {% endif %}
-                        </div>
-                        {% empty %}
-                        <p class="rounded-2xl bg-white p-6 text-center text-sm text-slate-600 shadow-sm">Tudo em dia. Não há avisos pendentes.</p>
-                        {% endfor %}
-                    </div>
-                </div>
-                </div>
-            </div>
-        </div>
-    {% endif %}
 
     
 
     <main id="conteudo" class="mx-auto w-full max-w-[1600px] flex-grow px-4 py-5 sm:px-6">
+        {% if alerta_critico %}
+        {# Não pode ser fechada: some sozinha quando a viagem for revisada. #}
+        <div role="alert" class="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50 p-4 shadow-sm">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-sm" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-alert"/></svg></span>
+            <div class="min-w-0 flex-1 basis-56"><p class="font-bold text-rose-950">{{ alerta_critico.titulo }}</p><p class="text-sm text-rose-900/80">{{ alerta_critico.mensagem }}</p></div>
+            <a href="{{ alerta_critico.url }}" class="rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-rose-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">{{ alerta_critico.acao }}</a>
+        </div>
+        {% endif %}
         {% if user.is_authenticated and migalhas %}
         <nav aria-label="Você está em" class="mb-4">
             <ol class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500">
@@ -385,240 +355,77 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/pt.js"></script>
 
-    {% if exibir_sino_instituicao or exibir_sino_responsavel %}
+    {% if exibir_sino %}
     <script>
+        // Sino: em telas largas abre a prévia; em telas estreitas o link leva direto à tela de notificações.
         document.addEventListener('DOMContentLoaded', () => {
-            const overlay=document.getElementById('institution-notification-overlay');
-            const bell=document.getElementById('institution-notification-bell');
-            const summary=document.getElementById('institution-notification-summary-view');
-            const list=document.getElementById('institution-notification-list-view');
-            const cards=[...document.querySelectorAll('[data-notification-summary]')];
-            const dialog=document.getElementById('institution-notification-dialog');
-            const closeButton=document.querySelector('[data-close-notification-dialog]');
-            const closeCountdown=closeButton?.querySelector('[data-notification-countdown]');
-            const closeIcon=closeButton?.querySelector('[data-notification-close-icon]');
-            const storageKey='faceguard-dismissed-institution-notifications';
-            let dismissed=new Set();
-            let hideTimer=null;
-            let countdownTimer=null;
-            try { dismissed=new Set(JSON.parse(sessionStorage.getItem(storageKey)||'[]')); } catch (_) {}
-            const saveDismissed=()=>{try { sessionStorage.setItem(storageKey,JSON.stringify([...dismissed])); } catch (_) {}};
-            const cardIds=card=>(card.dataset.notificationIds||'').trim().split(/\s+/).filter(Boolean);
-            const setCardActionsLocked=locked=>{
-                summary.querySelectorAll('a, button').forEach(action=>{
-                    action.inert=locked;
-                    action.disabled=locked;
-                    action.classList.toggle('opacity-60',locked);
-                });
+            const sino = document.getElementById('sino-notificacoes');
+            const previa = document.getElementById('previa-notificacoes');
+            if (!sino || !previa) return;
+            const abrir = aberta => {
+                previa.hidden = !aberta;
+                sino.setAttribute('aria-expanded', String(aberta));
             };
-            const showDialog=mode=>{
-                window.clearTimeout(hideTimer);
-                window.clearInterval(countdownTimer);
-                dialog.style.transform='';
-                dialog.style.opacity='';
-                dialog.style.transition='';
-                overlay.classList.remove('hidden');
-                overlay.classList.add('flex');
-                overlay.classList.remove('opacity-0','pointer-events-none');
-                summary.classList.toggle('hidden',mode!=='summary');
-                list.classList.toggle('hidden',mode!=='list');
-                overlay.setAttribute('aria-labelledby',mode==='summary'?'institution-notification-title':'institution-notification-list-title');
-                bell?.setAttribute('aria-expanded','true');
-                dialog.querySelector('[data-notification-scroll]').scrollTop=0;
-                if(mode==='summary'){
-                    closeButton.disabled=true;
-                    setCardActionsLocked(true);
-                    closeCountdown?.classList.remove('hidden');
-                    closeIcon?.classList.add('hidden');
-                    let remaining=5;
-                    if(closeCountdown)closeCountdown.textContent=String(remaining);
-                    countdownTimer=window.setInterval(()=>{
-                        remaining--;
-                        if(remaining>0){
-                            if(closeCountdown)closeCountdown.textContent=String(remaining);
-                            return;
-                        }
-                        window.clearInterval(countdownTimer);
-                        closeCountdown?.classList.add('hidden');
-                        closeIcon?.classList.remove('hidden');
-                        closeButton.disabled=false;
-                        setCardActionsLocked(false);
-                        document.querySelectorAll('[data-route-review-link]').forEach(button=>{
-                            button.classList.remove('cursor-not-allowed');
-                        });
-                    },1000);
-                } else {
-                    closeButton.disabled=false;
-                    closeCountdown?.classList.add('hidden');
-                    closeIcon?.classList.remove('hidden');
-                }
-            };
-            const hideDialog=()=>{
-                window.clearInterval(countdownTimer);
-                overlay.classList.add('opacity-0','pointer-events-none');
-                bell?.setAttribute('aria-expanded','false');
-                hideTimer=window.setTimeout(()=>{
-                    overlay.classList.add('hidden');
-                    overlay.classList.remove('flex');
-                    dialog.style.transform='';
-                    dialog.style.opacity='';
-                    dialog.style.transition='';
-                },300);
-            };
-            const remainingCards=()=>cards.filter(card=>!card.classList.contains('hidden'));
-            const dismissDialog=()=>{
-                cards.forEach(card=>cardIds(card).forEach(id=>dismissed.add(id)));
-                saveDismissed();
-                const cardRect=dialog.getBoundingClientRect(), bellRect=bell.getBoundingClientRect();
-                const x=bellRect.left+bellRect.width/2-(cardRect.left+cardRect.width/2);
-                const y=bellRect.top+bellRect.height/2-(cardRect.top+cardRect.height/2);
-                dialog.style.transition='transform 550ms cubic-bezier(.2,.8,.2,1), opacity 550ms ease';
-                dialog.style.transform=`translate(${x}px,${y}px) scale(.12)`;
-                dialog.style.opacity='0';
-                window.setTimeout(hideDialog,560);
-            };
-            cards.forEach(card=>{
-                if(!cardIds(card).some(id=>!dismissed.has(id)))card.classList.add('hidden');
-            });
-            document.querySelectorAll('#institution-notification-summary-view a').forEach(link=>link.addEventListener('click',()=>{
-                cards.forEach(card=>cardIds(card).forEach(id=>dismissed.add(id)));
-                saveDismissed();
-                try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
-            }));
-            document.querySelectorAll('[data-route-notification]').forEach(link=>link.addEventListener('click',()=>{
-                try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
-            }));
-            let suppressSummary=false;
-            try { suppressSummary=sessionStorage.getItem('faceguard-suppress-summary-once')==='1';sessionStorage.removeItem('faceguard-suppress-summary-once'); } catch (_) {}
-            if(remainingCards().length&&!suppressSummary)showDialog('summary');
-            bell?.addEventListener('click',()=>showDialog('list'));
-            document.querySelectorAll('[data-close-notification-dialog]').forEach(button=>button.addEventListener('click',()=>{
-                if(!summary.classList.contains('hidden'))dismissDialog();
-                else hideDialog();
-            }));
-
-            // Clique fora fecha, menos no aviso inicial da instituição com rota pendente.
-            overlay.addEventListener('click',event=>{
-                if(event.target!==overlay)return;
-                const rotaPendente=!summary.classList.contains('hidden')&&remainingCards().some(card=>card.querySelector('[data-route-review-link]'));
-                if(!rotaPendente)closeButton.click();
-            });
-
-            const csrf=document.querySelector('#institution-notification-csrf [name="csrfmiddlewaretoken"]')?.value;
-            const updateBellCount=()=>{
-                const badge=document.getElementById('notification-count');
-                if(!badge)return;
-                const count=Number.parseInt(badge.textContent,10)||0;
-                if(count<=1)badge.remove();
-                else badge.textContent=String(count-1);
-            };
-            const postNotificationAction=async url=>{
-                const response=await fetch(url,{method:'POST',headers:{'X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'}});
-                if(!response.ok)throw new Error('Não foi possível atualizar a notificação.');
-                return response;
-            };
-            // Os botões que abrem o monitoramento travam a tela até a rota carregar.
-            let routeLoading=null;
-            const hideRouteLoading=()=>{
-                if(!routeLoading)return;
-                const {screen,link,label,blocked}=routeLoading;
-                screen.remove();
-                blocked.forEach(element=>element.inert=false);
-                link.innerHTML=label;
-                link.removeAttribute('aria-busy');
-                routeLoading=null;
-            };
-            const showRouteLoading=link=>{
-                const spinner=size=>`<span class="${size} animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>`;
-                const screen=document.createElement('div');
-                screen.id='route-loading';
-                screen.tabIndex=-1;
-                screen.className='fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4';
-                screen.innerHTML=`<div role="status" class="flex items-center gap-3 rounded-2xl bg-white px-6 py-4 font-bold text-blue-800 shadow-2xl">${spinner('h-5 w-5')}<span class="text-slate-800">Carregando viagem...</span></div>`;
-                const blocked=[...document.body.children].filter(element=>!element.inert);
-                blocked.forEach(element=>element.inert=true);
-                document.body.append(screen);
-                routeLoading={screen,link,label:link.innerHTML,blocked};
-                link.innerHTML=`<span class="inline-flex items-center gap-2">${spinner('h-3.5 w-3.5')}Carregando</span>`;
-                link.setAttribute('aria-busy','true');
-                screen.focus();
-            };
-            document.addEventListener('click',event=>{
-                const link=event.target.closest('#institution-notification-overlay a[href*="{% url 'mapa_unificado' %}"], #institution-notification-overlay a[href*="{% url 'revisoes_viagens' %}"]');
-                if(!link||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey)return;
-                showRouteLoading(link);
-            },true);
-            // Ao voltar pelo navegador a página pode ser restaurada como estava.
-            window.addEventListener('pageshow',hideRouteLoading);
-            document.querySelectorAll('[data-mark-institution-notifications]').forEach(link=>link.addEventListener('click',async event=>{
+            sino.addEventListener('click', event => {
+                if (window.matchMedia('(max-width: 639px)').matches) return;
                 event.preventDefault();
-                link.setAttribute('aria-busy','true');
+                abrir(previa.hidden);
+                if (!previa.hidden) (previa.querySelector('[data-lista-previa] a') || previa.querySelector('a[href]'))?.focus();
+            });
+            document.addEventListener('click', event => {
+                if (!previa.hidden && !previa.contains(event.target) && !sino.contains(event.target)) abrir(false);
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !previa.hidden) { abrir(false); sino.focus(); }
+            });
+            previa.querySelector('[data-marcar-todas-previa]')?.addEventListener('click', async event => {
+                const botao = event.currentTarget;
+                botao.disabled = true;
                 try {
-                    await postNotificationAction(link.dataset.markInstitutionNotifications);
-                    try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
-                    window.location.assign(link.href);
-                } catch (error) {
-                    hideRouteLoading();
-                    link.removeAttribute('aria-busy');
-                    window.alert(error.message);
+                    const resposta = await fetch(botao.dataset.url, {method: 'POST', headers: {
+                        'X-CSRFToken': previa.querySelector('[name="csrfmiddlewaretoken"]').value,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    }});
+                    if (!resposta.ok) throw new Error();
+                    window.faceguardAtualizarNotificacoes?.(0);
+                    previa.querySelector('[data-lista-previa]').innerHTML = '<li class="px-4 py-8 text-center text-sm text-slate-600">Nenhuma notificação nova.</li>';
+                    botao.remove();
+                } catch (_) {
+                    botao.disabled = false;
+                    window.showActionToast?.('Não foi possível marcar as notificações como lidas.', 'error');
                 }
-            }));
-            document.querySelectorAll('[data-mark-seen-url]').forEach(link=>link.addEventListener('click',async event=>{
-                event.preventDefault();
-                link.setAttribute('aria-busy','true');
-                try {
-                    await postNotificationAction(link.dataset.markSeenUrl);
-                    try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
-                    window.location.assign(link.href);
-                } catch (error) {
-                    hideRouteLoading();
-                    link.removeAttribute('aria-busy');
-                    window.alert(error.message);
-                }
-            }));
-            document.querySelectorAll('[data-acknowledge-url]').forEach(button=>button.addEventListener('click',async()=>{
-                if(button.disabled)return;
-                button.disabled=true;
-                try {
-                    await postNotificationAction(button.dataset.acknowledgeUrl);
-                    updateBellCount();
-                    const card=button.closest('[data-notification-summary], [data-notification-row]');
-                    if(card){
-                        if(card.matches('[data-notification-row]')){
-                            card.classList.remove('bg-white');
-                            card.classList.add('bg-slate-100/80','opacity-70');
-                            const sent=card.querySelector('[data-notification-meta]');
-                            if(sent && !sent.textContent.includes('Vista'))sent.textContent+=' · Vista';
-                            button.remove();
-                        } else {
-                            card.classList.add('hidden');
-                            if(!remainingCards().length)hideDialog();
-                        }
-                    }
-                } catch (error) {
-                    button.disabled=false;
-                    window.alert(error.message);
-                }
-            }));
-
-            document.querySelectorAll('[data-route-review-link]').forEach(button=>{
-                button.addEventListener('click',async()=>{
-                    if(button.disabled)return;
-                    button.disabled=true;
-                    try {
-                        await postNotificationAction(button.dataset.markInstitutionNotifications);
-                    } catch(error) {
-                        button.disabled=false;
-                        window.alert(error.message);
-                        return;
-                    }
-                    cards.forEach(card=>cardIds(card).forEach(id=>dismissed.add(id)));
-                    saveDismissed();
-                    try { sessionStorage.setItem('faceguard-suppress-summary-once','1'); } catch (_) {}
-                    window.location.assign(button.dataset.routeUrl);
-                });
             });
         });
+        // Atualiza o número do sino e do menu depois de ler notificações sem recarregar a página.
+        window.faceguardAtualizarNotificacoes = total => {
+            const sino = document.getElementById('sino-notificacoes');
+            if (!sino) return;
+            let selo = document.getElementById('notification-count');
+            if (!total) selo?.remove();
+            else {
+                if (!selo) {
+                    selo = document.createElement('span');
+                    selo.id = 'notification-count';
+                    selo.setAttribute('aria-hidden', 'true');
+                    selo.className = 'absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white';
+                    sino.append(selo);
+                }
+                selo.textContent = total > 99 ? '99+' : String(total);
+            }
+            sino.setAttribute('aria-label', total ? `Notificações, ${total} não lida${total === 1 ? '' : 's'}` : 'Notificações');
+            const item = document.querySelector('#sidebar a[href="{% url 'notificacoes' %}"]');
+            let contador = item?.querySelector('[data-contagem-menu]');
+            if (item && !total) contador?.remove();
+            else if (item) {
+                if (!contador) {
+                    contador = document.createElement('span');
+                    contador.dataset.contagemMenu = '';
+                    contador.className = 'sb-label ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white';
+                    item.append(contador);
+                }
+                contador.textContent = String(total);
+            }
+        };
     </script>
     {% endif %}
 
@@ -681,9 +488,6 @@
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
             const isLogout = new URL(form.action, window.location.origin).pathname.replace(/\/+$/, '').endsWith('/logout');
-            if (isLogout) {
-                try { sessionStorage.removeItem('faceguard-dismissed-institution-notifications'); } catch (_) {}
-            }
             button.innerHTML = `<span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true"></span>${isLogout ? 'Saindo…' : 'Enviando…'}</span>`;
         });
     </script>

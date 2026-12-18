@@ -437,6 +437,9 @@
                 }
             };
 
+            // Preenchimentos feitos por scripts ao abrir a página não contam como edição do usuário.
+            let paginaPronta = document.readyState === 'complete';
+            if (!paginaPronta) window.addEventListener('load', () => setTimeout(() => { paginaPronta = true; }, 300), {once: true});
             const initControl = control => {
                 if (control.dataset.fieldValidationReady === 'true') return;
                 control.dataset.fieldValidationReady = 'true';
@@ -496,15 +499,21 @@
                     error.textContent = showMessage ? message : '';
                     error.classList.toggle('hidden', !showMessage || !message);
                     control.classList.toggle('border-red-500', shouldShow && Boolean(message));
-                    control.classList.toggle('border-green-500', shouldShow && !message && Boolean(value || control.checked));
+                    // Verde só no que a pessoa alterou; campo apenas exibido fica com a borda neutra.
+                    control.classList.toggle('border-green-500', shouldShow && !message && control.dataset.validationEdited === 'true' && Boolean(value || control.checked));
                     control.setAttribute('aria-invalid', String(shouldShow && Boolean(message)));
                     return !message;
                 };
-                control.addEventListener('input', () => {
+                const marcarEdicao = event => {
+                    if (event.isTrusted || paginaPronta) control.dataset.validationEdited = 'true';
+                };
+                control.addEventListener('input', event => {
+                    marcarEdicao(event);
                     control.dataset.validationTouched = 'true';
                     validate(true);
                 });
-                control.addEventListener('change', () => {
+                control.addEventListener('change', event => {
+                    marcarEdicao(event);
                     control.dataset.validationTouched = 'true';
                     validate(true);
                 });
@@ -513,6 +522,10 @@
                         control.dataset.validationTouched = 'true';
                         validate(true);
                     }
+                });
+                control.form?.addEventListener('reset', () => {
+                    delete control.dataset.validationEdited;
+                    setTimeout(() => validate(false));
                 });
                 control._faceguardValidate = validate;
                 validate(false);
