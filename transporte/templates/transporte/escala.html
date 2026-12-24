@@ -1,0 +1,209 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+    .escala-grade { display:grid; grid-template-columns:minmax(180px,1.2fr) repeat(7, minmax(118px,1fr)); min-width:1010px; }
+    .escala-grade > [role="cell"] { min-width:0; }
+    .escala-grade > .fixa { position:sticky; left:0; z-index:2; }
+    .escala-dias::-webkit-scrollbar { display:none; }
+    .escala-dias { scrollbar-width:none; }
+</style>
+<div class="mx-auto {% if da_instituicao %}max-w-7xl{% else %}max-w-6xl{% endif %}">
+    <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div class="min-w-0">
+            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">{% if da_instituicao %}Escala dos motoristas{% else %}Minha escala{% endif %}</h1>
+            <p class="mt-1 text-sm text-gray-600 sm:text-base">{% if da_instituicao %}Dias, horários e linhas de cada motorista na semana.{% else %}Os dias, horários e linhas em que você vai dirigir.{% endif %}</p>
+        </div>
+        {% include 'transporte/_semana_nav.html' with semana=escala %}
+    </header>
+
+    {# Resumo da semana #}
+    <dl class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {% if da_instituicao %}
+        {% include 'transporte/_escala_resumo.html' with icone='users' rotulo='Motoristas escalados' valor=escala.resumo.escalados cor='blue' %}
+        {% include 'transporte/_escala_resumo.html' with icone='route' rotulo='Viagens na semana' valor=escala.resumo.viagens cor='emerald' %}
+        {% include 'transporte/_escala_resumo.html' with icone='clock' rotulo='Horas ao volante' valor=escala.resumo.horas cor='violet' %}
+        {% include 'transporte/_escala_resumo.html' with icone='pause' rotulo='Sem viagens na semana' valor=escala.resumo.sem_viagens cor='slate' %}
+        {% else %}
+        {% include 'transporte/_escala_resumo.html' with icone='route' rotulo='Viagens na semana' valor=escala.resumo.viagens cor='blue' %}
+        {% include 'transporte/_escala_resumo.html' with icone='clock' rotulo='Horas ao volante' valor=escala.resumo.horas cor='violet' %}
+        {% include 'transporte/_escala_resumo.html' with icone='calendar' rotulo='Dias de trabalho' valor=escala.resumo.dias_trabalho cor='emerald' %}
+        {% include 'transporte/_escala_resumo.html' with icone='leaf' rotulo='Dias de folga' valor=escala.resumo.folgas cor='slate' %}
+        {% endif %}
+    </dl>
+
+    {% if da_instituicao %}
+    {# Filtros #}
+    <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <label class="relative block w-full sm:max-w-xs">
+            <span class="sr-only">Buscar motorista ou linha</span>
+            <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" data-escala-busca data-no-counter placeholder="Buscar motorista ou linha" class="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-9 pr-3 text-base shadow-sm sm:text-sm">
+        </label>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Turno">
+            <button type="button" data-escala-turno="" aria-pressed="true" class="rounded-full border px-3.5 py-1.5 text-sm font-semibold transition aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white border-gray-300 bg-white text-gray-700 hover:border-blue-300">Todos os turnos</button>
+            {% for valor, rotulo in escala.turnos %}<button type="button" data-escala-turno="{{ valor }}" aria-pressed="false" class="rounded-full border px-3.5 py-1.5 text-sm font-semibold transition aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white border-gray-300 bg-white text-gray-700 hover:border-blue-300">{{ rotulo }}</button>{% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {# Legenda #}
+    <ul class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-600" aria-label="Legenda">
+        <li class="flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-emerald-500" aria-hidden="true"></span>Ida</li>
+        <li class="flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-violet-500" aria-hidden="true"></span>Volta</li>
+        <li class="flex items-center gap-1.5"><span class="rounded bg-sky-100 px-1.5 py-px text-[10px] font-bold text-sky-800">Extra</span>Viagem fora da programação</li>
+        <li class="flex items-center gap-1.5"><span class="rounded-full bg-amber-100 px-2 py-px text-[10px] font-bold text-amber-900">Alterada</span>Horário ou ônibus mudou no dia</li>
+    </ul>
+
+    {% if da_instituicao %}
+    {% if escala.linhas %}
+    {# Computador: a grade da semana, um motorista por linha. #}
+    <div class="mt-4 hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:block">
+        <div class="overflow-x-auto">
+            <div class="escala-grade" role="table" aria-label="Escala da semana">
+                <div class="contents" role="row">
+                    <div class="fixa border-b border-r border-gray-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500" role="columnheader">Motorista</div>
+                    {% for dia in escala.dias %}
+                    <div class="border-b border-gray-200 px-3 py-2.5 text-center {% if dia.hoje %}bg-blue-50{% else %}bg-slate-50{% endif %}" role="columnheader">
+                        <p class="text-xs font-bold uppercase tracking-wide {% if dia.hoje %}text-blue-800{% else %}text-gray-500{% endif %}">{{ dia.curto }}{% if dia.hoje %} · hoje{% endif %}</p>
+                        <p class="font-display text-lg font-bold leading-tight {% if dia.hoje %}text-blue-900{% elif dia.passado %}text-gray-400{% else %}text-gray-900{% endif %}">{{ dia.data|date:'d/m' }}</p>
+                        <p class="text-[11px] text-gray-500">{{ dia.viagens }} viage{{ dia.viagens|pluralize:'m,ns' }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% for linha in escala.linhas %}
+                <div class="contents" role="row" data-escala-motorista data-busca="{{ linha.nome }} {{ linha.linhas|join:' ' }}">
+                    <div class="fixa flex items-center gap-3 border-b border-r border-gray-200 bg-white px-4 py-3" role="rowheader">
+                        {% include 'transporte/_escala_avatar.html' %}
+                        <div class="min-w-0">
+                            <p class="break-words text-sm font-bold leading-snug text-gray-900">{{ linha.nome }}</p>
+                            {% if linha.viagens %}<p class="mt-0.5 text-xs text-gray-500">{{ linha.viagens }} viage{{ linha.viagens|pluralize:'m,ns' }} · {{ linha.horas }} · {{ linha.dias_trabalho }} dia{{ linha.dias_trabalho|pluralize }}</p>{% else %}<p class="mt-0.5 text-xs font-semibold text-gray-400">Sem viagens na semana</p>{% endif %}
+                        </div>
+                    </div>
+                    {% for celula in linha.celulas %}
+                    <div class="space-y-1.5 border-b border-gray-100 p-1.5 {% if forloop.counter0 == escala.indice_hoje and escala.e_atual %}bg-blue-50/50{% elif celula.data|date:'w' == '0' or celula.data|date:'w' == '6' %}bg-slate-50/60{% endif %}" role="cell">
+                        {% for v in celula.viagens %}{% include 'transporte/_escala_viagem.html' with link=True %}{% empty %}<p class="flex h-full min-h-14 items-center justify-center text-xs font-medium text-gray-300" data-escala-folga>Folga</p>{% endfor %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <p data-escala-vazio class="hidden p-8 text-center text-sm text-gray-500">Nenhum motorista com esses filtros.</p>
+    </div>
+
+    {# Celular e tablet: um dia por vez. #}
+    <div class="mt-4 lg:hidden">
+        <div class="escala-dias -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Dia da semana">
+            {% for dia in escala.dias %}
+            <button type="button" role="tab" data-escala-dia="{{ forloop.counter0 }}" aria-selected="{% if forloop.counter0 == escala.indice_hoje %}true{% else %}false{% endif %}" aria-controls="escala-dia-{{ forloop.counter0 }}"
+                class="flex w-16 shrink-0 flex-col items-center rounded-2xl border px-2 py-2 transition aria-selected:border-blue-700 aria-selected:bg-blue-700 aria-selected:text-white border-gray-200 bg-white text-gray-700 shadow-sm">
+                <span class="text-[11px] font-bold uppercase">{{ dia.curto }}</span>
+                <span class="font-display text-lg font-bold leading-tight">{{ dia.data|date:'d' }}</span>
+                <span class="text-[10px] opacity-80">{% if dia.hoje %}hoje{% else %}{{ dia.viagens }} viag.{% endif %}</span>
+            </button>
+            {% endfor %}
+        </div>
+        {% for dia in escala.dias %}
+        {% with indice=forloop.counter0 %}
+        <section id="escala-dia-{{ indice }}" role="tabpanel" data-escala-painel="{{ indice }}" class="mt-4 space-y-3" {% if indice != escala.indice_hoje %}hidden{% endif %}>
+            <h2 class="font-display text-lg font-bold text-gray-900">{{ dia.longo }}, {{ dia.data|date:'d/m' }}{% if dia.hoje %} <span class="ml-1 rounded-full bg-blue-100 px-2 py-0.5 align-middle text-[11px] font-bold text-blue-800">Hoje</span>{% endif %}</h2>
+            {% for linha in escala.linhas %}{% for celula in linha.celulas %}{% if forloop.counter0 == indice and celula.viagens %}
+            <article class="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm" data-escala-motorista data-busca="{{ linha.nome }} {{ linha.linhas|join:' ' }}">
+                <div class="mb-2.5 flex items-center gap-3">
+                    {% include 'transporte/_escala_avatar.html' %}
+                    <div class="min-w-0 flex-1">
+                        <p class="break-words text-sm font-bold text-gray-900">{{ linha.nome }}</p>
+                        <p class="text-xs text-gray-500">{{ celula.ativas }} viage{{ celula.ativas|pluralize:'m,ns' }} no dia · {{ linha.viagens }} na semana</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">{% for v in celula.viagens %}{% include 'transporte/_escala_viagem.html' with link=True %}{% endfor %}</div>
+            </article>
+            {% endif %}{% endfor %}{% endfor %}
+            <p data-escala-vazio class="hidden rounded-2xl bg-gray-50 p-6 text-center text-sm text-gray-500">Nenhum motorista com esses filtros neste dia.</p>
+            {% if not dia.viagens %}<p class="rounded-2xl bg-gray-50 p-6 text-center text-sm text-gray-500">Nenhuma viagem neste dia.</p>{% endif %}
+        </section>
+        {% endwith %}
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">Nenhum motorista aprovado ainda. Os motoristas aparecem aqui depois de aprovados.</p>
+    {% endif %}
+
+    {% else %}
+    {# Motorista: a semana em colunas no computador e em lista no celular. #}
+    {% with linha=escala.linhas.0 %}
+    <ol class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7 lg:gap-2">
+        {% for celula in linha.celulas %}{% with dia=celula.dia %}
+        <li class="flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm {% if dia.hoje %}border-blue-300 ring-1 ring-blue-200{% else %}border-gray-200{% endif %} {% if dia.passado %}opacity-75{% endif %}">
+            <div class="flex items-center justify-between gap-2 px-3 py-2.5 lg:flex-col lg:items-start lg:gap-0 {% if dia.hoje %}bg-blue-50{% else %}bg-slate-50{% endif %}">
+                <p class="font-bold {% if dia.hoje %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.longo }}{% if dia.hoje %} <span class="font-semibold text-blue-700">· hoje</span>{% endif %} <span class="font-normal text-gray-500 lg:block">{{ dia.data|date:'d/m' }}</span></p>
+                <span class="text-xs font-semibold {% if celula.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if celula.ativas %}{{ celula.ativas }} viage{{ celula.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
+            </div>
+            <div class="flex-1 space-y-2 p-2">
+                {% for v in celula.viagens %}{% include 'transporte/_escala_viagem.html' with link=False %}{% empty %}
+                <p class="flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-gray-400"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-leaf"/></svg>Sem viagens</p>
+                {% endfor %}
+            </div>
+        </li>
+        {% endwith %}{% endfor %}
+    </ol>
+    {% endwith %}
+    {% endif %}
+</div>
+
+{% if da_instituicao %}
+<script>
+(() => {
+    const normalizar = texto => (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const busca = document.querySelector('[data-escala-busca]');
+    const botoesTurno = [...document.querySelectorAll('[data-escala-turno]')];
+    let turno = '';
+
+    function filtrar() {
+        const termo = normalizar(busca.value);
+        document.querySelectorAll('[data-escala-motorista]').forEach(bloco => {
+            let comViagem = false;
+            bloco.querySelectorAll('[data-turno]').forEach(viagem => {
+                const mostra = !turno || viagem.dataset.turno === turno;
+                viagem.style.display = mostra ? '' : 'none';
+                comViagem = comViagem || mostra;
+            });
+            // Célula sem viagem no turno escolhido mostra "Folga" no lugar.
+            bloco.querySelectorAll('[role="cell"]').forEach(celula => {
+                const visiveis = [...celula.querySelectorAll('[data-turno]')].some(v => v.style.display !== 'none');
+                const folga = celula.querySelector('[data-escala-folga]');
+                if (!folga && !visiveis) celula.insertAdjacentHTML('beforeend', '<p class="flex h-full min-h-14 items-center justify-center text-xs font-medium text-gray-300" data-escala-folga data-filtro>Folga</p>');
+                if (folga && folga.dataset.filtro !== undefined && visiveis) folga.remove();
+            });
+            const casa = !termo || normalizar(bloco.dataset.busca).includes(termo);
+            bloco.style.display = casa && (comViagem || !turno) ? '' : 'none';
+        });
+        // Aviso de lista vazia, em cada área.
+        document.querySelectorAll('[data-escala-vazio]').forEach(aviso => {
+            const area = aviso.parentElement;
+            const algum = [...area.querySelectorAll('[data-escala-motorista]')].some(b => b.style.display !== 'none');
+            const temItens = area.querySelector('[data-escala-motorista]');
+            aviso.style.display = temItens && !algum ? 'block' : 'none';
+        });
+    }
+
+    busca?.addEventListener('input', filtrar);
+    botoesTurno.forEach(botao => botao.addEventListener('click', () => {
+        turno = botao.dataset.escalaTurno;
+        botoesTurno.forEach(item => item.setAttribute('aria-pressed', item === botao ? 'true' : 'false'));
+        filtrar();
+    }));
+
+    // Abas dos dias no celular.
+    const abas = [...document.querySelectorAll('[data-escala-dia]')];
+    abas.forEach(aba => aba.addEventListener('click', () => {
+        abas.forEach(item => item.setAttribute('aria-selected', item === aba ? 'true' : 'false'));
+        document.querySelectorAll('[data-escala-painel]').forEach(painel => {
+            painel.hidden = painel.dataset.escalaPainel !== aba.dataset.escalaDia;
+        });
+    }));
+    abas.find(aba => aba.getAttribute('aria-selected') === 'true')?.scrollIntoView({block: 'nearest', inline: 'center'});
+})();
+</script>
+{% endif %}
+{% endblock %}

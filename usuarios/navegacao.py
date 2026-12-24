@@ -33,6 +33,8 @@ HIERARQUIA = {
     'cadastro_aluno': ('Cadastrar aluno', 'home'),
     'editar_aluno_responsavel': ('Editar aluno', 'home'),
     'ocorrencias_motorista': ('Ocorrências', 'home'),
+    'escala_motoristas': ('Escala', 'home'),
+    'agenda_familia': ('Agenda da semana', 'home'),
 }
 
 # Telas que acendem cada item do menu lateral.
@@ -60,18 +62,20 @@ def _itens(usuario):
             ('home', 'Início', 'home'), ('mapa_unificado', 'Mapa da frota', 'map'),
             ('revisoes_viagens', 'Revisões', 'shield'), ('notificacoes', 'Notificações', 'bell'),
             ('painel_aprovacoes', 'Aprovações', 'approve'), ('painel_veiculos', 'Frota', 'bus'),
-            ('painel_gestao_transporte', 'Transporte', 'route'), ('painel_usuarios', 'Usuários', 'users'),
+            ('painel_gestao_transporte', 'Transporte', 'route'), ('escala_motoristas', 'Escala', 'calendar'),
+            ('painel_usuarios', 'Usuários', 'users'),
             ('editar_perfil', 'Meu perfil', 'user'),
         ]
     if hasattr(usuario, 'motorista'):
         # A câmera fica dentro do cartão da viagem em andamento, no Início; não tem item próprio.
         itens = [('home', 'Início', 'home')]
         if usuario.is_aprovado:
-            itens += [('ocorrencias_motorista', 'Ocorrências', 'alert'), ('notificacoes', 'Notificações', 'bell')]
+            itens += [('escala_motoristas', 'Minha escala', 'calendar'), ('ocorrencias_motorista', 'Ocorrências', 'alert'), ('notificacoes', 'Notificações', 'bell')]
         return itens + [('editar_perfil', 'Meu perfil', 'user')]
     if hasattr(usuario, 'responsavel'):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar viagem', 'map'),
+            ('agenda_familia', 'Agenda', 'calendar'),
             ('notificacoes', 'Notificações', 'bell'), ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'), ('editar_perfil', 'Meu perfil', 'user'),
         ]
     return [('home', 'Início', 'home'), ('editar_perfil', 'Meu perfil', 'user')]

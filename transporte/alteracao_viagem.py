@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from usuarios.models import Motorista
-from usuarios.notificacoes import avisar_responsaveis
+from usuarios.notificacoes import avisar_motoristas, avisar_responsaveis
 
 from .models import ProgramacaoTransporte, Veiculo, Viagem, VinculoTransporte
 from .services import calcular_ocupacao_trechos
@@ -134,6 +134,7 @@ def alterar_viagem(viagem, veiculo, motorista, horario, motivo):
         veiculo.motoristas_autorizados.add(motorista)
 
     programacao = viagem.programacao
+    motorista_antes, horario_antes = viagem.motorista_efetivo, viagem.horario_saida
     viagem.veiculo = None if veiculo.pk == programacao.veiculo_id else veiculo
     viagem.motorista = None if motorista.pk == programacao.motorista_id else motorista
     viagem.horario_saida = horario
@@ -153,7 +154,35 @@ def alterar_viagem(viagem, veiculo, motorista, horario, motivo):
         for vinculo in vinculos
     ]
     avisados = avisar_responsaveis(avisos, chave=f'viagem-alterada:{viagem.pk}')
+    avisar_motoristas(
+        _avisos_aos_motoristas(viagem, motorista_antes, motorista, horario_antes, horario, motivo),
+        chave=f'viagem-alterada:{viagem.pk}',
+    )
     return {'viagem': viagem, 'motorista_autorizado': motorista_autorizado, 'avisados': avisados, 'mudou': mudou}
+
+
+def _avisos_aos_motoristas(viagem, antes, depois, horario_antes, horario, motivo):
+    """Quem dirige fica sabendo da mudança; quem deixou de dirigir, também."""
+    rota = viagem.programacao.rota.nome
+    dia = 'hoje' if viagem.data == timezone.localdate() else f'em {viagem.data:%d/%m}'
+    placa = viagem.veiculo_efetivo.placa
+    if antes.pk != depois.pk:
+        return [
+            (depois, 'Nova viagem para você',
+             f'{rota}, {dia} às {horario:%H:%M}, no ônibus {placa}. Motivo: {motivo}'),
+            (antes, 'Viagem passada a outro motorista',
+             f'{rota}, {dia} às {horario_antes:%H:%M}, não está mais com você. Motivo: {motivo}'),
+        ]
+    if horario < horario_antes:
+        titulo = 'Viagem antecipada'
+        texto = f'{rota}, {dia}: a saída passou das {horario_antes:%H:%M} para as {horario:%H:%M}.'
+    elif horario > horario_antes:
+        titulo = 'Viagem adiada'
+        texto = f'{rota}, {dia}: a saída passou das {horario_antes:%H:%M} para as {horario:%H:%M}.'
+    else:
+        titulo = 'Ônibus da viagem trocado'
+        texto = f'{rota}, {dia} às {horario:%H:%M}: você vai no ônibus {placa}.'
+    return [(depois, titulo, f'{texto} Motivo: {motivo}')]
 
 
 def horario_valido(texto):

@@ -23,8 +23,10 @@ from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_p
 from .services import (
     TOLERANCIA_DESVIO_METROS,
     contar_alunos_a_bordo,
+    ocupados_no_horario,
     criar_vinculo_transporte,
     gerar_viagens_programadas,
+    liberada_em,
     obter_estado_gps,
     processar_rotas_sem_gps,
     registrar_desvio_gps,
@@ -101,6 +103,13 @@ def iniciar_rota(request):
                 ).first()
             if not veiculo:
                 messages.error(request, 'Viagem ou veículo inválido ou não autorizado para o seu perfil.')
+                return redirect('home')
+            if viagem and timezone.now() < liberada_em(viagem):
+                messages.error(
+                    request,
+                    f'Esta viagem sai às {viagem.horario_saida:%H:%M} e só pode começar a partir das '
+                    f'{timezone.localtime(liberada_em(viagem)):%H:%M}.',
+                )
                 return redirect('home')
 
             processar_rotas_sem_gps(motorista_id=motorista.pk)
@@ -2372,6 +2381,27 @@ def gerenciar_rota_planejada(request, rota_id=None):
         'carto_api_key': settings.CARTO_API_KEY,
         'voltar': voltar,
         'raio_escola': MESMO_PONTO_METROS,
+    })
+
+
+@login_required(login_url='login')
+def api_disponibilidade_programacao(request):
+    """Ônibus e motoristas já escalados no horário e dias informados, com o motivo de cada um."""
+    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
+        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+    try:
+        horario = datetime.strptime(request.GET.get('horario', ''), '%H:%M').time()
+        duracao = int(request.GET.get('duracao', ''))
+        dias = sorted({int(dia) for dia in request.GET.get('dias', '').split(',') if dia != ''})
+    except (TypeError, ValueError):
+        return JsonResponse({'erro': 'Informe horário, duração e dias.'}, status=400)
+    if not (1 <= duracao <= 1440) or not dias or any(dia not in range(7) for dia in dias):
+        return JsonResponse({'erro': 'Informe horário, duração e dias.'}, status=400)
+    excluir = request.GET.get('excluir', '')
+    veiculos, motoristas = ocupados_no_horario(horario, duracao, dias, int(excluir) if excluir.isdigit() else None)
+    return JsonResponse({
+        'veiculos': {str(chave): texto for chave, texto in veiculos.items()},
+        'motoristas': {str(chave): texto for chave, texto in motoristas.items()},
     })
 
 

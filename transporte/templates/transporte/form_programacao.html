@@ -49,56 +49,9 @@
             {% endif %}
         </section>
 
-        {# 2. Ônibus e motorista #}
-        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="titulo-onibus">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 id="titulo-onibus" class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">2</span>Ônibus e motorista <span class="text-red-600" aria-hidden="true">*</span></h2>
-                    <p class="mt-1 text-sm text-gray-600">Só aparecem os motoristas autorizados a dirigir o ônibus escolhido.</p>
-                </div>
-                <span id="onibus-contagem" class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800" aria-live="polite"></span>
-            </div>
-            {% if veiculos %}
-            <div class="relative mt-4">
-                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
-                <input id="busca-onibus" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar modelo, placa ou motorista" aria-label="Buscar ônibus" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
-            </div>
-            <div id="lista-onibus" data-required-group role="radiogroup" aria-labelledby="titulo-onibus" class="mt-4 grid max-h-[22rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 sm:grid-cols-2 lg:grid-cols-3">
-                {% for veiculo in veiculos %}
-                <label data-item data-busca="{{ veiculo.modelo }} {{ veiculo.placa }}{% for motorista in veiculo.motoristas_aptos %} {{ motorista.usuario.get_full_name }}{% endfor %}" class="relative flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
-                    <input type="radio" name="veiculo" value="{{ veiculo.pk }}" {% if veiculo.pk|stringformat:'s' == valores.veiculo %}checked{% endif %} class="peer sr-only">
-                    <span class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full" style="background-color:{% if veiculo.foto %}#ffffff{% else %}{{ veiculo.tom_azul }}{% endif %}">{% if veiculo.foto %}<img src="{{ veiculo.foto|miniatura }}" alt="" loading="lazy" class="h-full w-full object-contain p-[12%]">{% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-6 w-6 object-contain brightness-0 invert">{% endif %}</span>
-                    <span class="min-w-0 flex-1">
-                        <span class="block font-mono font-bold text-gray-900">{{ veiculo.placa }}</span>
-                        <span class="block truncate text-sm text-gray-600">{{ veiculo.modelo }}</span>
-                        <span class="text-xs text-gray-500">{{ veiculo.capacidade }} lugares · {{ veiculo.motoristas_aptos|length }} motorista{{ veiculo.motoristas_aptos|length|pluralize }}</span>
-                    </span>
-                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
-                    <template data-motoristas>{% for motorista in veiculo.motoristas_aptos %}{% with nome=motorista.usuario.get_full_name %}
-                        <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
-                            <input type="radio" name="motorista" value="{{ motorista.pk }}" class="peer sr-only">
-                            <span class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">{{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
-                            <span class="min-w-0 flex-1 truncate font-semibold text-gray-900">{{ nome }}</span>
-                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
-                        </label>
-                    {% endwith %}{% endfor %}</template>
-                </label>
-                {% endfor %}
-            </div>
-            <p id="onibus-vazio" class="mt-3 hidden rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum ônibus encontrado.</p>
-            <fieldset class="mt-5 border-t border-gray-100 pt-5">
-                <legend class="text-sm font-bold text-gray-900">Motorista escalado</legend>
-                <div id="lista-motoristas" data-required-group role="radiogroup" aria-label="Motorista escalado" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
-                <p id="motorista-aviso" class="mt-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Escolha o ônibus para ver os motoristas autorizados.</p>
-            </fieldset>
-            {% else %}
-            <p class="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Nenhum ônibus ativo. Cadastre um em Frota.</p>
-            {% endif %}
-        </section>
-
-        {# 3. Horário e dias #}
+        {# 2. Horário e dias #}
         <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">3</span>Turno, horário e dias</h2>
+            <h2 class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">2</span>Turno, horário e dias</h2>
             <fieldset data-required-group class="mt-4">
                 <legend class="text-sm font-semibold text-gray-700">Turno <span class="text-red-600" aria-hidden="true">*</span></legend>
                 <div class="mt-2 flex flex-wrap gap-2">
@@ -140,6 +93,54 @@
             </fieldset>
         </section>
 
+        {# 3. Ônibus e motorista: depende do horário, que mostra quem está livre. #}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="titulo-onibus">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 id="titulo-onibus" class="flex items-center gap-2 text-lg font-bold text-gray-900"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-sm text-white">3</span>Ônibus e motorista <span class="text-red-600" aria-hidden="true">*</span></h2>
+                    <p class="mt-1 text-sm text-gray-600">Só aparecem os ônibus e motoristas livres no horário e nos dias escolhidos.</p>
+                </div>
+                <span id="onibus-contagem" class="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800" aria-live="polite"></span>
+            </div>
+            {% if veiculos %}
+            <p id="disponibilidade" class="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" aria-live="polite"><svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"><use href="#i-info"/></svg><span data-texto>Escolha o horário, a duração e os dias para ver quem está livre.</span></p>
+            <div class="relative mt-4">
+                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="busca-onibus" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar modelo, placa ou motorista" aria-label="Buscar ônibus" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
+            </div>
+            <div id="lista-onibus" data-required-group role="radiogroup" aria-labelledby="titulo-onibus" class="mt-4 grid max-h-[22rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 sm:grid-cols-2 lg:grid-cols-3">
+                {% for veiculo in veiculos %}
+                <label data-item data-busca="{{ veiculo.modelo }} {{ veiculo.placa }}{% for motorista in veiculo.motoristas_aptos %} {{ motorista.usuario.get_full_name }}{% endfor %}" class="relative flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                    <input type="radio" name="veiculo" value="{{ veiculo.pk }}" {% if veiculo.pk|stringformat:'s' == valores.veiculo %}checked{% endif %} class="peer sr-only">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full" style="background-color:{% if veiculo.foto %}#ffffff{% else %}{{ veiculo.tom_azul }}{% endif %}">{% if veiculo.foto %}<img src="{{ veiculo.foto|miniatura }}" alt="" loading="lazy" class="h-full w-full object-contain p-[12%]">{% else %}<img src="{% static 'img/icone_onibus.png' %}" alt="" class="h-6 w-6 object-contain brightness-0 invert">{% endif %}</span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-mono font-bold text-gray-900">{{ veiculo.placa }}</span>
+                        <span class="block truncate text-sm text-gray-600">{{ veiculo.modelo }}</span>
+                        <span class="text-xs text-gray-500">{{ veiculo.capacidade }} lugares · {{ veiculo.motoristas_aptos|length }} motorista{{ veiculo.motoristas_aptos|length|pluralize }}</span>
+                    </span>
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
+                    <template data-motoristas>{% for motorista in veiculo.motoristas_aptos %}{% with nome=motorista.usuario.get_full_name %}
+                        <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:border-blue-300 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50/60 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
+                            <input type="radio" name="motorista" value="{{ motorista.pk }}" class="peer sr-only">
+                            <span class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white" style="background-color:{{ motorista.cor_avatar }}">{{ nome|iniciais }}{% if motorista.foto_perfil %}<img src="{{ motorista.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                            <span class="min-w-0 flex-1 truncate font-semibold text-gray-900">{{ nome }}</span>
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 bg-white text-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2" aria-hidden="true"><svg class="h-4 w-4"><use href="#i-check"/></svg></span>
+                        </label>
+                    {% endwith %}{% endfor %}</template>
+                </label>
+                {% endfor %}
+            </div>
+            <p id="onibus-vazio" class="mt-3 hidden rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Nenhum ônibus encontrado.</p>
+            <fieldset class="mt-5 border-t border-gray-100 pt-5">
+                <legend class="text-sm font-bold text-gray-900">Motorista escalado</legend>
+                <div id="lista-motoristas" data-required-group role="radiogroup" aria-label="Motorista escalado" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+                <p id="motorista-aviso" class="mt-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Escolha o ônibus para ver os motoristas autorizados.</p>
+            </fieldset>
+            {% else %}
+            <p class="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Nenhum ônibus ativo. Cadastre um em Frota.</p>
+            {% endif %}
+        </section>
+
         <div class="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end">
             <a href="{{ voltar }}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
             <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>Salvar programação</button>
@@ -154,21 +155,82 @@
     const listaMotoristas = document.getElementById('lista-motoristas');
     const aviso = document.getElementById('motorista-aviso');
     const motoristaInicial = '{{ valores.motorista|escapejs }}';
-    // Os motoristas mostrados são os autorizados do ônibus escolhido; o já escolhido continua marcado se servir.
+    // Quem já está escalado em outra programação que cruza o horário: {id: motivo}.
+    let ocupados = {veiculos: {}, motoristas: {}};
+    // Os motoristas mostrados são os autorizados do ônibus escolhido e livres no horário.
     const mostrarMotoristas = () => {
         const onibus = listaOnibus?.querySelector('input[name="veiculo"]:checked');
         const atual = listaMotoristas.querySelector('input:checked')?.value || motoristaInicial;
         listaMotoristas.replaceChildren();
         if (!onibus) { aviso.textContent = 'Escolha o ônibus para ver os motoristas autorizados.'; aviso.hidden = false; return; }
         listaMotoristas.append(onibus.closest('label').querySelector('template[data-motoristas]').content.cloneNode(true));
-        const opcoes = listaMotoristas.querySelectorAll('input');
+        const todos = [...listaMotoristas.querySelectorAll('input')];
+        todos.filter(opcao => ocupados.motoristas[opcao.value]).forEach(opcao => opcao.closest('label').remove());
+        const opcoes = [...listaMotoristas.querySelectorAll('input')];
         opcoes.forEach(opcao => { opcao.checked = opcao.value === atual; });
         if (opcoes.length === 1) opcoes[0].checked = true;
         aviso.hidden = opcoes.length > 0;
-        aviso.textContent = 'Nenhum motorista autorizado neste ônibus. Autorize um em Frota ou escolha outro ônibus.';
+        aviso.textContent = todos.length
+            ? 'Os motoristas autorizados neste ônibus já dirigem outra linha nesse horário. Escolha outro ônibus ou mude o horário.'
+            : 'Nenhum motorista autorizado neste ônibus. Autorize um em Frota ou escolha outro ônibus.';
     };
     listaOnibus?.addEventListener('change', mostrarMotoristas);
     mostrarMotoristas();
+
+    // Some da lista o ônibus que já roda outra linha no horário; o resumo diz quantos e por quê.
+    const caixa = document.getElementById('disponibilidade');
+    const dizer = (texto, tom) => {
+        if (!caixa) return;
+        caixa.querySelector('[data-texto]').textContent = texto;
+        caixa.className = `mt-4 flex items-start gap-2 rounded-xl p-3 text-sm ${tom === 'ok' ? 'bg-emerald-50 text-emerald-900' : tom === 'aviso' ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700'}`;
+    };
+    const aplicarOcupados = () => {
+        let escondidos = 0;
+        listaOnibus?.querySelectorAll('input[name="veiculo"]').forEach(opcao => {
+            const item = opcao.closest('label'), motivo = ocupados.veiculos[opcao.value];
+            item.dataset.ocupado = motivo ? '1' : '';
+            if (motivo) {
+                escondidos++;
+                if (opcao.checked) { opcao.checked = false; opcao.dispatchEvent(new Event('change', {bubbles: true})); }
+            }
+        });
+        listaOnibus?.dispatchEvent(new Event('faceguard:atualizar'));
+        mostrarMotoristas();
+        return escondidos;
+    };
+    const saidaCampo = document.getElementById('programacao-saida'), duracaoCampo = document.getElementById('programacao-duracao');
+    let pedido = 0, espera;
+    const consultar = async () => {
+        const dias = [...document.querySelectorAll('input[name="dias_semana"]:checked')].map(dia => dia.value);
+        if (!saidaCampo.value || !Number(duracaoCampo.value) || !dias.length) {
+            ocupados = {veiculos: {}, motoristas: {}};
+            aplicarOcupados();
+            dizer('Escolha o horário, a duração e os dias para ver quem está livre.');
+            return;
+        }
+        const numero = ++pedido;
+        const parametros = new URLSearchParams({horario: saidaCampo.value, duracao: duracaoCampo.value, dias: dias.join(',')});
+        try {
+            const resposta = await fetch(`{% url 'api_disponibilidade_programacao' %}?${parametros}`, {headers: {Accept: 'application/json'}});
+            if (!resposta.ok) throw new Error(resposta.status);
+            const dados = await resposta.json();
+            if (numero !== pedido) return;
+            ocupados = dados;
+            const escondidos = aplicarOcupados();
+            const motoristas = Object.keys(dados.motoristas).length;
+            dizer(escondidos || motoristas
+                ? `Nesse horário, ${escondidos} ônibus e ${motoristas} motorista${motoristas === 1 ? '' : 's'} já ${escondidos + motoristas === 1 ? 'está' : 'estão'} em outra linha e não aparece${escondidos + motoristas === 1 ? '' : 'm'} aqui.`
+                : 'Todos os ônibus e motoristas estão livres nesse horário.', escondidos || motoristas ? 'aviso' : 'ok');
+        } catch (erro) {
+            if (numero === pedido) dizer('Não deu para conferir quem está livre agora. Ao salvar, o sistema confere de novo.');
+        }
+    };
+    const agendar = () => { clearTimeout(espera); espera = setTimeout(consultar, 250); };
+    saidaCampo.addEventListener('input', agendar);
+    saidaCampo.addEventListener('change', agendar);
+    duracaoCampo.addEventListener('input', agendar);
+    document.querySelectorAll('input[name="dias_semana"]').forEach(dia => dia.addEventListener('change', agendar));
+    consultar();
 
     // Chegada prevista calculada na hora, para conferir a duração.
     const saida = document.getElementById('programacao-saida'), duracao = document.getElementById('programacao-duracao');

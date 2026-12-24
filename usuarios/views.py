@@ -30,13 +30,16 @@ from transporte.models import (
     ProgramacaoTransporte, Rota, Veiculo, Viagem,
 )
 from transporte.services import (
-    contar_alunos_a_bordo, criar_vinculo_transporte, gerar_viagens_programadas, processar_rotas_sem_gps,
+    ANTECEDENCIA_INICIO, contar_alunos_a_bordo, criar_vinculo_transporte, escala_do_motorista,
+    gerar_viagens_programadas, liberada_em, processar_rotas_sem_gps,
 )
 
 from monitoramento.models import Evento, OcorrenciaTransporte
 from .dashboard import (
     contexto_dashboard_responsavel,
     painel_instituicao,
+    viagens_de_hoje_da_familia,
+    data_por_extenso,
     tendencia_eventos_dashboard,
 )
 from PIL import Image, UnidentifiedImageError
@@ -218,12 +221,24 @@ def painel_home(request):
         possui_programacao_transporte = ProgramacaoTransporte.objects.filter(
             motorista=motorista, ativa=True,
         ).exists()
+        # Cada viagem só pode começar perto da saída; até lá a tela mostra quando ela é liberada.
+        agora = timezone.now()
+        viagens_programadas = list(viagens_programadas)
+        for viagem in viagens_programadas:
+            viagem.liberada_em = liberada_em(viagem)
+            viagem.liberada = viagem.liberada_em <= agora
+        bloqueadas = [viagem.liberada_em for viagem in viagens_programadas if not viagem.liberada]
 
         contexto = {
             'rota_ativa': rota_ativa,
             'ultima_localizacao': ultima_localizacao,
             'veiculos': veiculos,
             'viagens_programadas': viagens_programadas,
+            'alguma_liberada': any(viagem.liberada for viagem in viagens_programadas),
+            'primeira_liberada': next((viagem.pk for viagem in viagens_programadas if viagem.liberada), None),
+            'proxima_liberacao': min(bloqueadas) if bloqueadas else None,
+            'antecedencia_minutos': int(ANTECEDENCIA_INICIO.total_seconds() // 60),
+            'escala': escala_do_motorista(motorista, hoje),
             'possui_programacao_transporte': possui_programacao_transporte,
             'ocorrencias_pendentes': servico.ocorrencias_do_motorista(motorista).filter(justificativa='').count(),
             'ocorrencias_da_viagem': (
@@ -242,7 +257,11 @@ def painel_home(request):
         return render(
             request,
             'usuarios/home_responsavel.html',
-            contexto_dashboard_responsavel(usuario.responsavel),
+            {
+                **contexto_dashboard_responsavel(usuario.responsavel),
+                'viagens_hoje': viagens_de_hoje_da_familia(usuario.responsavel),
+                'hoje_rotulo': data_por_extenso(timezone.localdate()),
+            },
         )
 
     # Caso o usuário não tenha perfil (erro de cadastro)

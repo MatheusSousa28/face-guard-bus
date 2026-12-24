@@ -91,6 +91,9 @@
         .campo-limpar.hidden { display:none; }
         html.popup-open, html.popup-open body { overflow:hidden; }
         [role="dialog"] { overscroll-behavior:contain; }
+        /* Cada mapa guarda as próprias camadas (o Leaflet usa z-index de 400 a 1000): assim
+           nenhum mapa fica por cima dos pop-ups de confirmação, que usam camadas bem menores. */
+        .leaflet-container { isolation:isolate; }
         /* Abas padrão do sistema: alinhadas à esquerda, sublinhadas em azul na escolhida. */
         .abas-linha { display:flex; align-items:flex-end; gap:.25rem; overflow-x:auto; border-bottom:1px solid #e5e7eb; }
         .aba-sublinhada { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; padding:.625rem .75rem; font-size:.875rem; font-weight:600; color:#6b7280; transition:color .15s, border-color .15s; }

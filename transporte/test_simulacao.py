@@ -288,7 +288,7 @@ class SimulacaoTests(TestCase):
 
 
 class ApresentacaoTests(TestCase):
-    """Contas da apresentação: o motorista sempre em viagem com um filho do responsável a bordo."""
+    """Contas da apresentação: o motorista com a agenda livre e um filho do responsável na linha dele."""
 
     @classmethod
     def setUpTestData(cls):
@@ -303,6 +303,8 @@ class ApresentacaoTests(TestCase):
     def setUp(self):
         self.agora = timezone.make_aware(datetime(2026, 12, 11, 20, 0))  # sexta-feira
         simulacao.preparar_cenario(lambda *_: ('Rua das Acácias', 'Centro'), dias=5, agora=self.agora)
+        # As linhas do cenário existem desde antes do dia da apresentação.
+        ProgramacaoTransporte.objects.update(criada_em=self.agora - timedelta(days=30))
         from unittest import mock
         variaveis = mock.patch.dict('os.environ', {
             'SIMULACAO_RESPONSAVEL': 'resp@example.test', 'SIMULACAO_MOTORISTA': 'mot0@example.test',
@@ -318,9 +320,16 @@ class ApresentacaoTests(TestCase):
     def test_prepara_as_contas_uma_vez_e_completa_so_o_que_falta(self):
         from transporte import apresentacao
         from transporte.models import VinculoTransporte
+        antigas = list(ProgramacaoTransporte.objects.filter(motorista=self.motorista, ativa=True))
         feito = apresentacao.garantir(self.agora)
         filho = Aluno.objects.get(nome=feito['filho'])
-        programacoes = ProgramacaoTransporte.objects.filter(motorista=self.motorista)
+        # As linhas dele passam a outro motorista; as antigas ficam inativas, com o histórico dele.
+        self.assertEqual(feito['linhas_passadas'], len(antigas))
+        self.assertFalse(ProgramacaoTransporte.objects.filter(motorista=self.motorista, ativa=True).exists())
+        self.assertFalse(ProgramacaoTransporte.objects.filter(pk__in=[p.pk for p in antigas], ativa=True).exists())
+        programacoes = apresentacao._programacoes(self.motorista)
+        self.assertEqual(len(programacoes), len(antigas))
+        self.assertTrue(all(p.motorista_id != self.motorista.pk for p in programacoes))
         for programacao in programacoes:
             self.assertEqual(
                 VinculoTransporte.objects.filter(aluno=filho, programacao=programacao, ativo=True).count(),
@@ -334,12 +343,27 @@ class ApresentacaoTests(TestCase):
         self.assertEqual(segunda['ocorrencias'], 0)
         self.assertEqual(OcorrenciaTransporte.objects.count(), total)
 
-    def test_motorista_da_apresentacao_fica_sempre_em_viagem_e_fora_das_revisoes(self):
+    def test_motorista_da_apresentacao_fica_livre_e_a_simulacao_nao_dirige_por_ele(self):
         from transporte import apresentacao
+        # Viagem que a simulação fazia por ele antes de a agenda ser liberada.
+        antiga = ProgramacaoTransporte.objects.filter(motorista=self.motorista).first()
+        viagem = Viagem.objects.create(
+            programacao=antiga, data=self.agora.date(), horario_saida=time(19, 50), extra=True,
+            motivo_extra=simulacao.MARCA, status=Viagem.STATUS_EM_ANDAMENTO,
+        )
+        simulada = Rota.objects.create(veiculo=antiga.veiculo, motorista=self.motorista, viagem=viagem,
+                                       inicio=self.agora - timedelta(minutes=5), ativa=True)
+        with simulacao.datas_livres():
+            Localizacao.objects.create(rota=simulada, latitude=-15.7, longitude=-47.8, timestamp=self.agora)
         apresentacao.garantir(self.agora)
-        simulacao.avancar(self.agora, responsavel_email='resp@example.test')
-        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
-        self.assertFalse(rota.interrompida)
+        for minutos in (0, 1, 2):
+            simulacao.avancar(self.agora + timedelta(minutes=minutos), responsavel_email='resp@example.test')
+        self.assertFalse(Rota.objects.filter(motorista=self.motorista, ativa=True).exists())
+        self.assertFalse(Rota.objects.filter(pk=simulada.pk).exists())
+        # A linha dele continua rodando, com o substituto.
+        self.assertTrue(Rota.objects.filter(
+            ativa=True, viagem__programacao__in=apresentacao._programacoes(self.motorista),
+        ).exists())
         self.assertIn(Aluno.objects.get(nome=apresentacao.garantir(self.agora)['filho']).pk, simulacao.SEMPRE_PRESENTES)
         # As recentes dele não são justificadas pela simulação: ficam para a apresentação.
         pendentes = self._pendentes().count()
@@ -411,7 +435,10 @@ class ApresentacaoTests(TestCase):
         from transporte.models import VinculoTransporte
         filho = Aluno.objects.get(nome=apresentacao.garantir(self.agora)['filho'])
         simulacao.avancar(self.agora, responsavel_email='resp@example.test')
-        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        rota = Rota.objects.filter(
+            ativa=True, viagem__programacao__in=apresentacao._programacoes(self.motorista),
+        ).first()
+        self.assertIsNotNone(rota)
         # Antes do embarque: nenhum evento do filho e um ônibus que não está entre os dele.
         rota.eventos.filter(aluno=filho).delete()
         filho.veiculos.clear()
@@ -436,12 +463,38 @@ class ApresentacaoTests(TestCase):
         detalhes = self.client.get(reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': rota.pk}).json()
         self.assertEqual([aluno['status'] for aluno in detalhes['rota']['alunos_previstos'] if aluno['id'] == filho.pk], ['Aguardando embarque'])
 
+    def test_liberar_agenda_mantem_o_que_quem_apresenta_criou(self):
+        from transporte import apresentacao
+        antiga = ProgramacaoTransporte.objects.filter(motorista=self.motorista, rota__sentido='ida').first()
+        # Viagem avulsa cadastrada para ele hoje, na linha antiga, e uma programação criada hoje.
+        avulsa = Viagem.objects.create(programacao=antiga, data=self.agora.date(), horario_saida=time(21), extra=True,
+                                       motivo_extra='Demonstração')
+        propria = ProgramacaoTransporte.objects.create(
+            veiculo=antiga.veiculo, rota=antiga.rota, motorista=self.motorista, turno='noite',
+            horario_saida=time(22), duracao_minutos=20, dias_semana=[4],
+        )
+        apresentacao.garantir(self.agora)
+        avulsa.refresh_from_db()
+        propria.refresh_from_db()
+        self.assertTrue(propria.ativa)
+        self.assertEqual(propria.motorista_id, self.motorista.pk)
+        self.assertEqual(avulsa.motorista_efetivo_id, self.motorista.pk)
+        self.assertTrue(avulsa.programacao.ativa)
+        # Roda uma vez só.
+        self.assertEqual(apresentacao.liberar_agenda(self.agora), 0)
+        # A viagem que ele mesmo começou, sem GPS ainda, fica com ele.
+        rota = Rota.objects.create(veiculo=antiga.veiculo, motorista=self.motorista, viagem=avulsa,
+                                   inicio=self.agora, ativa=True)
+        simulacao.avancar(self.agora, responsavel_email='resp@example.test')
+        self.assertTrue(Rota.objects.get(pk=rota.pk).ativa)
+        self.assertEqual(rota.coordenadas.count(), 0)
+
     def test_viagem_com_gps_do_aparelho_nao_e_movida_pela_simulacao(self):
         from transporte import apresentacao
         from transporte.models import Localizacao
         apresentacao.garantir(self.agora)
         simulacao.avancar(self.agora, responsavel_email='resp@example.test')
-        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        rota = Rota.objects.filter(ativa=True, interrompida=False).first()
         with simulacao.datas_livres():
             Localizacao.objects.create(rota=rota, latitude=-15.7, longitude=-47.8, timestamp=self.agora, do_aparelho=True)
         antes = rota.coordenadas.count()

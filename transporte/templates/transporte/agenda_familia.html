@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% load avatar %}
+{% block content %}
+<div class="mx-auto max-w-5xl">
+    <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div class="min-w-0">
+            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Agenda da semana</h1>
+            <p class="mt-1 text-sm text-gray-600 sm:text-base">Os horários do transporte dos seus filhos, dia a dia.</p>
+        </div>
+        {% include 'transporte/_semana_nav.html' %}
+    </header>
+
+    {% if not agenda.filhos %}
+    <div class="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center">
+        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-6 w-6"><use href="#i-child"/></svg></span>
+        <p class="mt-3 font-semibold text-gray-900">Nenhum aluno aprovado ainda</p>
+        <p class="mt-1 text-sm text-gray-600">A agenda aparece quando a instituição aprovar o cadastro e definir o transporte do seu filho.</p>
+        <a href="{% url 'cadastro_aluno' %}" class="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-user-plus"/></svg>Cadastrar aluno</a>
+    </div>
+    {% else %}
+
+    {# Resumo da semana #}
+    <dl class="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
+        {% include 'transporte/_escala_resumo.html' with icone='route' rotulo='Viagens na semana' valor=agenda.resumo.viagens cor='blue' compacto=True %}
+        {% include 'transporte/_escala_resumo.html' with icone='calendar' rotulo='Dias com transporte' valor=agenda.resumo.dias cor='emerald' compacto=True %}
+        {% if agenda.resumo.avisos %}{% include 'transporte/_escala_resumo.html' with icone='alert' rotulo='Mudanças da instituição' valor=agenda.resumo.avisos cor='amber' compacto=True %}{% else %}{% include 'transporte/_escala_resumo.html' with icone='check-circle' rotulo='Mudanças da instituição' valor=0 cor='slate' compacto=True %}{% endif %}
+    </dl>
+
+    {# Filhos: resumo e filtro #}
+    {% if agenda.filhos|length > 1 %}
+    <div class="mt-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Mostrar a agenda de">
+        <button type="button" data-agenda-filho="" aria-pressed="true" class="flex shrink-0 items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:border-blue-300 aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white">Todos os filhos</button>
+        {% for filho in agenda.filhos %}
+        <button type="button" data-agenda-filho="{{ filho.id }}" aria-pressed="false" class="group flex shrink-0 items-center gap-2 rounded-full border border-gray-300 bg-white py-1 pl-1 pr-4 text-sm font-semibold text-gray-700 transition hover:border-blue-300 aria-pressed:border-blue-700 aria-pressed:bg-blue-700 aria-pressed:text-white">
+            {% include 'transporte/_agenda_avatar.html' with aluno=filho tamanho='h-8 w-8' %}
+            <span class="text-left leading-tight">{{ filho.primeiro_nome }}<span class="block text-[11px] font-medium opacity-75">{{ filho.viagens }} viage{{ filho.viagens|pluralize:'m,ns' }} · {{ filho.dias }} dia{{ filho.dias|pluralize }}</span></span>
+        </button>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {# Os dias da semana #}
+    <ol class="mt-5 space-y-3">
+        {% for dia in agenda.dias %}
+        <li data-agenda-dia class="flex gap-3 sm:gap-4 {% if dia.passado %}opacity-70{% endif %}" {% if dia.hoje %}id="hoje" aria-current="date"{% endif %}>
+            <div class="sticky top-20 flex w-14 shrink-0 self-start flex-col items-center rounded-2xl border px-1 py-2.5 text-center sm:w-16 {% if dia.hoje %}border-blue-700 bg-blue-700 text-white shadow-md{% else %}border-gray-200 bg-white text-gray-700 shadow-sm{% endif %}">
+                <span class="text-[11px] font-bold uppercase tracking-wide {% if not dia.hoje %}text-gray-500{% endif %}">{{ dia.curto }}</span>
+                <span class="font-display text-2xl font-bold leading-tight">{{ dia.data|date:'d' }}</span>
+                <span class="text-[10px] font-semibold {% if not dia.hoje %}text-gray-400{% endif %}">{% if dia.hoje %}hoje{% else %}{{ dia.mes }}{% endif %}</span>
+            </div>
+            <div class="min-w-0 flex-1">
+                {% if dia.viagens %}
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {% for v in dia.viagens %}
+                    <article data-agenda-viagem data-filhos="{{ v.filhos }}" class="flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm {% if v.situacao == 'cancelada' %}border-rose-200{% elif v.situacao == 'andamento' %}border-emerald-300 ring-1 ring-emerald-200{% elif v.alterada %}border-amber-300{% else %}border-gray-200{% endif %}">
+                        <div class="flex items-start gap-3 p-3.5 pb-3">
+                            <span class="mt-0.5 h-10 w-1 shrink-0 rounded-full {% if v.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %}" aria-hidden="true"></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                    <p class="font-display text-xl font-bold tabular-nums leading-none {% if v.situacao == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %}">{{ v.saida|time:'H:i' }}</p>
+                                    <p class="text-xs font-medium text-gray-500">às {{ v.chegada|time:'H:i' }}</p>
+                                    <span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if v.sentido == 'ida' %}bg-emerald-50 text-emerald-800{% else %}bg-violet-50 text-violet-800{% endif %}">{% if v.sentido == 'ida' %}Ida para a escola{% else %}Volta para casa{% endif %}</span>
+                                    {% if v.situacao_rotulo %}<span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if v.situacao == 'concluida' %}bg-blue-100 text-blue-800{% elif v.situacao == 'andamento' %}bg-emerald-100 text-emerald-800{% elif v.situacao == 'cancelada' or v.situacao == 'interrompida' %}bg-rose-100 text-rose-800{% else %}bg-gray-100 text-gray-600{% endif %}">{{ v.situacao_rotulo }}</span>{% endif %}
+                                    {% if v.alterada %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">Alterada</span>{% endif %}
+                                </div>
+                                <p class="mt-1.5 break-words text-sm font-semibold leading-snug text-gray-900">{{ v.linha }}</p>
+                                <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-600">
+                                    <span class="inline-flex items-center gap-1"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-bus"/></svg>{{ v.placa|default:'Ônibus a definir' }}</span>
+                                    <span class="inline-flex items-center gap-1"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-user"/></svg>{{ v.motorista }}</span>
+                                </p>
+                            </div>
+                        </div>
+                        {% if v.motivo %}
+                        <p class="mx-3.5 mb-3 flex items-start gap-2 rounded-xl px-3 py-2 text-xs {% if v.situacao == 'cancelada' %}bg-rose-50 text-rose-900{% else %}bg-amber-50 text-amber-900{% endif %}"><svg class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true"><use href="#i-info"/></svg><span class="break-words">{{ v.motivo }}</span></p>
+                        {% endif %}
+                        <ul class="flex-1 divide-y divide-gray-100 border-t border-gray-100 bg-slate-50/60">
+                            {% for aluno in v.alunos %}
+                            <li data-agenda-aluno="{{ aluno.id }}" class="flex gap-3 px-3.5 py-3">
+                                {% include 'transporte/_agenda_avatar.html' with tamanho='h-9 w-9' %}
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                                        <p class="break-words text-sm font-bold text-gray-900">{{ aluno.primeiro_nome }}</p>
+                                        {% if aluno.estado_rotulo %}<span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if aluno.estado == 'a_bordo' %}bg-emerald-100 text-emerald-800{% elif aluno.estado == 'desembarcou' %}bg-blue-100 text-blue-800{% else %}bg-gray-200 text-gray-700{% endif %}">{{ aluno.estado_rotulo }}</span>{% endif %}
+                                    </div>
+                                    {% if v.situacao != 'cancelada' %}
+                                    <ol class="mt-1.5 space-y-1 text-xs text-gray-700">
+                                        <li class="flex items-start gap-2"><span class="mt-1 h-2 w-2 shrink-0 rounded-full border-2 border-emerald-500 bg-white" aria-hidden="true"></span><span class="min-w-0"><span class="font-bold tabular-nums text-gray-900">{{ aluno.embarque_hora|time:'H:i'|default:'--:--' }}</span> embarca em <span class="break-words font-semibold">{{ aluno.embarque }}</span></span></li>
+                                        <li class="flex items-start gap-2"><span class="mt-1 h-2 w-2 shrink-0 rounded-full bg-gray-700" aria-hidden="true"></span><span class="min-w-0"><span class="font-bold tabular-nums text-gray-900">{{ aluno.desembarque_hora|time:'H:i'|default:'--:--' }}</span> desce em <span class="break-words font-semibold">{{ aluno.desembarque }}</span></span></li>
+                                    </ol>
+                                    {% else %}
+                                    <p class="mt-1 text-xs text-gray-500">Sem transporte nesta viagem.</p>
+                                    {% endif %}
+                                </div>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% if v.rota_id %}
+                        <a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ v.rota_id }}" class="flex items-center justify-center gap-2 border-t border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Acompanhar ao vivo</a>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                <p data-agenda-vazio class="{% if dia.viagens %}hidden {% endif %}flex h-full min-h-[4.5rem] items-center gap-2 rounded-2xl border border-dashed border-gray-200 bg-white/60 px-4 text-sm text-gray-500"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-leaf"/></svg>Sem transporte {% if dia.hoje %}hoje{% else %}neste dia{% endif %}</p>
+            </div>
+        </li>
+        {% endfor %}
+    </ol>
+    <p class="mt-4 flex items-start gap-2 text-xs text-gray-500"><svg class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Os horários nos pontos são previsões a partir da saída do ônibus. Podem variar com o trânsito.</p>
+    {% endif %}
+</div>
+
+{% if agenda.filhos|length > 1 %}
+<script>
+// Filtro por filho: esconde as viagens e as linhas dos outros filhos.
+(() => {
+    const botoes = [...document.querySelectorAll('[data-agenda-filho]')];
+    botoes.forEach(botao => botao.addEventListener('click', () => {
+        const filho = botao.dataset.agendaFilho;
+        botoes.forEach(item => item.setAttribute('aria-pressed', item === botao ? 'true' : 'false'));
+        document.querySelectorAll('[data-agenda-viagem]').forEach(cartao => {
+            const tem = !filho || cartao.dataset.filhos.split(' ').includes(filho);
+            cartao.style.display = tem ? '' : 'none';
+            cartao.querySelectorAll('[data-agenda-aluno]').forEach(linha => {
+                linha.style.display = !filho || linha.dataset.agendaAluno === filho ? '' : 'none';
+            });
+        });
+        document.querySelectorAll('[data-agenda-dia]').forEach(dia => {
+            const algum = [...dia.querySelectorAll('[data-agenda-viagem]')].some(c => c.style.display !== 'none');
+            dia.querySelector('[data-agenda-vazio]').style.display = algum ? 'none' : 'flex';
+        });
+    }));
+})();
+</script>
+{% endif %}
+{% endblock %}

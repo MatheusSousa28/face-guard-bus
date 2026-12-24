@@ -71,8 +71,11 @@ JUSTIFICA_APOS = timedelta(minutes=8)
 
 
 def programacoes_demo():
+    # O motorista da apresentação dirige de verdade, com o celular: a simulação não usa as linhas dele.
     return ProgramacaoTransporte.objects.filter(
         ativa=True, motorista__usuario__email__endswith='@example.test',
+    ).exclude(
+        motorista__usuario__email__iexact=apresentacao.email_motorista() or '-',
     ).select_related('rota', 'veiculo', 'motorista').order_by('veiculo_id', 'rota__sentido', 'pk')
 
 
@@ -573,6 +576,8 @@ def garantir_embarques_sem_reserva(quantidade=3):
 def _rotas_vivas():
     return Rota.objects.filter(
         ativa=True, viagem__isnull=False, motorista__usuario__email__endswith='@example.test',
+    ).exclude(
+        motorista__usuario__email__iexact=apresentacao.email_motorista() or '-',
     ).select_related(
         'viagem__programacao__rota', 'viagem__programacao__veiculo', 'viagem__programacao__motorista',
     )
@@ -803,12 +808,38 @@ def _iniciar_revisao(agora, programacoes, responsavel_email=''):
     return rota
 
 
+def soltar_motorista_da_apresentacao(agora):
+    """Encerra a viagem que a simulação fazia pelo motorista da apresentação.
+
+    A viagem que ele mesmo começou (sem GPS ainda, ou com o do celular) fica como está.
+    """
+    motorista = apresentacao.motorista_da_apresentacao()
+    if not motorista:
+        return 0
+    soltas = 0
+    for rota in Rota.objects.filter(
+        motorista=motorista, ativa=True, interrompida=False, viagem__isnull=False,
+    ).select_related('viagem__programacao__rota'):
+        pontos = rota.coordenadas.all()
+        if not pontos.exists() or pontos.filter(do_aparelho=True).exists():
+            continue
+        if rota.viagem.motivo_extra == MARCA:
+            _recolher_continua(rota, agora)
+        else:
+            programacao = rota.viagem.programacao
+            ultimo = pontos.order_by('-timestamp').values_list('timestamp', flat=True).first()
+            _completar(rota, programacao, programacao.duracao_minutos * 60, (ultimo - rota.inicio).total_seconds())
+        soltas += 1
+    return soltas
+
+
 @transaction.atomic
 def avancar(agora=None, sorteio=random, responsavel_email=''):
     """Um passo: inicia as programadas, move os ônibus e mantém um mínimo de rotas no ar."""
     agora = agora or timezone.now()
     SEMPRE_PRESENTES.clear()
     SEMPRE_PRESENTES.update(apresentacao.filhos_da_apresentacao())
+    soltar_motorista_da_apresentacao(agora)
     programacoes = list(programacoes_demo())
     _iniciar_programadas(programacoes, agora)
     if not _revisao_pendente(agora):
@@ -854,11 +885,7 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
     preferidos = set(Veiculo.objects.filter(
         alunos_autorizados__responsavel__usuario__email__iexact=responsavel_email,
     ).values_list('pk', flat=True)) if responsavel_email else set()
-    # E o motorista da apresentação vem antes de todos: está sempre em viagem.
-    da_apresentacao = apresentacao.motorista_da_apresentacao()
-    livres.sort(key=lambda p: (
-        not (da_apresentacao and p.motorista_id == da_apresentacao.pk), p.veiculo_id not in preferidos,
-    ))
+    livres.sort(key=lambda p: p.veiculo_id not in preferidos)
     # Ao ligar, as rotas começam em pontos diferentes do caminho.
     avancos = [0.15, 0.4, 0.6, 0.75] if not vivas else [0] * ROTAS_AO_VIVO
     for programacao in livres:

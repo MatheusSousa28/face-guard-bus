@@ -1,0 +1,22 @@
+{# Uma viagem na escala. Recebe v (item da escala) e, para a instituição, link. #}
+{% with tom=v.tom %}
+<{% if link %}a href="{% url 'programacao_detalhe' v.programacao_id %}"{% else %}div{% endif %} data-turno="{{ v.turno }}"
+    title="{{ v.saida|time:'H:i' }} às {{ v.chegada|time:'H:i' }} · {{ v.linha }} · {{ v.sentido_rotulo }} · {{ v.placa }}{% if v.situacao %} · {{ v.situacao }}{% endif %}{% if v.motivo %} · {{ v.motivo }}{% endif %}"
+    class="escala-viagem group relative block overflow-hidden rounded-xl border bg-white py-2 pl-3.5 pr-2.5 text-left shadow-sm transition {% if link %}hover:-translate-y-px hover:border-blue-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600{% endif %} {% if tom == 'cancelada' %}border-gray-200 bg-gray-50 opacity-70{% elif tom == 'perdida' %}border-gray-200 bg-gray-50{% elif tom == 'andamento' %}border-emerald-300 ring-1 ring-emerald-200{% elif tom == 'alterada' %}border-amber-300{% else %}border-gray-200{% endif %}">
+    <span class="absolute inset-y-0 left-0 w-1 {% if v.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %}" aria-hidden="true"></span>
+    <span class="flex items-baseline justify-between gap-2">
+        <span class="font-display text-sm font-bold tabular-nums {% if tom == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %}">{{ v.saida|time:'H:i' }}<span class="font-sans text-xs font-medium text-gray-500"> às {{ v.chegada|time:'H:i' }}</span></span>
+        {% if tom == 'andamento' %}<span class="relative flex h-2 w-2 shrink-0" aria-hidden="true"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span></span>{% endif %}
+    </span>
+    <span class="mt-0.5 line-clamp-2 block break-words [overflow-wrap:anywhere] text-xs font-semibold leading-snug text-gray-800">{{ v.linha }}</span>
+    <span class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-gray-500">
+        <span>{{ v.sentido_rotulo }}</span><span aria-hidden="true">·</span><span class="font-semibold tabular-nums text-gray-600">{{ v.placa }}</span>
+        {% if v.extra %}<span class="rounded bg-sky-100 px-1.5 py-px font-bold text-sky-800">Extra</span>{% endif %}
+    </span>
+    {% if tom == 'perdida' %}
+    <span class="mt-1 block text-[10px] font-semibold text-gray-400">{{ v.situacao }}</span>
+    {% elif v.situacao %}
+    <span class="mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold {% if tom == 'concluida' %}bg-blue-100 text-blue-800{% elif tom == 'andamento' %}bg-emerald-100 text-emerald-800{% elif tom == 'cancelada' %}bg-rose-100 text-rose-800{% elif tom == 'alterada' %}bg-amber-100 text-amber-900{% else %}bg-gray-200 text-gray-700{% endif %}">{{ v.situacao }}</span>
+    {% endif %}
+</{% if link %}a{% else %}div{% endif %}>
+{% endwith %}

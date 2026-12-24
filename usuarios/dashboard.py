@@ -338,3 +338,301 @@ def painel_instituicao(periodo):
         'ocorrencias_por_tipo': ocorrencias_por_tipo,
         'linhas': linhas_movimentadas,
     }
+
+
+def _horarios_previstos(programacao, saida):
+    """Hora prevista em cada parada: a saída mais a parte da duração até ela no trajeto."""
+    from transporte.previsao import Trajeto, posicionar_paradas
+    paradas = list(programacao.rota.paradas.order_by('ordem'))
+    trajeto = Trajeto(programacao.rota.trajeto) if len(programacao.rota.trajeto or []) > 1 else None
+    duracao = timedelta(minutes=programacao.duracao_minutos)
+    if trajeto and trajeto.comprimento:
+        return {
+            item['id']: saida + duracao * (item['posicao'] / trajeto.comprimento)
+            for item in posicionar_paradas(trajeto, paradas)
+        }
+    total = max(len(paradas) - 1, 1)
+    return {parada.pk: saida + duracao * (indice / total) for indice, parada in enumerate(paradas)}
+
+
+def viagens_de_hoje_da_familia(responsavel, agora=None):
+    """Viagens reservadas hoje para os filhos, na ordem do dia, com a situação de cada uma."""
+    from transporte.models import Viagem, VinculoTransporte
+    from transporte.services import gerar_viagens_programadas
+
+    agora = timezone.localtime(agora)
+    hoje = agora.date()
+    gerar_viagens_programadas(hoje)
+    vinculos = list(VinculoTransporte.objects.filter(
+        aluno__responsavel=responsavel, aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+        ativo=True, dia_semana=hoje.weekday(),
+    ).select_related(
+        'aluno', 'ponto_embarque', 'ponto_desembarque',
+        'programacao__rota', 'programacao__veiculo', 'programacao__motorista__usuario',
+    ))
+    if not vinculos:
+        return []
+    programacoes = {vinculo.programacao_id: vinculo.programacao for vinculo in vinculos}
+    viagens = {}
+    for viagem in Viagem.objects.filter(
+        programacao_id__in=programacoes, data=hoje, extra=False,
+    ).select_related('veiculo', 'motorista__usuario').order_by('pk'):
+        viagens.setdefault(viagem.programacao_id, viagem)
+    # A viagem em andamento desta programação (a regular, uma extra ou a da demonstração).
+    em_curso = {}
+    for rota in Rota.objects.filter(
+        ativa=True, viagem__programacao_id__in=programacoes, viagem__data=hoje,
+    ).select_related('veiculo', 'motorista__usuario').order_by('-inicio'):
+        em_curso.setdefault(rota.viagem.programacao_id, rota)
+    concluidas = {
+        rota.viagem.programacao_id: rota for rota in Rota.objects.filter(
+            ativa=False, viagem__programacao_id__in=programacoes, viagem__data=hoje,
+        ).select_related('viagem').order_by('fim')
+    }
+    eventos = {}
+    rotas_do_dia = [rota.pk for rota in list(em_curso.values()) + list(concluidas.values())]
+    for evento in Evento.objects.filter(
+        rota_id__in=rotas_do_dia, aluno__responsavel=responsavel,
+    ).order_by('data_hora', 'pk'):
+        eventos.setdefault((evento.rota_id, evento.aluno_id), []).append(evento)
+
+    cartoes = {}
+    for vinculo in vinculos:
+        programacao = vinculo.programacao
+        viagem = viagens.get(programacao.pk)
+        rota = em_curso.get(programacao.pk) or concluidas.get(programacao.pk)
+        saida_hora = viagem.horario_saida if viagem else programacao.horario_saida
+        saida = timezone.make_aware(datetime.combine(hoje, saida_hora))
+        # Saída real, se a viagem já começou: a previsão nos pontos parte dela.
+        partida = timezone.localtime(rota.inicio) if rota and rota.inicio else None
+        cartao = cartoes.get(programacao.pk)
+        if cartao is None:
+            veiculo = (rota.veiculo if rota and rota.veiculo_id else None) or (
+                viagem.veiculo_efetivo if viagem else programacao.veiculo)
+            motorista = (rota.motorista if rota and rota.motorista_id else None) or (
+                viagem.motorista_efetivo if viagem else programacao.motorista)
+            if rota and rota.ativa and rota.interrompida:
+                situacao = ('interrompida', 'Interrompida')
+            elif rota and rota.ativa:
+                situacao = ('andamento', 'Em andamento')
+            elif viagem and viagem.status == Viagem.STATUS_CANCELADA:
+                situacao = ('cancelada', 'Cancelada')
+            elif rota or (viagem and viagem.status == Viagem.STATUS_CONCLUIDA):
+                situacao = ('concluida', 'Concluída')
+            else:
+                situacao = ('programada', 'Programada')
+            duracao = timedelta(minutes=programacao.duracao_minutos)
+            cartao = cartoes[programacao.pk] = {
+                'programacao_id': programacao.pk,
+                'saida': saida,
+                'partida': partida,
+                'ordem': partida or saida,
+                'chegada': (partida or saida) + duracao,
+                'linha': programacao.rota.nome,
+                'sentido': programacao.rota.get_sentido_display(),
+                'sentido_chave': programacao.rota.sentido,
+                'turno': programacao.get_turno_display(),
+                'placa': veiculo.placa if veiculo else '',
+                'modelo': veiculo.modelo if veiculo else '',
+                'motorista': motorista.usuario.get_full_name() if motorista else 'A definir',
+                'situacao': situacao[0],
+                'situacao_rotulo': situacao[1],
+                'rota_id': rota.pk if rota else None,
+                'alterada': bool(viagem and viagem.alterada),
+                'motivo_cancelamento': viagem.motivo_cancelamento if viagem else '',
+                'proxima': False,
+                'alunos': [],
+                '_horarios': _horarios_previstos(programacao, partida or saida),
+            }
+        registros = eventos.get((rota.pk, vinculo.aluno_id), []) if rota else []
+        embarque = next((e for e in registros if e.tipo == 'embarque'), None)
+        desembarque = next((e for e in reversed(registros) if e.tipo == 'desembarque'), None)
+        if desembarque and (not embarque or desembarque.data_hora >= embarque.data_hora):
+            estado = ('desembarcou', f'Desembarcou às {timezone.localtime(desembarque.data_hora):%H:%M}')
+        elif embarque:
+            estado = ('a_bordo', f'A bordo desde {timezone.localtime(embarque.data_hora):%H:%M}')
+        elif cartao['situacao'] == 'concluida' and rota:
+            estado = ('ausente', 'Não embarcou')
+        elif cartao['situacao'] == 'cancelada':
+            estado = ('cancelada', 'Viagem cancelada')
+        else:
+            estado = ('aguardando', 'Aguardando o ônibus')
+        horarios = cartao['_horarios']
+        cartao['alunos'].append({
+            'nome': vinculo.aluno.nome,
+            'primeiro_nome': vinculo.aluno.nome.split()[0],
+            'foto': vinculo.aluno.foto_perfil,
+            'embarque': vinculo.ponto_embarque.nome,
+            'embarque_hora': horarios.get(vinculo.ponto_embarque_id),
+            'desembarque': vinculo.ponto_desembarque.nome,
+            'desembarque_hora': horarios.get(vinculo.ponto_desembarque_id),
+            'estado': estado[0],
+            'estado_rotulo': estado[1],
+        })
+    resultado = sorted(cartoes.values(), key=lambda cartao: cartao['ordem'])
+    for cartao in resultado:
+        del cartao['_horarios']
+    # A próxima do dia ganha destaque: a primeira que ainda não saiu.
+    proxima = next((c for c in resultado if c['situacao'] == 'programada' and c['saida'] >= agora - timedelta(minutes=15)), None)
+    if proxima:
+        proxima['proxima'] = True
+    return resultado
+
+
+MESES = ('janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
+         'setembro', 'outubro', 'novembro', 'dezembro')
+DIAS_SEMANA_LONGOS = ('Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira',
+                      'Sábado', 'Domingo')
+
+
+def data_por_extenso(dia):
+    """Sexta-feira, 18 de dezembro: sem depender do idioma configurado no Django."""
+    return f'{DIAS_SEMANA_LONGOS[dia.weekday()]}, {dia.day} de {MESES[dia.month - 1]}'
+
+
+def agenda_da_familia(responsavel, segunda, agora=None):
+    """Agenda da semana dos filhos: cada dia, as viagens reservadas, com ponto e hora prevista.
+
+    Vale a reserva de cada dia da semana; a viagem do dia diz se saiu, foi cancelada ou alterada.
+    """
+    from transporte.escala import DIAS_CURTOS, DIAS_LONGOS, inicio_da_semana
+    from transporte.models import Viagem, VinculoTransporte
+    from transporte.services import gerar_viagens_programadas
+
+    agora = timezone.localtime(agora)
+    hoje = agora.date()
+    domingo = segunda + timedelta(days=6)
+    if domingo >= hoje:
+        gerar_viagens_programadas(max(segunda, hoje), domingo)
+    filhos = list(Aluno.objects.filter(
+        responsavel=responsavel, is_aprovado=True, deleted_at__isnull=True,
+    ).order_by('nome'))
+    vinculos = list(VinculoTransporte.objects.filter(
+        aluno__in=filhos, ativo=True,
+    ).select_related(
+        'aluno', 'ponto_embarque', 'ponto_desembarque',
+        'programacao__rota', 'programacao__veiculo', 'programacao__motorista__usuario',
+    ).order_by('programacao__horario_saida', 'aluno__nome'))
+    programacoes = {vinculo.programacao_id for vinculo in vinculos}
+    viagens = {}
+    for viagem in Viagem.objects.filter(
+        programacao_id__in=programacoes, data__range=(segunda, domingo), extra=False,
+    ).select_related('veiculo', 'motorista__usuario').order_by('pk'):
+        viagens.setdefault((viagem.programacao_id, viagem.data), viagem)
+    rotas = {}
+    for rota in Rota.objects.filter(
+        viagem__programacao_id__in=programacoes, viagem__data__range=(segunda, domingo),
+    ).select_related('viagem').order_by('inicio'):
+        rotas[(rota.viagem.programacao_id, rota.viagem.data)] = rota
+    eventos = {}
+    for evento in Evento.objects.filter(
+        rota_id__in=[rota.pk for rota in rotas.values()], aluno__in=filhos,
+    ).order_by('data_hora', 'pk'):
+        eventos.setdefault((evento.rota_id, evento.aluno_id), []).append(evento)
+
+    resumo_filhos = {filho.pk: {'viagens': 0, 'dias': set()} for filho in filhos}
+    dias, avisos = [], 0
+    for indice in range(7):
+        dia = segunda + timedelta(days=indice)
+        cartoes = {}
+        for vinculo in vinculos:
+            if vinculo.dia_semana != dia.weekday():
+                continue
+            programacao = vinculo.programacao
+            chave = (programacao.pk, dia)
+            viagem, rota = viagens.get(chave), rotas.get(chave)
+            if viagem is None:
+                continue  # a programação não roda nesse dia (inativa, ou a reserva é mais nova que ele)
+            cartao = cartoes.get(programacao.pk)
+            if cartao is None:
+                saida_hora = viagem.horario_saida if viagem else programacao.horario_saida
+                saida = timezone.make_aware(datetime.combine(dia, saida_hora))
+                partida = timezone.localtime(rota.inicio) if rota and rota.inicio else None
+                fim = (partida or saida) + timedelta(minutes=programacao.duracao_minutos)
+                if viagem and viagem.status == Viagem.STATUS_CANCELADA:
+                    situacao = ('cancelada', 'Cancelada')
+                elif rota and rota.ativa and rota.interrompida:
+                    situacao = ('interrompida', 'Interrompida')
+                elif rota and rota.ativa:
+                    situacao = ('andamento', 'Em andamento')
+                elif rota or (viagem and viagem.status == Viagem.STATUS_CONCLUIDA):
+                    situacao = ('concluida', 'Concluída')
+                elif fim < agora:
+                    situacao = ('perdida', 'Não realizada')
+                else:
+                    situacao = ('programada', '')
+                veiculo = viagem.veiculo_efetivo if viagem else programacao.veiculo
+                motorista = viagem.motorista_efetivo if viagem else programacao.motorista
+                alterada = bool(viagem and viagem.alterada and situacao[0] != 'cancelada')
+                if situacao[0] == 'cancelada' or alterada:
+                    avisos += 1
+                cartao = cartoes[programacao.pk] = {
+                    'id': programacao.pk,
+                    'saida': saida,
+                    'chegada': fim,
+                    'linha': programacao.rota.nome,
+                    'sentido': programacao.rota.sentido,
+                    'sentido_rotulo': programacao.rota.get_sentido_display(),
+                    'placa': veiculo.placa if veiculo else '',
+                    'motorista': motorista.usuario.get_full_name() if motorista else 'A definir',
+                    'situacao': situacao[0],
+                    'situacao_rotulo': situacao[1],
+                    'alterada': alterada,
+                    'motivo': (viagem.motivo_cancelamento if situacao[0] == 'cancelada'
+                               else viagem.motivo_alteracao if alterada else '') if viagem else '',
+                    'rota_id': rota.pk if rota and rota.ativa else None,
+                    'alunos': [],
+                    '_horarios': _horarios_previstos(programacao, partida or saida),
+                }
+            horarios = cartao['_horarios']
+            registros = eventos.get((rota.pk, vinculo.aluno_id), []) if rota else []
+            embarque = next((e for e in registros if e.tipo == 'embarque'), None)
+            desembarque = next((e for e in reversed(registros) if e.tipo == 'desembarque'), None)
+            if desembarque and (not embarque or desembarque.data_hora >= embarque.data_hora):
+                estado = ('desembarcou', f'Desembarcou às {timezone.localtime(desembarque.data_hora):%H:%M}')
+            elif embarque:
+                estado = ('a_bordo', f'A bordo desde {timezone.localtime(embarque.data_hora):%H:%M}')
+            elif cartao['situacao'] in ('concluida', 'perdida') and rota:
+                estado = ('ausente', 'Não embarcou')
+            else:
+                estado = ('', '')
+            cartao['alunos'].append({
+                'id': vinculo.aluno_id,
+                'nome': vinculo.aluno.nome,
+                'primeiro_nome': vinculo.aluno.nome.split()[0],
+                'foto': vinculo.aluno.foto_perfil,
+                'embarque': vinculo.ponto_embarque.nome,
+                'embarque_hora': horarios.get(vinculo.ponto_embarque_id),
+                'desembarque': vinculo.ponto_desembarque.nome,
+                'desembarque_hora': horarios.get(vinculo.ponto_desembarque_id),
+                'estado': estado[0],
+                'estado_rotulo': estado[1],
+            })
+            if cartao['situacao'] != 'cancelada':
+                resumo_filhos[vinculo.aluno_id]['viagens'] += 1
+                resumo_filhos[vinculo.aluno_id]['dias'].add(dia)
+        lista = sorted(cartoes.values(), key=lambda cartao: cartao['saida'])
+        for cartao in lista:
+            del cartao['_horarios']
+            cartao['filhos'] = ' '.join(str(aluno['id']) for aluno in cartao['alunos'])
+        dias.append({
+            'data': dia, 'curto': DIAS_CURTOS[dia.weekday()], 'longo': DIAS_LONGOS[dia.weekday()],
+            'hoje': dia == hoje, 'passado': dia < hoje, 'viagens': lista, 'mes': MESES[dia.month - 1][:3],
+            'ativas': sum(1 for cartao in lista if cartao['situacao'] != 'cancelada'),
+        })
+    atual = inicio_da_semana(hoje)
+    return {
+        'dias': dias,
+        'filhos': [{
+            'id': filho.pk, 'nome': filho.nome, 'primeiro_nome': filho.nome.split()[0],
+            'foto': filho.foto_perfil,
+            'viagens': resumo_filhos[filho.pk]['viagens'],
+            'dias': len(resumo_filhos[filho.pk]['dias']),
+        } for filho in filhos],
+        'resumo': {
+            'viagens': sum(dia['ativas'] for dia in dias),
+            'dias': sum(1 for dia in dias if dia['ativas']),
+            'avisos': avisos,
+        },
+        'e_atual': segunda == atual,
+    }

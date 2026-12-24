@@ -1,0 +1,1 @@
+{% if linha.foto %}<img src="{{ linha.foto }}" alt="" class="h-10 w-10 shrink-0 rounded-full border border-gray-200 object-cover">{% else %}<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" style="background-color: {{ linha.cor|default:'#334155' }}" aria-hidden="true">{{ linha.iniciais }}</span>{% endif %}

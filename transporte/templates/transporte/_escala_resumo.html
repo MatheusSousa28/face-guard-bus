@@ -1,0 +1,7 @@
+<div class="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white shadow-sm {% if compacto %}p-3 sm:p-4{% else %}p-4{% endif %}">
+    <span class="{% if compacto %}hidden sm:flex{% else %}flex{% endif %} h-10 w-10 shrink-0 items-center justify-center rounded-xl {% if cor == 'blue' %}bg-blue-50 text-blue-700{% elif cor == 'emerald' %}bg-emerald-50 text-emerald-700{% elif cor == 'violet' %}bg-violet-50 text-violet-700{% elif cor == 'amber' %}bg-amber-50 text-amber-700{% else %}bg-slate-100 text-slate-600{% endif %}" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-{{ icone }}"/></svg></span>
+    <div class="min-w-0">
+        <dt class="text-xs font-semibold leading-tight text-gray-500">{{ rotulo }}</dt>
+        <dd class="font-display text-xl font-bold tabular-nums text-gray-900">{{ valor }}</dd>
+    </div>
+</div>

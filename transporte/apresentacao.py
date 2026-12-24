@@ -6,15 +6,17 @@ as contas da apresentação, informadas por variáveis de ambiente:
 - ``SIMULACAO_RESPONSAVEL``: um filho dessa conta viaja no ônibus do motorista da apresentação,
   que está sempre em viagem enquanto alguém usa o sistema; ele recebe avisos de ocorrências
   com o filho e de cadastro aprovado.
-- ``SIMULACAO_MOTORISTA``: tem a viagem ao vivo, ocorrências para justificar, justificativas
-  já enviadas e uma viagem interrompida revisada pela instituição no histórico.
+- ``SIMULACAO_MOTORISTA``: tem ocorrências para justificar, justificativas já enviadas e uma
+  viagem interrompida revisada pela instituição no histórico. A agenda dele fica livre: as linhas
+  que a demonstração lhe dera passam a outro motorista fictício, e a simulação não dirige por ele.
+  Quem apresenta cadastra as viagens dele e as faz com o GPS do próprio celular.
 
 Só altera contas de demonstração (``@example.test``) e é seguro rodar de novo: completa apenas o
 que falta.
 """
 
 import os
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -23,7 +25,10 @@ from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
 from usuarios.models import Instituicao, Motorista, Responsavel
 
-from .models import Localizacao, ProgramacaoTransporte, RotaPlanejada, Rota, VinculoTransporte
+from .models import (
+    ConfiguracaoFrota, Localizacao, ProgramacaoTransporte, RotaPlanejada, Rota, Viagem, VinculoTransporte,
+)
+from .services import programacao_em_conflito
 
 DOMINIO_DEMO = '@example.test'
 # Quantas ocorrências o motorista da apresentação mantém aguardando a justificativa dele.
@@ -67,17 +72,121 @@ def filhos_da_apresentacao():
     ).values_list('pk', flat=True))
 
 
+CHAVE_AGENDA_LIVRE = 'motorista_apresentacao_livre_v1'
+
+
+def _substituto(programacao, motorista):
+    """Motorista fictício, aprovado e sem outra programação no horário, para assumir a linha."""
+    candidatos = Motorista.objects.filter(
+        usuario__email__endswith=DOMINIO_DEMO, usuario__is_aprovado=True, usuario__is_active=True,
+        deleted_at__isnull=True,
+    ).exclude(pk=motorista.pk).order_by('pk')
+    # Primeiro quem já pode dirigir esse ônibus; depois os que estão sem linha nenhuma.
+    candidatos = sorted(candidatos, key=lambda item: (
+        not programacao.veiculo.motoristas_autorizados.filter(pk=item.pk).exists(),
+        item.programacoes_transporte.filter(ativa=True).exists(),
+    ))
+    for candidato in candidatos:
+        teste = ProgramacaoTransporte(
+            pk=programacao.pk, veiculo_id=programacao.veiculo_id, motorista_id=candidato.pk,
+            horario_saida=programacao.horario_saida, duracao_minutos=programacao.duracao_minutos,
+            dias_semana=programacao.dias_semana,
+        )
+        existente = programacao_em_conflito(teste)
+        if existente is None or existente.motorista_id != candidato.pk:
+            return candidato
+    return _motorista_reserva(programacao)
+
+
+def _motorista_reserva(programacao):
+    """Motorista fictício extra, criado quando todos os outros já dirigem nesse horário."""
+    from usuarios.models import Usuario
+    for indice in range(1, 50):
+        email = f'motorista.reserva.{indice:02d}{DOMINIO_DEMO}'
+        usuario = Usuario.objects.filter(email=email).first()
+        if usuario is None:
+            usuario = Usuario.objects.create_user(
+                username=email, email=email, password=None, first_name='Motorista',
+                last_name=f'Reserva {indice:02d}', is_aprovado=True,
+            )
+            cpf = next(
+                f'{numero:011d}' for numero in range(99999999000 + indice, 99999999999)
+                if not Motorista.objects.filter(cpf=f'{numero:011d}').exists()
+            )
+            return Motorista.objects.create(usuario=usuario, cpf=cpf)
+        reserva = getattr(usuario, 'motorista', None)
+        if reserva is None:
+            continue
+        teste = ProgramacaoTransporte(
+            pk=programacao.pk, veiculo_id=programacao.veiculo_id, motorista_id=reserva.pk,
+            horario_saida=programacao.horario_saida, duracao_minutos=programacao.duracao_minutos,
+            dias_semana=programacao.dias_semana,
+        )
+        existente = programacao_em_conflito(teste)
+        if existente is None or existente.motorista_id != reserva.pk:
+            return reserva
+    return None
+
+
+def liberar_agenda(agora=None):
+    """Passa a outro motorista fictício as linhas que a demonstração deu ao da apresentação.
+
+    Roda uma vez. Cada linha antiga fica inativa, guardando as viagens já feitas por ele (e as
+    ocorrências delas), e uma cópia ativa vai para o substituto, levando as reservas dos alunos e as
+    viagens regulares ainda por fazer. As viagens avulsas cadastradas para ele continuam dele, e as
+    programações criadas a partir do dia em que roda (as de quem apresenta) não mudam.
+    """
+    motorista = motorista_da_apresentacao()
+    if not motorista:
+        return 0
+    marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE_AGENDA_LIVRE)
+    if marcador.aplicado:
+        return 0
+    agora = agora or timezone.now()
+    hoje = timezone.localdate(agora)
+    inicio_de_hoje = timezone.make_aware(datetime.combine(hoje, time.min))
+    from .simulacao import MARCA
+    novas = []
+    for antiga in ProgramacaoTransporte.objects.filter(
+        motorista=motorista, ativa=True, criada_em__lt=inicio_de_hoje,
+    ).select_related('veiculo').order_by('pk'):
+        substituto = _substituto(antiga, motorista)
+        if not substituto:
+            continue
+        antiga.ativa = False
+        antiga.save(update_fields=['ativa'])
+        antiga.veiculo.motoristas_autorizados.add(substituto)
+        nova = ProgramacaoTransporte.objects.create(
+            veiculo=antiga.veiculo, rota=antiga.rota, motorista=substituto, turno=antiga.turno,
+            horario_saida=antiga.horario_saida, duracao_minutos=antiga.duracao_minutos,
+            dias_semana=antiga.dias_semana,
+        )
+        VinculoTransporte.objects.filter(programacao=antiga).update(programacao=nova)
+        a_fazer = Viagem.objects.filter(programacao=antiga, data__gte=hoje, status=Viagem.STATUS_PROGRAMADA)
+        # As avulsas de quem apresenta seguem com ele; só mudam para a linha ativa.
+        a_fazer.filter(extra=True, motorista__isnull=True).exclude(motivo_extra=MARCA).update(motorista=motorista)
+        a_fazer.exclude(extra=True, motivo_extra=MARCA).update(programacao=nova)
+        novas.append(nova.pk)
+    marcador.aplicado = True
+    marcador.dados = {'programacoes': novas}
+    marcador.save(update_fields=['aplicado', 'dados'])
+    return len(novas)
+
+
 def _programacoes(motorista):
+    """Linhas da apresentação: as que eram do motorista dela, ou as dele, se ainda não foram passadas."""
+    marcador = ConfiguracaoFrota.objects.filter(chave=CHAVE_AGENDA_LIVRE, aplicado=True).first()
+    filtro = {'pk__in': marcador.dados.get('programacoes', [])} if marcador else {'motorista': motorista}
     return [
         programacao for programacao in ProgramacaoTransporte.objects.filter(
-            motorista=motorista, ativa=True,
+            ativa=True, **filtro,
         ).select_related('rota', 'veiculo').order_by('rota__sentido', 'pk')
         if programacao.rota.paradas.count() >= 3 and len(programacao.rota.trajeto) > 1
     ]
 
 
 def _levar_filho_para_o_onibus(motorista, responsavel):
-    """Um filho do responsável passa a ter reserva nas linhas do motorista da apresentação."""
+    """Um filho do responsável passa a ter reserva nas linhas da apresentação."""
     programacoes = _programacoes(motorista)
     if not programacoes:
         return None
@@ -265,6 +374,8 @@ def garantir(agora=None):
     responsavel = responsavel_da_apresentacao()
     feito = {}
     filho = None
+    if motorista:
+        feito['linhas_passadas'] = liberar_agenda(agora)
     if motorista and responsavel:
         filho = _levar_filho_para_o_onibus(motorista, responsavel)
         feito['filho'] = filho.nome if filho else ''

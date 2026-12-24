@@ -88,7 +88,7 @@
             </section>
         </div>
 
-        <div class="sticky bottom-0 z-[1100] flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end lg:col-span-2">
+        <div class="sticky bottom-0 z-20 flex flex-col-reverse gap-3 rounded-2xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end lg:col-span-2">
             <a href="{{ voltar }}" class="rounded-lg bg-gray-100 px-6 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">{% if bloqueado %}Voltar{% else %}Cancelar{% endif %}</a>
             {% if not bloqueado %}<button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-save"/></svg>Salvar trajeto</button>{% endif %}
         </div>

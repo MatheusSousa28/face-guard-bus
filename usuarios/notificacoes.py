@@ -477,3 +477,24 @@ def avisar_responsaveis(avisos, chave, agora=None):
         ))
     Notificacao.objects.bulk_create(novas)
     return len(novas)
+
+
+def avisar_motoristas(avisos, chave, agora=None):
+    """Grava avisos avulsos para motoristas, como a viagem antecipada pela instituição.
+
+    ``avisos`` é uma lista de (motorista, título, mensagem). Como os das famílias, não são recriados
+    nem apagados pela sincronização; somem com a retenção.
+    """
+    agora = agora or timezone.now()
+    novas = [
+        Notificacao(
+            chave=f'{chave}:{motorista.pk}:{agora.timestamp():.6f}'[:80],
+            publico=Notificacao.PUBLICO_MOTORISTA, destinatario_id=motorista.usuario_id,
+            categoria='viagens', nivel='importante', titulo=titulo[:160], mensagem=mensagem[:500],
+            url=reverse('home'), texto_busca=normalizar(f'{titulo} {mensagem}')[:700],
+            requer_acao=False, criada_em=agora,
+        )
+        for motorista, titulo, mensagem in avisos if motorista is not None
+    ]
+    Notificacao.objects.bulk_create(novas)
+    return len(novas)

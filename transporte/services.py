@@ -30,6 +30,41 @@ def _intervalos_programacao(programacao):
     return [(0, inicio, 1440), (1, 0, fim - 1440)]
 
 
+def _sobrepoem(nova, existente):
+    """As duas programações têm, em algum dia, horários que se cruzam (contando a virada da noite)."""
+    return any(
+        (dia_novo + deslocamento_novo) % 7 == (dia_existente + deslocamento_existente) % 7
+        and inicio_novo < fim_existente
+        and inicio_existente < fim_novo
+        for dia_novo in nova.dias_semana
+        for dia_existente in existente.dias_semana
+        for deslocamento_novo, inicio_novo, fim_novo in _intervalos_programacao(nova)
+        for deslocamento_existente, inicio_existente, fim_existente in _intervalos_programacao(existente)
+    )
+
+
+def ocupados_no_horario(horario, duracao_minutos, dias_semana, excluir=None):
+    """Ônibus e motoristas já escalados em outra programação ativa que cruza esse horário.
+
+    Devolve dois dicionários, de ônibus e de motoristas, com o motivo de cada um: a linha e o horário.
+    """
+    nova = ProgramacaoTransporte(horario_saida=horario, duracao_minutos=duracao_minutos, dias_semana=dias_semana)
+    veiculos, motoristas = {}, {}
+    existentes = ProgramacaoTransporte.objects.filter(ativa=True).select_related('rota')
+    if excluir:
+        existentes = existentes.exclude(pk=excluir)
+    for existente in existentes:
+        if not _sobrepoem(nova, existente):
+            continue
+        fim = (datetime.combine(datetime.min, existente.horario_saida)
+               + timedelta(minutes=existente.duracao_minutos)).time()
+        motivo = (f'{existente.rota.nome} ({existente.rota.get_sentido_display().lower()}), '
+                  f'{existente.horario_saida:%H:%M} às {fim:%H:%M}, {existente.dias_resumo}')
+        veiculos.setdefault(existente.veiculo_id, motivo)
+        motoristas.setdefault(existente.motorista_id, motivo)
+    return veiculos, motoristas
+
+
 def validar_disponibilidade_programacao(programacao):
     """Impede sobreposição do ônibus ou do motorista nos mesmos dias."""
     if not programacao.veiculo_id or not programacao.motorista_id:
@@ -51,18 +86,8 @@ def programacao_em_conflito(programacao):
     ).select_related('rota')
     if programacao.pk:
         conflitos = conflitos.exclude(pk=programacao.pk)
-    intervalos_novos = _intervalos_programacao(programacao)
     for existente in conflitos:
-        intervalos_existentes = _intervalos_programacao(existente)
-        if any(
-            (dia_novo + deslocamento_novo) % 7 == (dia_existente + deslocamento_existente) % 7
-            and inicio_novo < fim_existente
-            and inicio_existente < fim_novo
-            for dia_novo in programacao.dias_semana
-            for dia_existente in existente.dias_semana
-            for deslocamento_novo, inicio_novo, fim_novo in intervalos_novos
-            for deslocamento_existente, inicio_existente, fim_existente in intervalos_existentes
-        ):
+        if _sobrepoem(programacao, existente):
             return existente
     return None
 
@@ -391,3 +416,41 @@ def obter_estado_gps(rota, ultima_localizacao=None, agora=None):
     if ultima_localizacao and agora - ultima_localizacao.timestamp <= GPS_SEM_SINAL_APOS:
         return 'atualizado'
     return 'sem_sinal'
+
+
+# O motorista pode começar a viagem programada a partir desse tempo antes da saída.
+ANTECEDENCIA_INICIO = timedelta(minutes=5)
+DIAS_ESCALA = ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')
+
+
+def liberada_em(viagem):
+    """Momento a partir do qual o motorista pode iniciar a viagem."""
+    saida = timezone.make_aware(datetime.combine(viagem.data, viagem.horario_saida))
+    return saida - ANTECEDENCIA_INICIO
+
+
+def escala_do_motorista(motorista, hoje=None, dias=7):
+    """As viagens do motorista nos próximos dias, dia a dia, a começar por hoje."""
+    hoje = hoje or timezone.localdate()
+    fim = hoje + timedelta(days=dias - 1)
+    gerar_viagens_programadas(hoje, fim)
+    viagens = Viagem.objects.filter(
+        Viagem.do_motorista(motorista), data__range=(hoje, fim),
+    ).select_related('programacao__rota', 'programacao__veiculo', 'veiculo').order_by('data', 'horario_saida', 'pk')
+    por_dia = {}
+    for viagem in viagens:
+        por_dia.setdefault(viagem.data, []).append(viagem)
+    escala = []
+    for indice in range(dias):
+        dia = hoje + timedelta(days=indice)
+        lista = por_dia.get(dia, [])
+        for viagem in lista:
+            viagem.chegada = (datetime.combine(dia, viagem.horario_saida)
+                              + timedelta(minutes=viagem.programacao.duracao_minutos)).time()
+        escala.append({
+            'data': dia,
+            'nome': 'Hoje' if indice == 0 else 'Amanhã' if indice == 1 else DIAS_ESCALA[dia.weekday()],
+            'viagens': lista,
+            'ativas': sum(1 for viagem in lista if viagem.status != Viagem.STATUS_CANCELADA),
+        })
+    return escala

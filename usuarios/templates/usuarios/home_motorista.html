@@ -164,12 +164,13 @@
                 <legend class="mb-2 text-sm font-bold text-gray-700">Viagens programadas para hoje</legend>
                 <div class="space-y-2">
                     {% for viagem in viagens_programadas %}
-                    <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition hover:bg-slate-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 has-[:checked]:ring-1 has-[:checked]:ring-blue-600">
-                        <input type="radio" name="viagem_id" value="{{ viagem.pk }}" required {% if forloop.first %}checked{% endif %} class="h-5 w-5 shrink-0 text-blue-600">
-                        <span class="w-14 shrink-0 text-center font-display text-xl font-bold text-gray-900">{{ viagem.horario_saida|time:'H:i' }}</span>
+                    <label class="flex items-center gap-3 rounded-xl border border-gray-200 p-3 transition {% if viagem.liberada %}cursor-pointer hover:bg-slate-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% else %}cursor-not-allowed bg-slate-50{% endif %}">
+                        <input type="radio" name="viagem_id" value="{{ viagem.pk }}" required {% if not viagem.liberada %}disabled{% elif viagem.pk == primeira_liberada %}checked{% endif %} class="h-5 w-5 shrink-0 text-blue-600 disabled:opacity-40">
+                        <span class="w-14 shrink-0 text-center font-display text-xl font-bold {% if viagem.liberada %}text-gray-900{% else %}text-gray-400{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</span>
                         <span class="min-w-0 flex-1">
-                            <span class="block break-words font-semibold text-gray-900">{{ viagem.programacao.rota.nome }}</span>
+                            <span class="block break-words font-semibold {% if viagem.liberada %}text-gray-900{% else %}text-gray-600{% endif %}">{{ viagem.programacao.rota.nome }} <span class="font-normal text-gray-500">#{{ viagem.pk }}</span></span>
                             <span class="block text-xs text-gray-600">{{ viagem.programacao.rota.get_sentido_display }} · {{ viagem.veiculo_efetivo.placa }} · {{ viagem.programacao.get_turno_display }}</span>
+                            {% if not viagem.liberada %}<span class="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-600 ring-1 ring-gray-200"><svg class="h-3 w-3" aria-hidden="true"><use href="#i-clock"/></svg>Pode iniciar a partir das {{ viagem.liberada_em|time:'H:i' }}</span>{% endif %}
                         </span>
                     </label>
                     {% endfor %}
@@ -191,7 +192,10 @@
             </div>
             {% endif %}
 
-            {% if viagens_programadas or not possui_programacao_transporte %}
+            {% if viagens_programadas and not alguma_liberada %}
+            <p class="flex items-start gap-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-700" data-proxima-liberacao="{{ proxima_liberacao|date:'c' }}"><svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"><use href="#i-clock"/></svg><span>O botão de iniciar aparece {{ antecedencia_minutos }} minutos antes da saída, às {{ proxima_liberacao|time:'H:i' }}. A tela se atualiza sozinha.</span></p>
+            {% endif %}
+            {% if alguma_liberada or not viagens_programadas and not possui_programacao_transporte %}
             <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-lg font-bold text-white shadow-md transition hover:bg-blue-700">
                 <svg class="h-5 w-5" aria-hidden="true"><use href="#i-signal"/></svg>
                 Iniciar viagem e ligar GPS
@@ -264,4 +268,62 @@
             </script>
     {% endif %}
 </div>
+
+{% if escala %}
+{# Escala da semana: o que o motorista dirige a cada dia, para se organizar. #}
+<section class="mx-auto mt-6 max-w-3xl" aria-labelledby="escala-titulo">
+    <div class="mb-3 flex items-end justify-between gap-3">
+        <div>
+            <h2 id="escala-titulo" class="font-display text-lg font-bold text-gray-900">Sua escala</h2>
+            <p class="text-sm text-gray-600">Viagens dos próximos 7 dias.</p>
+        </div>
+        <a href="{% url 'escala_motoristas' %}" class="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 hover:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">Ver escala completa</a>
+    </div>
+    <ol class="space-y-3">
+        {% for dia in escala %}
+        <li class="overflow-hidden rounded-2xl border bg-white shadow-sm {% if forloop.first %}border-blue-200{% else %}border-gray-200{% endif %}">
+            <div class="flex items-center justify-between gap-2 px-4 py-2.5 {% if forloop.first %}bg-blue-50{% else %}bg-slate-50{% endif %}">
+                <p class="font-bold {% if forloop.first %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.nome }} <span class="font-normal text-gray-500">{{ dia.data|date:'d/m' }}</span></p>
+                <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
+            </div>
+            {% if dia.viagens %}
+            <ul class="divide-y divide-gray-100">
+                {% for viagem in dia.viagens %}
+                <li class="flex items-center gap-3 px-4 py-3 {% if viagem.status == 'cancelada' %}opacity-60{% endif %}">
+                    <div class="w-14 shrink-0 text-center">
+                        <p class="font-display text-base font-bold leading-none {% if viagem.status == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</p>
+                        <p class="mt-1 text-[11px] text-gray-500">até {{ viagem.chegada|time:'H:i' }}</p>
+                    </div>
+                    <span class="h-9 w-1 shrink-0 rounded-full {% if viagem.programacao.rota.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %}" aria-hidden="true"></span>
+                    <div class="min-w-0 flex-1">
+                        <p class="break-words text-sm font-semibold leading-snug text-gray-900">{{ viagem.programacao.rota.nome }}</p>
+                        <p class="text-xs text-gray-600">{{ viagem.programacao.rota.get_sentido_display }} · {{ viagem.veiculo_efetivo.placa }}{% if viagem.extra %} · Extra{% endif %}</p>
+                    </div>
+                    {% if viagem.status == 'concluida' %}<span class="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">Concluída</span>
+                    {% elif viagem.status == 'em_andamento' %}<span class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">Em andamento</span>
+                    {% elif viagem.status == 'cancelada' %}<span class="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">Cancelada</span>
+                    {% elif viagem.alterada %}<span class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900" title="{{ viagem.motivo_alteracao }}">Alterada</span>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+</section>
+{% endif %}
+<script>
+// Quando chega a hora de liberar a próxima viagem, a tela recarrega para mostrar o botão de iniciar.
+(() => {
+    const aviso = document.querySelector('[data-proxima-liberacao]');
+    const quando = aviso && Date.parse(aviso.dataset.proximaLiberacao);
+    if (!quando) return;
+    const falta = quando - Date.now();
+    // Timers longos são imprecisos (aba em segundo plano): confere de novo a cada minuto.
+    setTimeout(function conferir() {
+        if (Date.now() >= quando) { window.faceguardLiberarSaida?.(); location.reload(); return; }
+        setTimeout(conferir, Math.min(60000, Math.max(1000, quando - Date.now())));
+    }, Math.min(60000, Math.max(1000, falta)));
+})();
+</script>
 {% endblock %}

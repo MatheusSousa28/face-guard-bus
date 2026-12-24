@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_programacao
+from . import views, views_escala, views_programacao
 
 urlpatterns = [
     path('iniciar-rota/', views.iniciar_rota, name='iniciar_rota'),
@@ -30,6 +30,7 @@ urlpatterns = [
     path('painel/gestao/rotas/<int:rota_id>/editar/', views.gerenciar_rota_planejada, name='editar_rota_planejada'),
     path('painel/gestao/rotas/<int:rota_id>/status/', views.alterar_status_rota_planejada, name='alterar_status_rota_planejada'),
     path('painel/gestao/programacoes/nova/', views.nova_programacao_transporte, name='nova_programacao_transporte'),
+    path('painel/gestao/programacoes/disponibilidade/', views.api_disponibilidade_programacao, name='api_disponibilidade_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/status/', views.alterar_status_programacao, name='alterar_status_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/onibus/', views.trocar_onibus_programacao, name='trocar_onibus_programacao'),
     path('painel/gestao/programacoes/<int:programacao_id>/', views_programacao.programacao_detalhe, name='programacao_detalhe'),
@@ -43,6 +44,8 @@ urlpatterns = [
     path('painel/gestao/viagens/<int:viagem_id>/cancelar/', views.cancelar_viagem, name='cancelar_viagem'),
     path('painel/gestao/ocorrencias/vistas/', views.marcar_ocorrencias_transporte_vistas, name='marcar_ocorrencias_transporte_vistas'),
     path('painel/gestao/ocorrencias/<int:ocorrencia_id>/vista/', views.marcar_ocorrencia_transporte_vista, name='marcar_ocorrencia_transporte_vista'),
+    path('escala/', views_escala.escala, name='escala_motoristas'),
+    path('agenda/', views_escala.agenda_familia, name='agenda_familia'),
     path('motorista/ocorrencias/', views.ocorrencias_motorista, name='ocorrencias_motorista'),
     path('ocorrencias/<int:ocorrencia_id>/justificar/', views.justificar_ocorrencia_transporte, name='justificar_ocorrencia_transporte'),
 ]
