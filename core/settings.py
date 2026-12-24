@@ -217,3 +217,6 @@ LOGGING = {
     'handlers': {'console': {'class': 'logging.StreamHandler'}},
     'loggers': {'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False}},
 }
+
+# Os testes rodam no SQLite, mas conferem os travamentos como o PostgreSQL de produção.
+TEST_RUNNER = 'core.test_runner.Executor'

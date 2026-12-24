@@ -4,19 +4,19 @@
 {% with tom=v.tom momento=v.momento %}
 <{% if link %}a href="{% url 'programacao_detalhe' v.programacao_id %}"{% else %}div{% endif %} data-turno="{{ v.turno }}"
     title="{{ v.saida|time:'H:i' }} às {{ v.chegada|time:'H:i' }} · {{ v.linha }} · {{ v.sentido_rotulo }} · {{ v.placa }} · {{ v.situacao }}{% if v.motivo %} · {{ v.motivo }}{% endif %}"
-    class="escala-viagem group relative flex min-h-[7.5rem] flex-col overflow-hidden rounded-xl border py-2 pl-3.5 pr-2.5 text-left shadow-sm transition {% if link %}hover:-translate-y-px hover:border-blue-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600{% endif %} {% if momento == 'passada' %}border-slate-200 bg-slate-100/80{% elif momento == 'hoje' %}border-blue-200 bg-blue-50{% else %}border-gray-200 bg-white{% endif %} {% if tom == 'andamento' %}ring-1 ring-emerald-300{% elif tom == 'alterada' %}ring-1 ring-amber-300{% endif %} {% if tom == 'cancelada' %}opacity-70{% endif %}">
+    class="escala-viagem group relative flex h-[8.5rem] flex-col overflow-hidden rounded-xl border py-2 pl-3.5 pr-2.5 text-left shadow-sm transition {% if link %}hover:-translate-y-px hover:border-blue-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600{% endif %} {% if momento == 'passada' %}border-slate-200 bg-slate-100/80{% elif momento == 'hoje' %}border-blue-200 bg-blue-50{% else %}border-gray-200 bg-white{% endif %} {% if tom == 'andamento' %}ring-1 ring-emerald-300{% elif tom == 'alterada' %}ring-1 ring-amber-300{% endif %} {% if tom == 'cancelada' %}opacity-70{% endif %}">
     <span class="absolute inset-y-0 left-0 w-1 {% if v.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %} {% if momento == 'passada' %}opacity-60{% endif %}" aria-hidden="true"></span>
-    <span class="flex items-baseline justify-between gap-2">
-        <span class="font-display text-sm font-bold tabular-nums {% if tom == 'cancelada' %}text-gray-400 line-through{% elif momento == 'passada' %}text-gray-600{% else %}text-gray-900{% endif %}">{{ v.saida|time:'H:i' }}<span class="font-sans text-xs font-medium text-gray-500"> às {{ v.chegada|time:'H:i' }}</span></span>
-        {% if tom == 'andamento' %}<span class="relative flex h-2 w-2 shrink-0" aria-hidden="true"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span></span>{% endif %}
+    <span class="flex items-baseline justify-between gap-1.5 whitespace-nowrap">
+        <span class="min-w-0 truncate font-display text-sm font-bold tabular-nums {% if tom == 'cancelada' %}text-gray-400 line-through{% elif momento == 'passada' %}text-gray-600{% else %}text-gray-900{% endif %}">{{ v.saida|time:'H:i' }}<span class="font-sans text-xs font-medium text-gray-500"> às {{ v.chegada|time:'H:i' }}</span></span>
     </span>
-    <span class="mt-0.5 line-clamp-2 block min-h-[2.0625rem] break-words text-xs font-semibold leading-snug {% if momento == 'passada' %}text-gray-600{% else %}text-gray-800{% endif %}">{{ v.linha }}</span>
-    <span class="mt-0.5 flex items-center gap-1 truncate text-[11px] text-gray-500">
+    <span class="mt-0.5 line-clamp-2 h-[2.0625rem] break-words text-xs font-semibold leading-snug {% if momento == 'passada' %}text-gray-600{% else %}text-gray-800{% endif %}">{{ v.linha }}</span>
+    <span class="mt-0.5 flex h-4 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-4 text-gray-500">
         <span>{{ v.sentido_rotulo }}</span><span aria-hidden="true">·</span><span class="font-semibold tabular-nums text-gray-600">{{ v.placa }}</span>
-        {% if v.extra %}<span class="rounded bg-sky-100 px-1.5 py-px font-bold text-sky-800">Extra</span>{% endif %}
     </span>
-    <span class="mt-auto pt-1.5">
-        <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold {% if tom == 'concluida' %}bg-blue-100 text-blue-800{% elif tom == 'andamento' %}bg-emerald-100 text-emerald-800{% elif tom == 'cancelada' %}bg-rose-100 text-rose-800{% elif tom == 'alterada' %}bg-amber-100 text-amber-900{% elif tom == 'perdida' %}bg-slate-200 text-slate-600{% else %}bg-white text-gray-600 ring-1 ring-gray-200{% endif %}">{{ v.situacao }}</span>
+    <span class="mt-auto flex flex-wrap items-center gap-1 pt-1.5">
+        {# A etiqueta Extra fica aqui embaixo: na linha da placa ela era cortada. #}
+        {% if v.extra %}<span class="inline-flex shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">Extra</span>{% endif %}
+        <span class="inline-flex min-w-0 truncate rounded-full px-2 py-0.5 text-[10px] font-bold {% if tom == 'concluida' %}bg-blue-100 text-blue-800{% elif tom == 'andamento' %}bg-emerald-100 text-emerald-800{% elif tom == 'cancelada' %}bg-rose-100 text-rose-800{% elif tom == 'alterada' %}bg-amber-100 text-amber-900{% elif tom == 'perdida' %}bg-slate-200 text-slate-600{% else %}bg-white text-gray-600 ring-1 ring-gray-200{% endif %}">{% if tom == 'andamento' %}<span class="relative mr-1 flex h-1.5 w-1.5 shrink-0 self-center" aria-hidden="true"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden"></span><span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500"></span></span>{% endif %}{{ v.situacao }}</span>
     </span>
 </{% if link %}a{% else %}div{% endif %}>
 {% endwith %}

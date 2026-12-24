@@ -147,7 +147,7 @@ def validar_capacidade_veiculo(veiculo, capacidade):
 @transaction.atomic
 def trocar_veiculo_programacao(programacao, novo_veiculo):
     """Põe outro ônibus na programação; as reservas dos alunos acompanham sem mudar nada nelas."""
-    programacao = ProgramacaoTransporte.objects.select_for_update().select_related('rota').get(pk=programacao.pk)
+    programacao = ProgramacaoTransporte.objects.select_for_update(of=('self',)).select_related('rota').get(pk=programacao.pk)
     ids = sorted({programacao.veiculo_id, novo_veiculo.pk})
     bloqueados = {veiculo.pk: veiculo for veiculo in Veiculo.objects.select_for_update().filter(pk__in=ids).order_by('pk')}
     novo_veiculo = bloqueados[novo_veiculo.pk]

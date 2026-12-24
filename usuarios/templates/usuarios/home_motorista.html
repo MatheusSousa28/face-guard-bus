@@ -160,14 +160,15 @@
     </div>
     <div class="space-y-2" data-previa-escala>
         {% for dia in escala %}
-        <details name="previa-escala" {% if forloop.first %}open{% endif %} class="group overflow-hidden rounded-2xl border bg-white shadow-sm {% if forloop.first %}border-blue-200{% else %}border-gray-200{% endif %}">
+        <details name="previa-escala" {% if forloop.first %}open data-aberto="sim"{% else %}data-aberto="nao"{% endif %} class="group overflow-hidden rounded-2xl border bg-white shadow-sm {% if forloop.first %}border-blue-200{% else %}border-gray-200{% endif %}">
             <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden {% if forloop.first %}bg-blue-50{% else %}bg-slate-50/60{% endif %}">
                 <span class="font-bold {% if forloop.first %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.nome }} <span class="font-normal text-gray-500">{{ dia.data|date:'d/m' }}</span></span>
                 <span class="flex items-center gap-2">
                     <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
-                    <svg class="h-4 w-4 text-gray-400 transition group-open:rotate-45" aria-hidden="true"><use href="#i-plus"/></svg>
+                    <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white text-gray-500 shadow-sm ring-1 ring-gray-200 transition group-data-[aberto=sim]:bg-blue-600 group-data-[aberto=sim]:text-white group-data-[aberto=sim]:ring-blue-600"><svg class="h-4 w-4 transition-transform duration-300 ease-out group-data-[aberto=sim]:rotate-180 motion-reduce:transition-none" aria-hidden="true"><use href="#i-chevron"/></svg></span>
                 </span>
             </summary>
+            <div data-conteudo class="overflow-hidden">
             {% if dia.visiveis %}
             <ul class="divide-y divide-gray-100 border-t border-gray-100">
                 {% for viagem in dia.visiveis %}
@@ -194,18 +195,47 @@
             {% else %}
             <p class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-500"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-leaf"/></svg>Sem viagens neste dia.</p>
             {% endif %}
+            </div>
         </details>
         {% endfor %}
     </div>
 </section>
 {% endif %}
 <script>
-// Sanfona da escala: abrir um dia fecha os outros (também onde o navegador não respeita o name).
-document.querySelectorAll('[data-previa-escala] details').forEach((dia, _, todos) => {
-    dia.addEventListener('toggle', () => {
-        if (dia.open) todos.forEach(outro => { if (outro !== dia) outro.open = false; });
+// Sanfona da escala: um dia aberto por vez, abrindo e fechando com uma transição suave de altura.
+(() => {
+    const dias = [...document.querySelectorAll('[data-previa-escala] details')];
+    const reduzir = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const DURACAO = 280, CURVA = 'cubic-bezier(.2, .7, .2, 1)';
+    const animar = (dia, abrir) => {
+        const conteudo = dia.querySelector('[data-conteudo]');
+        // Parte da altura atual (medida antes de cancelar), para inverter no meio sem saltos.
+        const atual = dia.open ? conteudo.getBoundingClientRect().height : 0;
+        dia._animacao?.cancel();
+        if (reduzir || !conteudo.animate) { dia.open = abrir; return; }
+        if (abrir) dia.open = true;
+        const altura = abrir ? conteudo.scrollHeight : atual;
+        const quadros = abrir
+            ? [{height: `${atual}px`, opacity: atual ? 1 : 0}, {height: `${altura}px`, opacity: 1}]
+            : [{height: `${altura}px`, opacity: 1}, {height: '0px', opacity: 0}];
+        const animacao = conteudo.animate(quadros, {duration: DURACAO, easing: CURVA});
+        dia._animacao = animacao;
+        animacao.onfinish = () => { dia._animacao = null; if (dia.dataset.aberto !== 'sim') dia.open = false; };
+    };
+    dias.forEach(dia => {
+        // O name dos details fecharia os outros sem animação: quem cuida disso é o script.
+        dia.removeAttribute('name');
+        dia.querySelector('summary').addEventListener('click', evento => {
+            evento.preventDefault();
+            const abrir = dia.dataset.aberto !== 'sim';
+            if (abrir) dias.forEach(outro => {
+                if (outro !== dia && outro.dataset.aberto === 'sim') { outro.dataset.aberto = 'nao'; animar(outro, false); }
+            });
+            dia.dataset.aberto = abrir ? 'sim' : 'nao';
+            animar(dia, abrir);
+        });
     });
-});
+})();
 
 // Próxima viagem: contagem, aviso 10 minutos antes e botão de iniciar no horário.
 (() => {

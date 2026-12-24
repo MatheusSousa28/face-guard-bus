@@ -88,7 +88,8 @@ def iniciar_rota(request):
     try:
         with transaction.atomic():
             motorista = Motorista.objects.select_for_update().get(pk=request.user.motorista.pk)
-            viagem = Viagem.objects.select_for_update().filter(
+            # of=('self',): no PostgreSQL, travar com junção opcional (LEFT JOIN) dá erro.
+            viagem = Viagem.objects.select_for_update(of=('self',)).filter(
                 Viagem.do_motorista(motorista),
                 pk=viagem_id,
                 programacao__ativa=True,
@@ -2727,7 +2728,7 @@ def alterar_status_programacao(request, programacao_id):
         return redirect('home')
     with transaction.atomic():
         programacao = get_object_or_404(
-            ProgramacaoTransporte.objects.select_for_update().select_related(
+            ProgramacaoTransporte.objects.select_for_update(of=('self',)).select_related(
                 'veiculo', 'motorista', 'rota',
             ),
             pk=programacao_id,
@@ -2817,7 +2818,7 @@ def justificar_ocorrencia_transporte(request, ocorrencia_id):
     if not justificativa or len(justificativa) > 500:
         return JsonResponse({'erro': 'Informe uma justificativa de até 500 caracteres.'}, status=400)
     with transaction.atomic():
-        ocorrencia = OcorrenciaTransporte.objects.select_for_update().filter(
+        ocorrencia = OcorrenciaTransporte.objects.select_for_update(of=('self',)).filter(
             Q(viagem__motorista=request.user.motorista)
             | Q(viagem__motorista__isnull=True, viagem__programacao__motorista=request.user.motorista),
             pk=ocorrencia_id,

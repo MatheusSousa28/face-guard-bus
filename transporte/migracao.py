@@ -139,8 +139,8 @@ def _texto_programacao(programacao):
 @transaction.atomic
 def executar_migracao(origem, destino):
     """Move as reservas que cabem no destino e avisa as famílias. Devolve o plano executado."""
-    origem = ProgramacaoTransporte.objects.select_for_update().select_related('rota').get(pk=origem.pk)
-    destino = ProgramacaoTransporte.objects.select_for_update().select_related('rota', 'veiculo').get(pk=destino.pk)
+    origem = ProgramacaoTransporte.objects.select_for_update(of=('self',)).select_related('rota').get(pk=origem.pk)
+    destino = ProgramacaoTransporte.objects.select_for_update(of=('self',)).select_related('rota', 'veiculo').get(pk=destino.pk)
     if not destinos_compativeis(origem).filter(pk=destino.pk).exists():
         raise ValidationError('A programação escolhida não pode receber estes alunos.')
     Veiculo.objects.select_for_update().get(pk=destino.veiculo_id)

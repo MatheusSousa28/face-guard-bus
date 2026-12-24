@@ -1,7 +1,7 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 import json
 import base64
-from datetime import timedelta
+from datetime import time, timedelta
 from io import StringIO
 from unittest.mock import patch
 
@@ -1076,6 +1076,14 @@ class InicioPeloMotoristaTests(TransporteFluxosTests.__base__):
     @classmethod
     def setUpTestData(cls):
         TransporteFluxosTests.setUpTestData.__func__(cls)
+
+    def setUp(self):
+        # Relógio fixo às 10h: perto da meia-noite, "daqui a 40 minutos" cairia no dia seguinte.
+        from unittest import mock
+        agora = timezone.make_aware(timezone.datetime.combine(timezone.localdate(), time(10, 0)))
+        relogio = mock.patch('django.utils.timezone.now', return_value=agora)
+        relogio.start()
+        self.addCleanup(relogio.stop)
 
     def test_aviso_dez_minutos_antes_e_botao_no_horario(self):
         from usuarios.models import Notificacao
