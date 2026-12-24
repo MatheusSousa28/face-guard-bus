@@ -17,7 +17,7 @@ e o andamento das viagens dele interrompidas por falta de GPS.
 
 import unicodedata
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 from django.db import IntegrityError, transaction
@@ -232,6 +232,7 @@ def _desejadas_do_responsavel(responsavel, agora):
             }
 
     yield from _ocorrencias_da_familia(responsavel, agora)
+    yield from _desvios_da_familia(responsavel, agora)
 
 
 # Ocorrências com um aluno, contadas à família na linguagem dela.
@@ -283,11 +284,80 @@ def _ocorrencias_da_familia(responsavel, agora):
         }
 
 
+def _filhos_a_bordo(rota, responsavel, momento):
+    """Nomes dos filhos que estavam no ônibus naquele momento (último evento de cada um)."""
+    ultimo = {}
+    for aluno_id, nome, tipo in Evento.objects.filter(
+        rota=rota, aluno__responsavel=responsavel, data_hora__lte=momento,
+    ).order_by('data_hora', 'pk').values_list('aluno_id', 'aluno__nome', 'tipo'):
+        ultimo[aluno_id] = (nome, tipo)
+    return [nome for nome, tipo in ultimo.values() if tipo == 'embarque']
+
+
+def _desvios_da_familia(responsavel, agora):
+    """Desvio de rota com algum filho a bordo: a família precisa saber."""
+    usuario_id = responsavel.usuario_id
+    ocorrencias = list(OcorrenciaTransporte.objects.filter(
+        tipo=OcorrenciaTransporte.TIPO_DESVIO, criada_em__gte=agora - RETENCAO,
+        viagem__execucao__eventos__aluno__responsavel=responsavel,
+    ).distinct().select_related('viagem__programacao__veiculo', 'viagem__veiculo', 'viagem__execucao'))
+    mapa = reverse('mapa_unificado')
+    for ocorrencia in ocorrencias:
+        rota = ocorrencia.viagem.execucao
+        filhos = _filhos_a_bordo(rota, responsavel, ocorrencia.criada_em)
+        if not filhos:
+            continue
+        veiculo = ocorrencia.viagem.veiculo_efetivo
+        partes = [f'Ônibus {veiculo.placa}, {_quando(ocorrencia.criada_em)}. O ônibus saiu do trajeto previsto.']
+        if ocorrencia.justificativa:
+            partes.append(f'Motorista: {ocorrencia.justificativa}')
+        yield {
+            'chave': f'ocorrencia:{ocorrencia.pk}:responsavel:{usuario_id}', 'destinatario_id': usuario_id,
+            'categoria': 'ocorrencias', 'nivel': 'importante',
+            'titulo': f'Desvio de rota com {" e ".join(filhos)} a bordo',
+            'mensagem': ' '.join(partes),
+            'url': f'{mapa}?contexto={"ativas" if rota.ativa else "historico"}&rota={rota.pk}',
+            'requer_acao': False, 'criada_em': ocorrencia.criada_em, 'resolvida_em': None, 'lida': False,
+        }
+
+
 def ocorrencias_do_motorista(motorista):
     """Ocorrências das viagens que o motorista conduziu (ou que eram dele na programação)."""
     return OcorrenciaTransporte.objects.filter(
         Q(viagem__motorista=motorista) | Q(viagem__motorista__isnull=True, viagem__programacao__motorista=motorista),
     )
+
+
+def _avisos_de_saida(motorista, agora):
+    """Aviso de que a viagem programada vai começar, a partir de 10 minutos antes da saída.
+
+    O aviso fica no histórico; enquanto a viagem não começa ele segue pendente de ação.
+    """
+    from transporte.models import Viagem
+    from transporte.services import AVISO_ANTES_DA_SAIDA
+    local = timezone.localtime(agora)
+    viagens = Viagem.objects.filter(
+        Viagem.do_motorista(motorista), data=local.date(),
+        status__in=[Viagem.STATUS_PROGRAMADA, Viagem.STATUS_EM_ANDAMENTO, Viagem.STATUS_CONCLUIDA],
+    ).select_related('programacao__rota', 'programacao__veiculo', 'veiculo')
+    for viagem in viagens:
+        saida = timezone.make_aware(datetime.combine(viagem.data, viagem.horario_saida))
+        aviso = saida - AVISO_ANTES_DA_SAIDA
+        if agora < aviso:
+            continue
+        pendente = viagem.status == Viagem.STATUS_PROGRAMADA
+        yield {
+            'chave': f'saida:{viagem.pk}:motorista:{motorista.usuario_id}',
+            'destinatario_id': motorista.usuario_id,
+            'categoria': 'viagens', 'nivel': 'importante',
+            'titulo': f'Sua viagem começa às {viagem.horario_saida:%H:%M}',
+            'mensagem': (
+                f'{viagem.programacao.rota.nome}, ônibus {viagem.veiculo_efetivo.placa}. '
+                'Fique pronto: o botão Iniciar rota aparece na tela inicial no horário da saída.'
+            ),
+            'url': reverse('home'), 'requer_acao': pendente,
+            'criada_em': aviso, 'resolvida_em': None if pendente else saida, 'lida': False,
+        }
 
 
 def _desejadas_do_motorista(motorista, agora):
@@ -310,6 +380,23 @@ def _desejadas_do_motorista(motorista, agora):
             ),
             'url': f'{tela}?foco={ocorrencia.pk}', 'requer_acao': True,
             'criada_em': ocorrencia.criada_em, 'resolvida_em': ocorrencia.justificada_em, 'lida': False,
+        }
+
+    yield from _avisos_de_saida(motorista, agora)
+
+    # Viagens que o sistema encerrou ao ver o ônibus vazio e parado no destino.
+    for rota in Rota.objects.filter(
+        motorista=motorista, encerrada_automaticamente=True, fim__gte=limite,
+    ).select_related('veiculo', 'viagem__programacao__rota'):
+        linha = rota.viagem.programacao.rota.nome if rota.viagem_id else ''
+        yield {
+            'chave': f'encerrada:{rota.pk}:motorista:{usuario_id}', 'destinatario_id': usuario_id,
+            'categoria': 'viagens', 'nivel': 'informativo',
+            'titulo': f'Viagem #{rota.pk} encerrada ao chegar ao destino',
+            'mensagem': ' · '.join(filter(None, [linha, rota.veiculo.placa if rota.veiculo_id else '', _quando(rota.fim)]))
+                        + '. O ônibus estava vazio e parado no destino.',
+            'url': reverse('home'), 'requer_acao': False,
+            'criada_em': rota.fim, 'resolvida_em': None, 'lida': False,
         }
 
     rotas = Rota.objects.filter(motorista=motorista, interrompida=True).filter(

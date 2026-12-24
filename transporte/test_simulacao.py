@@ -325,8 +325,15 @@ class ApresentacaoTests(TestCase):
         filho = Aluno.objects.get(nome=feito['filho'])
         # As linhas dele passam a outro motorista; as antigas ficam inativas, com o histórico dele.
         self.assertEqual(feito['linhas_passadas'], len(antigas))
-        self.assertFalse(ProgramacaoTransporte.objects.filter(motorista=self.motorista, ativa=True).exists())
         self.assertFalse(ProgramacaoTransporte.objects.filter(pk__in=[p.pk for p in antigas], ativa=True).exists())
+        # No lugar delas, uma escala própria dele, que a simulação não dirige e não cruza com nada.
+        from transporte.services import programacao_em_conflito
+        escala = ProgramacaoTransporte.objects.filter(motorista=self.motorista, ativa=True)
+        self.assertEqual(feito['escala'], escala.count())
+        self.assertGreaterEqual(escala.count(), 3)
+        self.assertTrue(all(programacao_em_conflito(p) is None for p in escala))
+        self.assertFalse(set(escala) & set(simulacao.programacoes_demo()))
+        self.assertEqual(apresentacao.escalar_motorista(self.agora), 0)
         programacoes = apresentacao._programacoes(self.motorista)
         self.assertEqual(len(programacoes), len(antigas))
         self.assertTrue(all(p.motorista_id != self.motorista.pk for p in programacoes))

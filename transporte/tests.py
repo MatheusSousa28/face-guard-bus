@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
-from transporte.models import Localizacao, Rota, Veiculo
+from transporte.models import Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo, Viagem
 from usuarios.monitoramento import tempo_decorrido_pt
 from usuarios.models import Instituicao, Motorista, Responsavel
 
@@ -81,6 +81,22 @@ class TransporteFluxosTests(TestCase):
     def revisoes(self, **parametros):
         return self.client.get(reverse('api_revisoes'), parametros).json()
 
+    def viagem_de_agora(self, veiculo=None):
+        """Viagem programada para o motorista, com saída há um minuto: o botão já apareceu."""
+        veiculo = veiculo or self.veiculo
+        rota = RotaPlanejada.objects.create(nome=f'Linha {veiculo.placa}', sentido='ida')
+        for ordem in (1, 2, 3):
+            ParadaRota.objects.create(rota=rota, nome=f'Ponto {ordem}', ordem=ordem,
+                                      latitude=-15.80 + ordem * 0.01, longitude=-47.90)
+        saida = timezone.localtime() - timedelta(minutes=1)
+        programacao = ProgramacaoTransporte.objects.create(
+            veiculo=veiculo, rota=rota, motorista=self.motorista, turno='manha',
+            horario_saida=saida.time().replace(microsecond=0), duracao_minutos=30,
+            dias_semana=[saida.weekday()],
+        )
+        return Viagem.objects.create(programacao=programacao, data=saida.date(),
+                                     horario_saida=programacao.horario_saida)
+
     def criar_rota(self):
         return Rota.objects.create(
             veiculo=self.veiculo,
@@ -100,23 +116,44 @@ class TransporteFluxosTests(TestCase):
         self.assertRedirects(response, reverse('home'))
         self.assertTrue(rota.ativa)
 
-    def test_motorista_inicia_rota_com_veiculo_autorizado(self):
+    def test_motorista_inicia_a_viagem_programada(self):
+        viagem = self.viagem_de_agora()
+        self.client.force_login(self.motorista_usuario)
+
+        response = self.client.post(reverse('iniciar_rota'), {'viagem_id': viagem.pk})
+
+        self.assertRedirects(response, reverse('home'))
+        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
+        self.assertEqual((rota.veiculo, rota.viagem), (self.veiculo, viagem))
+        self.assertIsNotNone(rota.inicio)
+
+    def test_motorista_nao_inicia_viagem_escolhendo_so_o_onibus(self):
         self.client.force_login(self.motorista_usuario)
 
         response = self.client.post(reverse('iniciar_rota'), {'veiculo_id': self.veiculo.id})
 
         self.assertRedirects(response, reverse('home'))
-        rota = Rota.objects.get(motorista=self.motorista, ativa=True)
-        self.assertEqual(rota.veiculo, self.veiculo)
-        self.assertIsNotNone(rota.inicio)
+        self.assertFalse(Rota.objects.filter(motorista=self.motorista).exists())
+
+    def test_botao_de_iniciar_so_vale_a_partir_da_saida(self):
+        viagem = self.viagem_de_agora()
+        Viagem.objects.filter(pk=viagem.pk).update(
+            horario_saida=(timezone.localtime() + timedelta(minutes=8)).time().replace(microsecond=0),
+        )
+        self.client.force_login(self.motorista_usuario)
+
+        self.client.post(reverse('iniciar_rota'), {'viagem_id': viagem.pk})
+
+        self.assertFalse(Rota.objects.filter(motorista=self.motorista).exists())
 
     def test_motorista_nao_pode_iniciar_veiculo_nao_autorizado(self):
         outro_veiculo = Veiculo.objects.create(
             modelo='Van não autorizada', capacidade=8, placa='ZZZ1111', cor='Prata',
         )
+        viagem = self.viagem_de_agora(outro_veiculo)
         self.client.force_login(self.motorista_usuario)
 
-        response = self.client.post(reverse('iniciar_rota'), {'veiculo_id': outro_veiculo.id})
+        response = self.client.post(reverse('iniciar_rota'), {'viagem_id': viagem.pk})
 
         self.assertRedirects(response, reverse('home'))
         self.assertFalse(Rota.objects.filter(motorista=self.motorista, ativa=True).exists())
@@ -152,7 +189,7 @@ class TransporteFluxosTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Ativar câmera')
         self.assertContains(response, 'Capturar embarque/desembarque')
-        self.assertContains(response, 'setInterval(enviarLocalizacao, 3000)')
+        self.assertContains(response, 'intervalo = setInterval(enviar, 3000)')
         self.assertContains(response, 'maximumAge: 0')
 
     def test_camera_fica_so_dentro_da_viagem_em_andamento(self):
@@ -724,9 +761,10 @@ class TransporteFluxosTests(TestCase):
     def test_iniciar_rota_libera_rota_fantasma_sem_alunos_a_bordo(self):
         rota_antiga = self.criar_rota()
         Rota.objects.filter(pk=rota_antiga.pk).update(inicio=timezone.now() - timedelta(minutes=16))
+        viagem = self.viagem_de_agora()
         self.client.force_login(self.motorista_usuario)
 
-        response = self.client.post(reverse('iniciar_rota'), {'veiculo_id': self.veiculo.id})
+        response = self.client.post(reverse('iniciar_rota'), {'viagem_id': viagem.pk})
 
         rota_antiga.refresh_from_db()
         self.assertRedirects(response, reverse('home'))
@@ -1030,3 +1068,175 @@ class TransporteFluxosTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.json()['rota'])
+
+
+class InicioPeloMotoristaTests(TransporteFluxosTests.__base__):
+    """O motorista só inicia o que foi programado, no horário, e é avisado 10 minutos antes."""
+
+    @classmethod
+    def setUpTestData(cls):
+        TransporteFluxosTests.setUpTestData.__func__(cls)
+
+    def test_aviso_dez_minutos_antes_e_botao_no_horario(self):
+        from usuarios.models import Notificacao
+        from usuarios.notificacoes import sincronizar
+        viagem = TransporteFluxosTests.viagem_de_agora(self)
+        saida = timezone.localtime() + timedelta(minutes=8)
+        Viagem.objects.filter(pk=viagem.pk).update(horario_saida=saida.time().replace(second=0, microsecond=0))
+        self.client.force_login(self.motorista_usuario)
+
+        pagina = self.client.get(reverse('home'))
+        self.assertContains(pagina, 'Prepare-se')
+        self.assertNotContains(pagina, 'name="viagem_id"')
+        self.assertNotContains(pagina, 'veiculo_id')
+        sincronizar(self.motorista_usuario)
+        aviso = Notificacao.objects.get(chave=f'saida:{viagem.pk}:motorista:{self.motorista_usuario.pk}')
+        self.assertTrue(aviso.requer_acao)
+
+        Viagem.objects.filter(pk=viagem.pk).update(
+            horario_saida=(timezone.localtime() - timedelta(minutes=1)).time().replace(microsecond=0),
+        )
+        pagina = self.client.get(reverse('home'))
+        self.assertContains(pagina, 'Iniciar rota')
+        self.assertContains(pagina, f'name="viagem_id" value="{viagem.pk}"')
+
+    def test_sem_aviso_quando_falta_mais_de_dez_minutos(self):
+        from usuarios.models import Notificacao
+        from usuarios.notificacoes import sincronizar
+        viagem = TransporteFluxosTests.viagem_de_agora(self)
+        Viagem.objects.filter(pk=viagem.pk).update(
+            horario_saida=(timezone.localtime() + timedelta(minutes=40)).time().replace(microsecond=0),
+        )
+        sincronizar(self.motorista_usuario)
+        self.assertFalse(Notificacao.objects.filter(chave__startswith=f'saida:{viagem.pk}:').exists())
+        self.client.force_login(self.motorista_usuario)
+        self.assertContains(self.client.get(reverse('home')), 'Próxima viagem')
+
+
+class GpsEmTodasAsTelasTests(TransporteFluxosTests.__base__):
+    """O GPS do motorista em viagem vai em qualquer tela do perfil dele, não só na catraca."""
+
+    @classmethod
+    def setUpTestData(cls):
+        TransporteFluxosTests.setUpTestData.__func__(cls)
+
+    def test_envio_do_gps_em_qualquer_tela_so_durante_a_viagem(self):
+        self.client.force_login(self.motorista_usuario)
+        telas = [reverse('home'), reverse('escala_motoristas'), reverse('notificacoes'), reverse('ocorrencias_motorista')]
+        for tela in telas:
+            self.assertNotContains(self.client.get(tela), 'id="gps-selo"')
+        viagem = TransporteFluxosTests.viagem_de_agora(self)
+        Rota.objects.create(veiculo=viagem.programacao.veiculo, motorista=self.motorista_usuario.motorista,
+                            viagem=viagem, inicio=timezone.now(), ativa=True)
+        for tela in telas:
+            pagina = self.client.get(tela)
+            self.assertContains(pagina, reverse('api_gps'), msg_prefix=tela)
+            self.assertContains(pagina, 'id="gps-selo"', count=1, msg_prefix=tela)
+
+
+class EventosNoMapaTests(TransporteFluxosTests.__base__):
+    """Embarque ou desembarque novo muda a versão: o mapa recarrega a viagem na hora."""
+
+    @classmethod
+    def setUpTestData(cls):
+        TransporteFluxosTests.setUpTestData.__func__(cls)
+
+    def test_versao_dos_eventos_muda_com_o_desembarque(self):
+        from monitoramento.models import Evento
+        viagem = TransporteFluxosTests.viagem_de_agora(self)
+        rota = Rota.objects.create(veiculo=viagem.programacao.veiculo, motorista=self.motorista_usuario.motorista,
+                                   viagem=viagem, inicio=timezone.now(), ativa=True)
+        self.client.force_login(self.instituicao_usuario)
+        url = reverse('api_posicao_rota', args=[rota.pk])
+        detalhes = self.client.get(reverse('api_mapa_unificado'), {'parte': 'rota', 'rota': rota.pk}).json()
+        antes = self.client.get(url).json()['eventos_versao']
+        self.assertEqual(detalhes['rota']['eventos_versao'], antes)
+        Evento.objects.create(rota=rota, aluno=self.aluno, tipo='desembarque', autorizado=True)
+        self.assertNotEqual(self.client.get(url).json()['eventos_versao'], antes)
+
+
+class EncerramentoNoDestinoTests(TransporteFluxosTests.__base__):
+    """Encerra sozinho com o ônibus vazio e parado no destino; longe dele, só com o motivo."""
+
+    DESTINO = (-15.77, -47.90)  # último ponto de viagem_de_agora
+    ORIGEM = (-15.79, -47.90)
+
+    @classmethod
+    def setUpTestData(cls):
+        TransporteFluxosTests.setUpTestData.__func__(cls)
+
+    def setUp(self):
+        self.viagem = TransporteFluxosTests.viagem_de_agora(self)
+        self.rota = Rota.objects.create(veiculo=self.veiculo, motorista=self.motorista, viagem=self.viagem,
+                                        inicio=timezone.now() - timedelta(minutes=20), ativa=True)
+        self.client.force_login(self.motorista_usuario)
+
+    def posicao(self, lugar, minutos_atras):
+        ponto = Localizacao.objects.create(rota=self.rota, latitude=lugar[0], longitude=lugar[1], do_aparelho=True)
+        Localizacao.objects.filter(pk=ponto.pk).update(timestamp=timezone.now() - timedelta(minutes=minutos_atras))
+
+    def enviar_gps(self, lugar):
+        return self.client.post(reverse('api_gps'), json.dumps({'latitude': lugar[0], 'longitude': lugar[1]}),
+                                content_type='application/json').json()
+
+    def test_encerra_sozinho_depois_de_dois_minutos_no_destino(self):
+        from usuarios.models import Notificacao
+        from usuarios.notificacoes import sincronizar
+        self.posicao(self.ORIGEM, 10)
+        self.posicao(self.DESTINO, 3)
+        resposta = self.enviar_gps(self.DESTINO)
+        self.assertEqual(resposta['status'], 'encerrada')
+        self.rota.refresh_from_db()
+        self.assertFalse(self.rota.ativa)
+        self.assertTrue(self.rota.encerrada_automaticamente)
+        self.assertEqual(Viagem.objects.get(pk=self.viagem.pk).status, Viagem.STATUS_CONCLUIDA)
+        sincronizar(self.motorista_usuario)
+        self.assertTrue(Notificacao.objects.filter(chave=f'encerrada:{self.rota.pk}:motorista:{self.motorista_usuario.pk}').exists())
+
+    def test_nao_encerra_recem_chegado_com_aluno_ou_sem_ter_saido_do_destino(self):
+        self.posicao(self.ORIGEM, 10)
+        self.assertEqual(self.enviar_gps(self.DESTINO)['status'], 'sucesso')  # acabou de chegar
+        self.posicao(self.DESTINO, 3)
+        Evento.objects.create(rota=self.rota, aluno=self.aluno, tipo='embarque', autorizado=True)
+        self.assertEqual(self.enviar_gps(self.DESTINO)['status'], 'sucesso')  # aluno a bordo
+        Evento.objects.filter(rota=self.rota).delete()
+        Localizacao.objects.filter(rota=self.rota).exclude(latitude=self.DESTINO[0]).delete()
+        self.assertEqual(self.enviar_gps(self.DESTINO)['status'], 'sucesso')  # nunca saiu de perto
+        self.assertTrue(Rota.objects.get(pk=self.rota.pk).ativa)
+
+    def test_sem_sinal_no_destino_e_vazio_encerra_em_vez_de_interromper(self):
+        from transporte.services import processar_rotas_sem_gps
+        self.posicao(self.ORIGEM, 40)
+        self.posicao(self.DESTINO, 20)
+        processar_rotas_sem_gps()
+        self.rota.refresh_from_db()
+        self.assertEqual((self.rota.ativa, self.rota.interrompida, self.rota.encerrada_automaticamente), (False, False, True))
+
+    def test_longe_do_destino_encerra_so_com_o_motivo(self):
+        from monitoramento.models import OcorrenciaTransporte
+        self.posicao(self.ORIGEM, 1)
+        self.assertContains(self.client.get(reverse('home')), 'name="motivo"')
+        resposta = self.client.post(reverse('finalizar_rota'))
+        self.assertRedirects(resposta, f"{reverse('home')}?encerrar=motivo", fetch_redirect_response=False)
+        self.assertTrue(Rota.objects.get(pk=self.rota.pk).ativa)
+        self.client.post(reverse('finalizar_rota'), {'motivo': 'O ônibus quebrou; os alunos seguiram em outro.'})
+        self.assertFalse(Rota.objects.get(pk=self.rota.pk).ativa)
+        ocorrencia = OcorrenciaTransporte.objects.get(viagem=self.viagem, tipo=OcorrenciaTransporte.TIPO_ENCERRADA_FORA)
+        self.assertIn('quebrou', ocorrencia.justificativa)
+        self.assertTrue(ocorrencia.alerta_instituicao)
+
+    def test_no_destino_encerra_sem_pedir_motivo(self):
+        from monitoramento.models import OcorrenciaTransporte
+        self.posicao(self.DESTINO, 0)
+        self.assertNotContains(self.client.get(reverse('home')), 'name="motivo"')
+        self.client.post(reverse('finalizar_rota'))
+        self.assertFalse(Rota.objects.get(pk=self.rota.pk).ativa)
+        self.assertFalse(OcorrenciaTransporte.objects.filter(viagem=self.viagem).exists())
+
+    def test_tela_inicial_do_motorista_muda_de_versao_quando_a_instituicao_cancela(self):
+        Rota.objects.filter(pk=self.rota.pk).update(ativa=False, fim=timezone.now())
+        outra = TransporteFluxosTests.viagem_de_agora(self)
+        antes = self.client.get(reverse('api_versao_inicio')).json()['versao']
+        self.assertContains(self.client.get(reverse('home')), antes)
+        Viagem.objects.filter(pk=outra.pk).update(status=Viagem.STATUS_CANCELADA, motivo_cancelamento='Chuva')
+        self.assertNotEqual(self.client.get(reverse('api_versao_inicio')).json()['versao'], antes)

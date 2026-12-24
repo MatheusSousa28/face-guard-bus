@@ -14,8 +14,8 @@ DIAS_LONGOS = ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Dom
 MESES = ('janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
          'setembro', 'outubro', 'novembro', 'dezembro')
 # Até onde a escala navega, contado a partir da semana atual.
-SEMANAS_ANTES = 8
-SEMANAS_DEPOIS = 8
+SEMANAS_ANTES = 4
+SEMANAS_DEPOIS = 4
 TURNOS_ESCALA = (('manha', 'Manhã'), ('tarde', 'Tarde'), ('noite', 'Noite'))
 
 
@@ -64,7 +64,7 @@ def _situacao(viagem, agora):
         return 'Não realizada', 'perdida'
     if viagem.alterada:
         return 'Alterada', 'alterada'
-    return '', 'programada'
+    return 'Programada', 'programada'
 
 
 def _item(viagem, agora):
@@ -87,6 +87,8 @@ def _item(viagem, agora):
         'situacao': situacao,
         'tom': tom,
         'motivo': viagem.motivo_alteracao if viagem.alterada else '',
+        'momento': ('hoje' if viagem.data == timezone.localdate(agora)
+                    else 'passada' if viagem.data < timezone.localdate(agora) else 'futura'),
         'ativa': viagem.status != Viagem.STATUS_CANCELADA,
     }
 
@@ -159,13 +161,9 @@ def montar_escala(segunda, motorista=None, agora=None):
             celula['dia'] = dia
     total_minutos = sum(linha['minutos'] for linha in linhas)
     escalados = [linha for linha in linhas if linha['viagens']]
-    atual = inicio_da_semana(hoje)
     return {
         'semana': segunda,
-        'rotulo': rotulo_da_semana(segunda),
-        'e_atual': segunda == atual,
-        'anterior': segunda - timedelta(weeks=1) if segunda > atual - timedelta(weeks=SEMANAS_ANTES) else None,
-        'proxima': segunda + timedelta(weeks=1) if segunda < atual + timedelta(weeks=SEMANAS_DEPOIS) else None,
+        **navegacao_da_semana(segunda, hoje),
         'dias': cabecalho,
         'indice_hoje': next((indice for indice, dia in enumerate(cabecalho) if dia['hoje']), 0),
         'linhas': linhas,
@@ -184,9 +182,14 @@ def montar_escala(segunda, motorista=None, agora=None):
 def navegacao_da_semana(segunda, hoje=None):
     """Rótulo e semanas vizinhas, dentro do intervalo navegável."""
     atual = inicio_da_semana(hoje or timezone.localdate())
+    distancia = (segunda - atual).days // 7
     return {
         'rotulo': rotulo_da_semana(segunda),
         'e_atual': segunda == atual,
+        # Selo ao lado das datas: só para a semana atual e as vizinhas.
+        'selo': {0: 'Semana atual', -1: 'Semana passada', 1: 'Semana que vem'}.get(distancia, ''),
+        'limite_antes': SEMANAS_ANTES,
+        'limite_depois': SEMANAS_DEPOIS,
         'anterior': segunda - timedelta(weeks=1) if segunda > atual - timedelta(weeks=SEMANAS_ANTES) else None,
         'proxima': segunda + timedelta(weeks=1) if segunda < atual + timedelta(weeks=SEMANAS_DEPOIS) else None,
     }

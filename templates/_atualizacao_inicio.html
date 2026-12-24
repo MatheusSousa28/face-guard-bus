@@ -1,0 +1,30 @@
+{# Recarrega a tela inicial quando o que ela mostra muda (ver usuarios/atualizacao.py). #}
+{# Confere a cada 15 s com a aba visível, e na hora em que a pessoa volta para a aba. #}
+<script>
+(() => {
+    const versao = '{{ versao_inicio|escapejs }}';
+    if (!versao) return;
+    let conferindo = false;
+    const ocupado = () => {
+        const ativo = document.activeElement;
+        return (ativo && ativo.matches('input, textarea, select, [contenteditable="true"]'))
+            || document.querySelector('.swal2-container, [role="dialog"]:not([hidden]):not(.hidden)');
+    };
+    const conferir = async () => {
+        if (conferindo || document.hidden) return;
+        conferindo = true;
+        try {
+            const resposta = await fetch('{% url "api_versao_inicio" %}', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const dados = await resposta.json();
+            if (dados.versao && dados.versao !== versao && !ocupado()) {
+                window.faceguardLiberarSaida?.();
+                location.reload();
+                return;
+            }
+        } catch (_) {}
+        conferindo = false;
+    };
+    setInterval(conferir, 15000);
+    document.addEventListener('visibilitychange', conferir);
+})();
+</script>

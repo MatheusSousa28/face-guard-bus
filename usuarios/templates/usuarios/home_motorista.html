@@ -5,7 +5,7 @@
     <header>
         <p class="text-xs font-bold uppercase tracking-wider text-blue-700">Painel do motorista</p>
         <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Olá, {{ user.first_name|default:'motorista' }}</h1>
-        <p class="mt-1 text-sm text-gray-600">{% if rota_ativa %}Você está em viagem. Dirija com atenção.{% else %}Escolha a viagem de hoje para começar.{% endif %}</p>
+        <p class="mt-1 text-sm text-gray-600">{% if rota_ativa %}Você está em viagem. Dirija com atenção.{% else %}{% if proxima %}Suas viagens são programadas pela instituição. Inicie cada uma no horário.{% else %}Confira a sua escala dos próximos dias.{% endif %}{% endif %}</p>
     </header>
 
     {% if ocorrencias_pendentes %}
@@ -53,98 +53,25 @@
                     <div class="min-w-0 flex-1"><p data-gps-texto class="font-semibold">Pedindo acesso à localização do aparelho…</p><p data-gps-ajuda class="mt-1 hidden text-xs"></p>
                         <button type="button" data-gps-tentar class="mt-2.5 hidden w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-bold text-rose-800 shadow-sm ring-1 ring-rose-300 hover:bg-rose-50 sm:w-auto"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pin"/></svg>Permitir localização</button></div>
                 </div>
-                <form action="{% url 'finalizar_rota' %}" method="POST">
+                <form action="{% url 'finalizar_rota' %}" method="POST" class="space-y-3">
                     {% csrf_token %}
+                    {% if encerrar_com_motivo %}
+                    {# Longe do destino: encerrar é possível, mas com o motivo, que vai para a instituição. #}
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <label for="motivo-encerramento" class="flex items-center gap-2 text-sm font-bold text-amber-950"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>Você está longe do destino. Por que vai encerrar aqui?</label>
+                        <textarea id="motivo-encerramento" name="motivo" rows="2" required minlength="5" maxlength="500" placeholder="Ex.: o ônibus quebrou e os alunos foram levados por outro veículo." class="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200"></textarea>
+                        <p class="mt-1 text-xs text-amber-900">A instituição recebe o motivo como ocorrência. Ao chegar ao destino com o ônibus vazio, a viagem se encerra sozinha.</p>
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-gray-500">Ao chegar ao destino com o ônibus vazio, a viagem se encerra sozinha depois de 2 minutos.</p>
+                    {% endif %}
                     <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-bold text-white shadow transition hover:bg-red-700 sm:w-auto"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-flag"/></svg>Encerrar viagem</button>
                 </form>
             </div>
         </section>
 
         {% include 'transporte/_catraca.html' %}
-
-        <script>
-            document.addEventListener('DOMContentLoaded', function() {
-                const caixa = document.getElementById('gps-status');
-                const texto = caixa.querySelector('[data-gps-texto]');
-                const ajuda = caixa.querySelector('[data-gps-ajuda]');
-                const tentar = caixa.querySelector('[data-gps-tentar]');
-                const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-                const TONS = {
-                    ok: 'bg-emerald-50 text-emerald-900', aviso: 'bg-amber-50 text-amber-900', erro: 'bg-rose-50 text-rose-900',
-                };
-                let enviando = false, intervaloGps = null, ultimoEnvio = 0;
-
-                function mostrar(tom, mensagem, dica = '', botao = false) {
-                    caixa.className = `flex items-start gap-2 rounded-xl p-3 text-sm ${TONS[tom]}`;
-                    texto.textContent = mensagem;
-                    ajuda.textContent = dica;
-                    ajuda.classList.toggle('hidden', !dica);
-                    tentar.classList.toggle('hidden', !botao);
-                    tentar.classList.toggle('inline-flex', botao);
-                }
-                function parar() { clearInterval(intervaloGps); intervaloGps = null; }
-                function iniciar() {
-                    if (intervaloGps) return;
-                    enviarLocalizacao();
-                    intervaloGps = setInterval(enviarLocalizacao, 3000);
-                }
-
-                // Sem estas condições o navegador nem chega a pedir a localização.
-                if (!('geolocation' in navigator)) {
-                    mostrar('erro', 'Este aparelho ou navegador não oferece localização.', 'Use o navegador do celular (Chrome ou Safari) para a posição do ônibus aparecer no mapa.');
-                    return;
-                }
-                if (!window.isSecureContext) {
-                    mostrar('erro', 'A localização só funciona em endereço seguro (https).', 'Abra o sistema pelo endereço com https.');
-                    return;
-                }
-
-                function enviarLocalizacao() {
-                    if (enviando) return;
-                    enviando = true;
-                    navigator.geolocation.getCurrentPosition(async function(position) {
-                        try {
-                            const response = await fetch('{% url "api_gps" %}', {
-                                method: 'POST',
-                                headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
-                                body: JSON.stringify({latitude: position.coords.latitude, longitude: position.coords.longitude}),
-                            });
-                            const resultado = await response.json().catch(() => ({}));
-                            if (!response.ok) throw new Error(resultado.mensagem || 'O sistema não aceitou a localização.');
-                            ultimoEnvio = Date.now();
-                            const precisao = Math.round(position.coords.accuracy || 0);
-                            mostrar('ok', `GPS do aparelho enviado às ${new Date().toLocaleTimeString('pt-BR')}`, precisao ? `Precisão de cerca de ${precisao} m.` : '');
-                        } catch (error) {
-                            mostrar('erro', error.message || 'Sem conexão para enviar a localização.', 'O envio continua tentando a cada 3 segundos.');
-                        } finally {
-                            enviando = false;
-                        }
-                    }, function(error) {
-                        enviando = false;
-                        if (error.code === error.PERMISSION_DENIED) {
-                            parar();
-                            mostrar('erro', 'O acesso à localização foi negado.', 'Libere a localização para este site nas configurações do navegador (no cadeado ao lado do endereço) e toque em Permitir localização.', true);
-                        } else if (error.code === error.POSITION_UNAVAILABLE) {
-                            mostrar('aviso', 'Não foi possível descobrir a localização agora.', 'Confira se a localização (GPS) do celular está ligada.', !ultimoEnvio);
-                        } else {
-                            mostrar('aviso', 'O GPS está demorando para responder.', 'Tentando de novo…');
-                        }
-                    }, {enableHighAccuracy: true, timeout: 10000, maximumAge: 0});
-                }
-
-                tentar.addEventListener('click', () => { mostrar('aviso', 'Pedindo acesso à localização do aparelho…'); parar(); iniciar(); });
-                // Acompanha a permissão: se a pessoa liberar ou bloquear nas configurações, a tela reage.
-                navigator.permissions?.query({name: 'geolocation'}).then(permissao => {
-                    if (permissao.state === 'prompt') mostrar('aviso', 'Permita o acesso à localização para enviar a posição do ônibus.', 'O navegador vai perguntar: escolha Permitir.');
-                    permissao.onchange = () => {
-                        if (permissao.state === 'granted') { parar(); iniciar(); }
-                        else if (permissao.state === 'denied') { parar(); enviarLocalizacao(); }
-                    };
-                }).catch(() => {});
-                iniciar();
-                window.addEventListener('pagehide', parar, {once: true});
-            });
-        </script>
+        {# O GPS é enviado pelo _gps_motorista.html, incluído no base em todas as telas do motorista em viagem. #}
         {% endif %}
 
     {% else %}
@@ -153,142 +80,97 @@
             <div class="rounded-2xl border border-gray-200 border-b-4 border-b-emerald-600 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-gray-600">Concluídas hoje</p><p class="mt-1 text-2xl font-bold text-gray-900">{{ concluidas_hoje }}</p></div>
         </div>
 
-        <form action="{% url 'iniciar_rota' %}" id="form-iniciar-rota" method="POST" data-sem-aviso class="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-            {% csrf_token %}
-            <div>
-                <h2 class="font-display text-lg font-bold text-gray-900">Iniciar viagem</h2>
-                <p class="text-sm text-gray-600">Ao iniciar, o GPS do celular passa a enviar a posição do ônibus e a câmera de embarque é liberada.</p>
+        {% if proxima %}
+        {# Próxima viagem: o motorista só inicia o que a instituição programou, no horário. #}
+        <section aria-labelledby="proxima-titulo" data-proxima data-saida="{{ proxima.saida|date:'c' }}" data-aviso-em="{{ proxima.aviso_em|date:'c' }}" data-liberada-em="{{ proxima.liberada_em|date:'c' }}" data-linha="{{ proxima.programacao.rota.nome }}"
+            class="overflow-hidden rounded-2xl border shadow-sm {% if proxima.liberada %}border-emerald-300 bg-white ring-2 ring-emerald-200{% elif proxima.prestes %}border-amber-300 bg-amber-50{% else %}border-gray-200 bg-white{% endif %}">
+            <div class="flex items-center justify-between gap-3 px-4 py-3 sm:px-5 {% if proxima.liberada %}bg-emerald-600 text-white{% elif proxima.prestes %}bg-amber-100 text-amber-950{% else %}bg-slate-50 text-gray-800{% endif %}">
+                <h2 id="proxima-titulo" class="flex items-center gap-2 text-sm font-bold">
+                    <svg class="h-4 w-4" aria-hidden="true"><use href="#i-{% if proxima.liberada %}signal{% elif proxima.prestes %}alert{% else %}clock{% endif %}"/></svg>
+                    {% if proxima.liberada %}Hora de iniciar a viagem{% elif proxima.prestes %}Prepare-se: sua viagem vai começar{% else %}Próxima viagem{% endif %}
+                </h2>
+                <span class="text-sm font-bold tabular-nums" data-contagem aria-live="polite">{% if proxima.liberada %}{% if proxima.atraso %}{{ proxima.atraso }} min de atraso{% else %}Agora{% endif %}{% endif %}</span>
             </div>
-            {% if viagens_programadas %}
-            <fieldset>
-                <legend class="mb-2 text-sm font-bold text-gray-700">Viagens programadas para hoje</legend>
-                <div class="space-y-2">
-                    {% for viagem in viagens_programadas %}
-                    <label class="flex items-center gap-3 rounded-xl border border-gray-200 p-3 transition {% if viagem.liberada %}cursor-pointer hover:bg-slate-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 has-[:checked]:ring-1 has-[:checked]:ring-blue-600{% else %}cursor-not-allowed bg-slate-50{% endif %}">
-                        <input type="radio" name="viagem_id" value="{{ viagem.pk }}" required {% if not viagem.liberada %}disabled{% elif viagem.pk == primeira_liberada %}checked{% endif %} class="h-5 w-5 shrink-0 text-blue-600 disabled:opacity-40">
-                        <span class="w-14 shrink-0 text-center font-display text-xl font-bold {% if viagem.liberada %}text-gray-900{% else %}text-gray-400{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block break-words font-semibold {% if viagem.liberada %}text-gray-900{% else %}text-gray-600{% endif %}">{{ viagem.programacao.rota.nome }} <span class="font-normal text-gray-500">#{{ viagem.pk }}</span></span>
-                            <span class="block text-xs text-gray-600">{{ viagem.programacao.rota.get_sentido_display }} · {{ viagem.veiculo_efetivo.placa }} · {{ viagem.programacao.get_turno_display }}</span>
-                            {% if not viagem.liberada %}<span class="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-600 ring-1 ring-gray-200"><svg class="h-3 w-3" aria-hidden="true"><use href="#i-clock"/></svg>Pode iniciar a partir das {{ viagem.liberada_em|time:'H:i' }}</span>{% endif %}
-                        </span>
-                    </label>
-                    {% endfor %}
+            <div class="p-4 sm:p-5">
+                <div class="flex items-start gap-4">
+                    <div class="shrink-0 text-center">
+                        <p class="font-display text-4xl font-bold leading-none tabular-nums text-gray-900">{{ proxima.horario_saida|time:'H:i' }}</p>
+                        <p class="mt-1 text-xs font-semibold text-gray-500">saída · viagem #{{ proxima.pk }}</p>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="break-words font-bold leading-snug text-gray-900">{{ proxima.programacao.rota.nome }}</p>
+                        <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
+                            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full {% if proxima.programacao.rota.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %}" aria-hidden="true"></span>{{ proxima.programacao.rota.get_sentido_display }}</span>
+                            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-bus"/></svg>{{ proxima.veiculo_efetivo.placa }}</span>
+                            {% if proxima.alterada %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900" title="{{ proxima.motivo_alteracao }}">Alterada pela instituição</span>{% endif %}
+                        </p>
+                    </div>
                 </div>
-            </fieldset>
-            {% elif possui_programacao_transporte %}
-            <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Não há mais viagens programadas para você hoje. Em caso de imprevisto, a instituição pode cadastrar uma viagem extra.</p>
-            {% else %}
-            <div>
-                <label for="veiculo-inicio" class="mb-2 block text-sm font-bold text-gray-700">Veículo autorizado</label>
-                <select id="veiculo-inicio" name="veiculo_id" required class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3">
-                    <option value="" disabled selected>Escolha um ônibus ou van</option>
-                    {% for veiculo in veiculos %}
-                    <option value="{{ veiculo.id }}">{{ veiculo.modelo }} · Placa: {{ veiculo.placa }}</option>
-                    {% empty %}
-                    <option value="" disabled>Nenhum veículo vinculado ao seu perfil.</option>
-                    {% endfor %}
-                </select>
+                {% if proxima.liberada %}
+                <form action="{% url 'iniciar_rota' %}" id="form-iniciar-rota" method="POST" data-sem-aviso class="mt-4">
+                    {% csrf_token %}
+                    <input type="hidden" name="viagem_id" value="{{ proxima.pk }}">
+                    <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-4 text-lg font-bold text-white shadow-md transition hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">
+                        <svg class="h-5 w-5" aria-hidden="true"><use href="#i-signal"/></svg>
+                        Iniciar rota
+                    </button>
+                    <p class="mt-2 text-center text-xs text-gray-500">O GPS do celular passa a enviar a posição do ônibus e a câmera de embarque é liberada.</p>
+                </form>
+                {% else %}
+                <p class="mt-4 flex items-start gap-2 rounded-xl {% if proxima.prestes %}bg-white/70 text-amber-950{% else %}bg-slate-50 text-slate-700{% endif %} p-3 text-sm">
+                    <svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span>{% if proxima.prestes %}Vá para o ônibus e deixe esta tela aberta. O botão Iniciar rota aparece às {{ proxima.liberada_em|time:'H:i' }}.{% else %}Você recebe um aviso {{ aviso_minutos }} minutos antes, às {{ proxima.aviso_em|time:'H:i' }}. O botão Iniciar rota aparece no horário da saída.{% endif %}</span>
+                </p>
+                <button type="button" data-ativar-avisos hidden class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-800 transition hover:bg-blue-50">
+                    <svg class="h-4 w-4" aria-hidden="true"><use href="#i-bell"/></svg>Receber o aviso neste celular
+                </button>
+                {% endif %}
             </div>
+            {% if viagens_programadas|length > 1 %}
+            <p class="border-t border-gray-100 px-4 py-2.5 text-xs text-gray-600 sm:px-5">Depois desta, mais {{ viagens_programadas|length|add:'-1' }} viage{{ viagens_programadas|length|add:'-1'|pluralize:'m,ns' }} hoje. Veja na sua escala abaixo.</p>
             {% endif %}
-
-            {% if viagens_programadas and not alguma_liberada %}
-            <p class="flex items-start gap-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-700" data-proxima-liberacao="{{ proxima_liberacao|date:'c' }}"><svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"><use href="#i-clock"/></svg><span>O botão de iniciar aparece {{ antecedencia_minutos }} minutos antes da saída, às {{ proxima_liberacao|time:'H:i' }}. A tela se atualiza sozinha.</span></p>
-            {% endif %}
-            {% if alguma_liberada or not viagens_programadas and not possui_programacao_transporte %}
-            <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-lg font-bold text-white shadow-md transition hover:bg-blue-700">
-                <svg class="h-5 w-5" aria-hidden="true"><use href="#i-signal"/></svg>
-                Iniciar viagem e ligar GPS
-            </button>
-            {% endif %}
-        </form>
-            <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                    const formIniciar = document.getElementById('form-iniciar-rota');
-
-                    if (formIniciar) {
-                        formIniciar.addEventListener('submit', function(e) {
-                            e.preventDefault(); 
-
-                            const btn = formIniciar.querySelector('button[type="submit"]');
-                            const textoOriginal = btn.innerHTML;
-                            
-                            btn.innerHTML = '<svg class="mr-1 inline h-4 w-4 align-[-2px]" aria-hidden="true"><use href="#i-hourglass"/></svg> Verificando GPS...';
-                            btn.disabled = true;
-                            btn.classList.add('opacity-75', 'cursor-not-allowed');
-
-                            if ("geolocation" in navigator) {
-                                navigator.geolocation.getCurrentPosition(
-                                    function(position) {
-                                        formIniciar.submit();
-                                    },
-                                    function(error) {
-                                        btn.innerHTML = textoOriginal;
-                                        btn.disabled = false;
-                                        btn.classList.remove('opacity-75', 'cursor-not-allowed');
-                                        mostrarErroGps("Acesso ao GPS negado. Você precisa permitir a localização para iniciar a viagem.");
-                                    },
-                                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-                                );
-                            } else {
-                                btn.innerHTML = textoOriginal;
-                                btn.disabled = false;
-                                btn.classList.remove('opacity-75', 'cursor-not-allowed');
-                                mostrarErroGps("Seu navegador não suporta GPS.");
-                            }
-                        });
-                    }
-
-                    function mostrarErroGps(mensagem) {
-                        let container = document.getElementById('snackbar-container');
-                        if (!container) {
-                            container = document.createElement('div');
-                            container.id = 'snackbar-container';
-                            container.className = 'fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none';
-                            document.body.appendChild(container);
-                        }
-
-                        const snackbar = document.createElement('div');
-                        snackbar.className = "snackbar transition-all duration-500 transform translate-y-10 opacity-0 pointer-events-auto flex items-center justify-between p-4 rounded shadow-2xl max-w-sm text-sm font-semibold bg-red-600 text-white";
-                        snackbar.innerHTML = `
-                            <span>${mensagem}</span>
-                            <button onclick="this.parentElement.remove()" class="ml-4 text-white hover:text-gray-200 focus:outline-none text-lg leading-none">&times;</button>
-                        `;
-
-                        container.appendChild(snackbar);
-
-                        setTimeout(() => snackbar.classList.remove('translate-y-10', 'opacity-0'), 100);
-
-                        setTimeout(() => {
-                            snackbar.classList.add('opacity-0', 'translate-y-10');
-                            setTimeout(() => snackbar.remove(), 500);
-                        }, 5000);
-                    }
-                });
-            </script>
+        </section>
+        {% else %}
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="sem-viagem-titulo">
+            <div class="flex items-start gap-3">
+                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-leaf"/></svg></span>
+                <div class="min-w-0">
+                    <h2 id="sem-viagem-titulo" class="font-bold text-gray-900">Sem mais viagens hoje</h2>
+                    {% if proximo_dia %}
+                    <p class="mt-1 text-sm text-gray-600">Sua próxima viagem é {{ proximo_dia.nome|lower }}, {{ proximo_dia.data|date:'d/m' }}, às <strong class="text-gray-900">{{ proximo_dia.viagem.horario_saida|time:'H:i' }}</strong>: {{ proximo_dia.viagem.programacao.rota.nome }}.</p>
+                    {% else %}
+                    <p class="mt-1 text-sm text-gray-600">Nenhuma viagem programada para você nos próximos dias. A instituição monta a sua escala.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+        {% endif %}
     {% endif %}
 </div>
 
 {% if escala %}
-{# Escala da semana: o que o motorista dirige a cada dia, para se organizar. #}
+{# Prévia da escala: um dia aberto por vez (hoje, ao entrar) e até 5 viagens por dia. #}
 <section class="mx-auto mt-6 max-w-3xl" aria-labelledby="escala-titulo">
     <div class="mb-3 flex items-end justify-between gap-3">
         <div>
             <h2 id="escala-titulo" class="font-display text-lg font-bold text-gray-900">Sua escala</h2>
-            <p class="text-sm text-gray-600">Viagens dos próximos 7 dias.</p>
+            <p class="text-sm text-gray-600">Próximos 7 dias. Toque em um dia para ver as viagens.</p>
         </div>
         <a href="{% url 'escala_motoristas' %}" class="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 hover:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">Ver escala completa</a>
     </div>
-    <ol class="space-y-3">
+    <div class="space-y-2" data-previa-escala>
         {% for dia in escala %}
-        <li class="overflow-hidden rounded-2xl border bg-white shadow-sm {% if forloop.first %}border-blue-200{% else %}border-gray-200{% endif %}">
-            <div class="flex items-center justify-between gap-2 px-4 py-2.5 {% if forloop.first %}bg-blue-50{% else %}bg-slate-50{% endif %}">
-                <p class="font-bold {% if forloop.first %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.nome }} <span class="font-normal text-gray-500">{{ dia.data|date:'d/m' }}</span></p>
-                <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
-            </div>
-            {% if dia.viagens %}
-            <ul class="divide-y divide-gray-100">
-                {% for viagem in dia.viagens %}
+        <details name="previa-escala" {% if forloop.first %}open{% endif %} class="group overflow-hidden rounded-2xl border bg-white shadow-sm {% if forloop.first %}border-blue-200{% else %}border-gray-200{% endif %}">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden {% if forloop.first %}bg-blue-50{% else %}bg-slate-50/60{% endif %}">
+                <span class="font-bold {% if forloop.first %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.nome }} <span class="font-normal text-gray-500">{{ dia.data|date:'d/m' }}</span></span>
+                <span class="flex items-center gap-2">
+                    <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
+                    <svg class="h-4 w-4 text-gray-400 transition group-open:rotate-45" aria-hidden="true"><use href="#i-plus"/></svg>
+                </span>
+            </summary>
+            {% if dia.visiveis %}
+            <ul class="divide-y divide-gray-100 border-t border-gray-100">
+                {% for viagem in dia.visiveis %}
                 <li class="flex items-center gap-3 px-4 py-3 {% if viagem.status == 'cancelada' %}opacity-60{% endif %}">
                     <div class="w-14 shrink-0 text-center">
                         <p class="font-display text-base font-bold leading-none {% if viagem.status == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</p>
@@ -306,24 +188,96 @@
                 </li>
                 {% endfor %}
             </ul>
+            {% if dia.ocultas %}
+            <a href="{% url 'escala_motoristas' %}" class="block border-t border-gray-100 px-4 py-2.5 text-center text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Mais {{ dia.ocultas }} viage{{ dia.ocultas|pluralize:'m,ns' }} neste dia: ver escala completa</a>
             {% endif %}
-        </li>
+            {% else %}
+            <p class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-500"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-leaf"/></svg>Sem viagens neste dia.</p>
+            {% endif %}
+        </details>
         {% endfor %}
-    </ol>
+    </div>
 </section>
 {% endif %}
 <script>
-// Quando chega a hora de liberar a próxima viagem, a tela recarrega para mostrar o botão de iniciar.
+// Sanfona da escala: abrir um dia fecha os outros (também onde o navegador não respeita o name).
+document.querySelectorAll('[data-previa-escala] details').forEach((dia, _, todos) => {
+    dia.addEventListener('toggle', () => {
+        if (dia.open) todos.forEach(outro => { if (outro !== dia) outro.open = false; });
+    });
+});
+
+// Próxima viagem: contagem, aviso 10 minutos antes e botão de iniciar no horário.
 (() => {
-    const aviso = document.querySelector('[data-proxima-liberacao]');
-    const quando = aviso && Date.parse(aviso.dataset.proximaLiberacao);
-    if (!quando) return;
-    const falta = quando - Date.now();
-    // Timers longos são imprecisos (aba em segundo plano): confere de novo a cada minuto.
-    setTimeout(function conferir() {
-        if (Date.now() >= quando) { window.faceguardLiberarSaida?.(); location.reload(); return; }
-        setTimeout(conferir, Math.min(60000, Math.max(1000, quando - Date.now())));
-    }, Math.min(60000, Math.max(1000, falta)));
+    const cartao = document.querySelector('[data-proxima]');
+    if (!cartao) return;
+    const saida = Date.parse(cartao.dataset.saida);
+    const avisoEm = Date.parse(cartao.dataset.avisoEm);
+    const liberadaEm = Date.parse(cartao.dataset.liberadaEm);
+    const contagem = cartao.querySelector('[data-contagem]');
+    const botaoAvisos = cartao.querySelector('[data-ativar-avisos]');
+    const linha = cartao.dataset.linha;
+    const hora = new Date(saida).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+
+    const texto = ms => {
+        const minutos = Math.max(0, Math.ceil(ms / 60000));
+        if (minutos < 60) return `Começa em ${minutos} min`;
+        const h = Math.floor(minutos / 60), m = minutos % 60;
+        return `Começa em ${h}h${m ? String(m).padStart(2, '0') : ''}`;
+    };
+    // Aviso do sistema do celular, se a pessoa permitiu; a vibração ajuda com a tela no bolso.
+    const avisarNoAparelho = (titulo, corpo) => {
+        window.showActionToast?.(`${titulo}. ${corpo}`, 'info');
+        navigator.vibrate?.([200, 100, 200]);
+        if ('Notification' in window && Notification.permission === 'granted') {
+            try { new Notification(titulo, {body: corpo, tag: 'faceguard-viagem'}); } catch (_) {}
+        }
+    };
+    if (botaoAvisos && 'Notification' in window && Notification.permission === 'default') {
+        botaoAvisos.hidden = false;
+        botaoAvisos.addEventListener('click', () => Notification.requestPermission().then(() => { botaoAvisos.hidden = true; }));
+    }
+
+    const recarregar = () => { window.faceguardLiberarSaida?.(); location.reload(); };
+    const marcos = [
+        {quando: avisoEm, acao: () => { avisarNoAparelho(`Sua viagem começa às ${hora}`, `${linha}. Fique pronto para iniciar a rota.`); setTimeout(recarregar, 1500); }},
+        {quando: liberadaEm, acao: () => { avisarNoAparelho('Hora de iniciar a rota', `${linha}. Toque em Iniciar rota.`); setTimeout(recarregar, 1500); }},
+    ].filter(marco => marco.quando > Date.now());
+
+    // Timers longos são imprecisos com a aba em segundo plano: confere a cada segundo, sem custo.
+    const tique = () => {
+        const agora = Date.now();
+        if (contagem && agora < liberadaEm) contagem.textContent = texto(saida - agora);
+        const marco = marcos[0];
+        if (marco && agora >= marco.quando) { marcos.shift(); marco.acao(); return; }
+        setTimeout(tique, 1000);
+    };
+    tique();
+})();
+
+// Iniciar rota: confere o acesso ao GPS antes de enviar.
+(() => {
+    const form = document.getElementById('form-iniciar-rota');
+    if (!form) return;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const botao = form.querySelector('button[type="submit"]');
+        const original = botao.innerHTML;
+        const restaurar = mensagem => {
+            botao.innerHTML = original;
+            botao.disabled = false;
+            window.showActionToast?.(mensagem, 'error');
+        };
+        botao.disabled = true;
+        botao.innerHTML = '<svg class="h-5 w-5" aria-hidden="true"><use href="#i-hourglass"/></svg> Verificando o GPS...';
+        if (!('geolocation' in navigator)) { restaurar('Este navegador não oferece localização. Use o Chrome ou o Safari do celular.'); return; }
+        navigator.geolocation.getCurrentPosition(
+            () => form.submit(),
+            () => restaurar('Permita o acesso à localização para iniciar a rota.'),
+            {enableHighAccuracy: true, timeout: 10000, maximumAge: 0},
+        );
+    });
 })();
 </script>
+{% include '_atualizacao_inicio.html' %}
 {% endblock %}

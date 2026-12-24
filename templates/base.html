@@ -556,6 +556,7 @@
 {% if user.is_authenticated %}{% include '_modal_exclusao.html' %}{% endif %}
 {% include '_seletores.html' %}
 {% include '_alteracoes_pendentes.html' %}
+{% if gps_motorista_ativo %}{% include '_gps_motorista.html' %}{% endif %}
 <script>
     // Atualiza o contador de um item do menu lateral sem recarregar (ex.: novas revisões pendentes).
     window.faceguardContagemMenu = (url, total, sufixo = 'pendente') => {

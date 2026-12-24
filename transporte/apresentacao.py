@@ -26,7 +26,8 @@ from monitoramento.models import Evento, OcorrenciaTransporte
 from usuarios.models import Instituicao, Motorista, Responsavel
 
 from .models import (
-    ConfiguracaoFrota, Localizacao, ProgramacaoTransporte, RotaPlanejada, Rota, Viagem, VinculoTransporte,
+    ConfiguracaoFrota, Localizacao, ProgramacaoTransporte, RotaPlanejada, Rota, Veiculo, Viagem,
+    VinculoTransporte,
 )
 from .services import programacao_em_conflito
 
@@ -171,6 +172,74 @@ def liberar_agenda(agora=None):
     marcador.dados = {'programacoes': novas}
     marcador.save(update_fields=['aplicado', 'dados'])
     return len(novas)
+
+
+CHAVE_ESCALA = 'motorista_apresentacao_escala_v1'
+# Escala da apresentação: (saída, sentido, turno, dias). Fora dos horários que a simulação usa
+# (entre 6h e 7h e entre 12h e 13h30), para não disputar ônibus com ela.
+ESCALA_APRESENTACAO = (
+    (time(7, 30), RotaPlanejada.SENTIDO_IDA, ProgramacaoTransporte.TURNO_MANHA, [0, 1, 2, 3, 4, 5]),
+    (time(11, 0), RotaPlanejada.SENTIDO_VOLTA, ProgramacaoTransporte.TURNO_MANHA, [0, 1, 2, 3, 4, 5]),
+    (time(14, 0), RotaPlanejada.SENTIDO_IDA, ProgramacaoTransporte.TURNO_TARDE, [0, 1, 2, 3, 4]),
+    (time(17, 30), RotaPlanejada.SENTIDO_VOLTA, ProgramacaoTransporte.TURNO_TARDE, [0, 1, 2, 3, 4]),
+    (time(19, 0), RotaPlanejada.SENTIDO_IDA, ProgramacaoTransporte.TURNO_NOITE, [0, 1, 2, 3, 4]),
+)
+
+
+def _trajeto_da_escala(sentido, marcador):
+    """Trajeto do sentido: de preferência o das linhas que eram do motorista da apresentação."""
+    antigas = ProgramacaoTransporte.objects.filter(
+        pk__in=(marcador.dados.get('programacoes', []) if marcador else []), rota__sentido=sentido,
+    ).select_related('rota').first()
+    if antigas and antigas.rota.ativa:
+        return antigas.rota, antigas.duracao_minutos
+    for rota in RotaPlanejada.objects.filter(ativa=True, sentido=sentido).order_by('pk'):
+        if rota.paradas.count() >= 3 and len(rota.trajeto or []) > 1:
+            return rota, 40
+    return None, 0
+
+
+def escalar_motorista(agora=None):
+    """Dá ao motorista da apresentação uma escala cheia na semana, sem a simulação dirigir por ele.
+
+    Roda uma vez. Cada horário usa um ônibus livre nele; o horário em que ele já tem viagem
+    (cadastrada por quem apresenta) fica como está.
+    """
+    motorista = motorista_da_apresentacao()
+    if not motorista:
+        return 0
+    marcador, _ = ConfiguracaoFrota.objects.get_or_create(chave=CHAVE_ESCALA)
+    if marcador.aplicado:
+        return 0
+    livre = ConfiguracaoFrota.objects.filter(chave=CHAVE_AGENDA_LIVRE).first()
+    criadas = []
+    for saida, sentido, turno, dias in ESCALA_APRESENTACAO:
+        rota, duracao = _trajeto_da_escala(sentido, livre)
+        if rota is None:
+            continue
+        candidatos = sorted(
+            Veiculo.objects.filter(ativo=True).order_by('pk'),
+            key=lambda veiculo: not veiculo.motoristas_autorizados.filter(pk=motorista.pk).exists(),
+        )
+        for veiculo in candidatos:
+            teste = ProgramacaoTransporte(
+                veiculo=veiculo, motorista=motorista, horario_saida=saida,
+                duracao_minutos=duracao, dias_semana=dias,
+            )
+            existente = programacao_em_conflito(teste)
+            if existente is not None and existente.motorista_id == motorista.pk:
+                break  # ele já dirige nesse horário
+            if existente is None:
+                veiculo.motoristas_autorizados.add(motorista)
+                criadas.append(ProgramacaoTransporte.objects.create(
+                    veiculo=veiculo, rota=rota, motorista=motorista, turno=turno,
+                    horario_saida=saida, duracao_minutos=duracao, dias_semana=dias,
+                ).pk)
+                break
+    marcador.aplicado = True
+    marcador.dados = {'programacoes': criadas}
+    marcador.save(update_fields=['aplicado', 'dados'])
+    return len(criadas)
 
 
 def _programacoes(motorista):
@@ -376,6 +445,7 @@ def garantir(agora=None):
     filho = None
     if motorista:
         feito['linhas_passadas'] = liberar_agenda(agora)
+        feito['escala'] = escalar_motorista(agora)
     if motorista and responsavel:
         filho = _levar_filho_para_o_onibus(motorista, responsavel)
         feito['filho'] = filho.nome if filho else ''

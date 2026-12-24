@@ -1,6 +1,6 @@
 {% with programacao=ocorrencia.viagem.programacao veiculo=ocorrencia.viagem.veiculo_efetivo pendente=ocorrencia.alerta_instituicao %}
 <li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5">
-    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'embarque_sem_reserva' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'embarque_sem_reserva' %}i-ticket{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% elif ocorrencia.tipo == 'embarque_divergente' %}i-user-plus{% else %}i-user-minus{% endif %}"/></svg></span>
+    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if ocorrencia.tipo == 'embarque_sem_reserva' %}bg-red-50 text-red-700{% else %}bg-amber-50 text-amber-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#{% if ocorrencia.tipo == 'embarque_sem_reserva' %}i-ticket{% elif ocorrencia.tipo == 'desvio_rota' %}i-route{% elif ocorrencia.tipo == 'encerrada_fora_destino' %}i-flag{% elif ocorrencia.tipo == 'embarque_divergente' %}i-user-plus{% else %}i-user-minus{% endif %}"/></svg></span>
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 class="truncate font-bold text-gray-900">{{ ocorrencia.get_tipo_display }}</h2>

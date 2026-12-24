@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from .visao_familia import CONCLUIDA as JANELA_CONCLUIDA, janela_da_familia, janelas_da_familia, recortar_rastro
 from .models import (
     ImagemRevisao,
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Localizacao,
@@ -21,8 +22,12 @@ from .models import (
 from .simulacao import MARCA as MARCA_DEMO
 from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_perfil, url_miniatura
 from .services import (
+    LONGE_DO_DESTINO_METROS,
     TOLERANCIA_DESVIO_METROS,
+    chegou_ao_destino,
     contar_alunos_a_bordo,
+    distancia_ate_o_destino,
+    encerrar_viagem,
     ocupados_no_horario,
     criar_vinculo_transporte,
     gerar_viagens_programadas,
@@ -43,7 +48,7 @@ from alunos.models import Aluno
 from django.contrib import messages
 from django.db import transaction
 from django.core.exceptions import ValidationError
-from django.db.models import Case, Count, Exists, OuterRef, Prefetch, Q, Subquery, When
+from django.db.models import Case, Count, Exists, Max, OuterRef, Prefetch, Q, Subquery, When
 from django.db.models.functions import ExtractIsoWeekDay
 from monitoramento.models import Evento, OcorrenciaTransporte
 import base64
@@ -74,41 +79,33 @@ def iniciar_rota(request):
         messages.error(request, 'Apenas motoristas aprovados podem iniciar viagens.')
         return redirect('home')
 
-    viagem_id = request.POST.get('viagem_id')
-    veiculo_id = request.POST.get('veiculo_id')
-    if not viagem_id and not veiculo_id:
-        messages.error(request, 'Selecione uma viagem programada ou um veículo autorizado.')
+    # Só viagens programadas pela instituição: o motorista não escolhe ônibus nem cria viagem.
+    viagem_id = request.POST.get('viagem_id', '')
+    if not viagem_id.isdigit():
+        messages.error(request, 'Escolha a viagem programada para iniciar.')
         return redirect('home')
 
     try:
         with transaction.atomic():
             motorista = Motorista.objects.select_for_update().get(pk=request.user.motorista.pk)
-            viagem = None
-            if viagem_id:
-                viagem = Viagem.objects.select_for_update().filter(
-                    Viagem.do_motorista(motorista),
-                    pk=viagem_id,
-                    programacao__ativa=True,
-                    data=timezone.localdate(),
-                    status=Viagem.STATUS_PROGRAMADA,
-                ).select_related('programacao__veiculo', 'veiculo').first()
-                veiculo = viagem.veiculo_efetivo if viagem else None
-                # O ônibus do dia precisa estar ativo e liberado para este motorista.
-                if veiculo and not (veiculo.ativo and veiculo.motoristas_autorizados.filter(pk=motorista.pk).exists()):
-                    veiculo = None
-            else:
-                # O bloqueio evita duas solicitações simultâneas iniciando o mesmo veículo.
-                veiculo = motorista.veiculos.select_for_update().filter(
-                    pk=veiculo_id, ativo=True,
-                ).first()
+            viagem = Viagem.objects.select_for_update().filter(
+                Viagem.do_motorista(motorista),
+                pk=viagem_id,
+                programacao__ativa=True,
+                data=timezone.localdate(),
+                status=Viagem.STATUS_PROGRAMADA,
+            ).select_related('programacao__veiculo', 'veiculo').first()
+            veiculo = viagem.veiculo_efetivo if viagem else None
+            # O ônibus do dia precisa estar ativo e liberado para este motorista.
+            if veiculo and not (veiculo.ativo and veiculo.motoristas_autorizados.filter(pk=motorista.pk).exists()):
+                veiculo = None
             if not veiculo:
-                messages.error(request, 'Viagem ou veículo inválido ou não autorizado para o seu perfil.')
+                messages.error(request, 'Viagem inválida ou não programada para você hoje.')
                 return redirect('home')
-            if viagem and timezone.now() < liberada_em(viagem):
+            if timezone.now() < liberada_em(viagem):
                 messages.error(
                     request,
-                    f'Esta viagem sai às {viagem.horario_saida:%H:%M} e só pode começar a partir das '
-                    f'{timezone.localtime(liberada_em(viagem)):%H:%M}.',
+                    f'Esta viagem sai às {viagem.horario_saida:%H:%M}. O botão de iniciar aparece nesse horário.',
                 )
                 return redirect('home')
 
@@ -141,9 +138,8 @@ def iniciar_rota(request):
                 inicio=timezone.now(),
                 ativa=True,
             )
-            if viagem:
-                viagem.status = Viagem.STATUS_EM_ANDAMENTO
-                viagem.save(update_fields=['status'])
+            viagem.status = Viagem.STATUS_EM_ANDAMENTO
+            viagem.save(update_fields=['status'])
     except Motorista.DoesNotExist:
         messages.error(request, 'Perfil de motorista não encontrado.')
         return redirect('home')
@@ -173,12 +169,26 @@ def finalizar_rota(request):
                 messages.error(request, f'Atenção! Ainda há {alunos_abordo} aluno(s) dentro do veículo.')
                 return redirect('home')
 
-            rota_ativa.ativa = False
-            rota_ativa.fim = timezone.now()
-            rota_ativa.save(update_fields=['ativa', 'fim'])
+            # Longe do destino, pode encerrar (pane, acidente, mudança de planos), mas com o motivo:
+            # vira uma ocorrência para a instituição.
+            distancia = distancia_ate_o_destino(rota_ativa)
+            motivo = ' '.join((request.POST.get('motivo') or '').split())[:500]
+            longe = distancia is not None and distancia > LONGE_DO_DESTINO_METROS
+            if longe and len(motivo) < 5:
+                messages.error(request, 'Você está longe do destino da viagem. Conte o motivo para encerrar aqui.')
+                return redirect(f"{reverse('home')}?encerrar=motivo")
+
+            agora = timezone.now()
+            encerrar_viagem(rota_ativa, agora)
+            if longe and rota_ativa.viagem_id:
+                ultima = rota_ativa.coordenadas.order_by('-timestamp', '-pk').first()
+                OcorrenciaTransporte.objects.create(
+                    viagem=rota_ativa.viagem, tipo=OcorrenciaTransporte.TIPO_ENCERRADA_FORA,
+                    latitude=ultima.latitude if ultima else None, longitude=ultima.longitude if ultima else None,
+                    justificativa=motivo, justificada_por=request.user.motorista, justificada_em=agora,
+                    alerta_instituicao=True,
+                )
             if rota_ativa.viagem_id:
-                rota_ativa.viagem.status = Viagem.STATUS_CONCLUIDA
-                rota_ativa.viagem.save(update_fields=['status'])
                 # Com o ônibus parado é a hora de contar o que aconteceu: as ocorrências abrem em seguida.
                 pendentes = OcorrenciaTransporte.objects.filter(viagem=rota_ativa.viagem, justificativa='').count()
                 if pendentes:
@@ -386,6 +396,12 @@ def receber_localizacao(request):
             return JsonResponse({'status': 'erro', 'mensagem': 'Nenhuma viagem ativa encontrada.'}, status=400)
         localizacao = Localizacao.objects.create(rota=rota_ativa, latitude=lat, longitude=lng, do_aparelho=True)
         ocorrencia_desvio = registrar_desvio_gps(rota_ativa, localizacao)
+        if chegou_ao_destino(rota_ativa, localizacao.timestamp):
+            encerrar_viagem(rota_ativa, localizacao.timestamp, automatica=True)
+            return JsonResponse({
+                'status': 'encerrada',
+                'mensagem': 'Você chegou ao destino com o ônibus vazio: a viagem foi encerrada automaticamente.',
+            })
     return JsonResponse({
         'status': 'sucesso',
         'atualizado_em': timezone.localtime(localizacao.timestamp).strftime('%H:%M:%S'),
@@ -712,6 +728,13 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
     """Trajeto, eventos, alunos e revisão de uma viagem, como o mapa os desenha."""
     url_imagem = url_miniatura
     pontos = list(Localizacao.objects.filter(rota=rota).order_by('timestamp'))
+    ultimo_ponto = pontos[-1] if pontos else None
+    # Para a família, só o trecho em que o filho está ou esteve no ônibus (ver visao_familia).
+    janela = janela_da_familia(rota, usuario.responsavel) if is_responsavel and not is_admin else None
+    if janela is not None:
+        pontos = recortar_rastro(pontos, janela)
+    ao_vivo = rota.ativa and (janela is None or janela['ao_vivo'])
+    encerrada_para_familia = janela is not None and janela['modo'] == JANELA_CONCLUIDA
     eventos_qs = Evento.objects.filter(rota=rota).select_related('aluno')
     if is_responsavel and not is_admin:
         eventos_qs = eventos_qs.filter(aluno__responsavel=usuario.responsavel)
@@ -867,26 +890,35 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
                 'cor_ate': point_colors.get(trecho['ate'].pk, palette[1]),
             })
 
-    estado_gps = obter_estado_gps(rota, pontos[-1] if pontos else None, agora)
+    estado_gps = obter_estado_gps(rota, ultimo_ponto, agora)
+    fim = rota.fim
+    if encerrada_para_familia and janela['ate']:
+        fim = janela['ate']
 
     return {
-        'posicoes_ativas': _posicoes_no_mapa(Rota.objects.filter(pk=rota.pk), agora) if rota.ativa else [],
+        'posicoes_ativas': _posicoes_no_mapa(Rota.objects.filter(pk=rota.pk), agora) if ao_vivo else [],
         'rota': {
             'id': rota.id,
-            'ativa': rota.ativa,
+            'ativa': rota.ativa and not encerrada_para_familia,
+            'ao_vivo': ao_vivo,
+            'visao_familia': janela['modo'] if janela else '',
+            'eventos_versao': _versao_dos_eventos(rota, usuario),
             'interrompida': rota.interrompida,
             'revisada': bool(not rota.ativa and rota.resolvida_em),
             'revisao': _registro_da_revisao(rota, is_admin),
             'inicio': timezone.localtime(rota.inicio).strftime('%d/%m/%Y %H:%M:%S') if rota.inicio else None,
-            'fim': timezone.localtime(rota.fim).strftime('%d/%m/%Y %H:%M:%S') if rota.fim else None,
+            'fim': timezone.localtime(fim).strftime('%d/%m/%Y %H:%M:%S') if fim else None,
             'interrompida_em': (
                 timezone.localtime(rota.interrompida_em).strftime('%d/%m/%Y %H:%M') if rota.interrompida_em else None
             ),
-            'duracao_segundos': max(0, int(((rota.fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,
+            'duracao_segundos': max(0, int(((fim or agora) - rota.inicio).total_seconds())) if rota.inicio else None,
             'gps_status': estado_gps,
             'sentido': rota.viagem.programacao.rota.get_sentido_display() if rota.viagem_id else '',
             'trajeto_nome': rota.viagem.programacao.rota.nome if rota.viagem_id else '',
-            'ultima_atualizacao': timezone.localtime(pontos[-1].timestamp).strftime('%d/%m/%Y %H:%M:%S') if pontos else None,
+            'ultima_atualizacao': (
+                timezone.localtime(ultimo_ponto.timestamp).strftime('%d/%m/%Y %H:%M:%S') if ultimo_ponto and ao_vivo
+                else timezone.localtime(pontos[-1].timestamp).strftime('%d/%m/%Y %H:%M:%S') if pontos else None
+            ),
             'veiculo': str(rota.veiculo) if rota.veiculo_id else 'Não informado',
             'veiculo_foto': url_imagem(rota.veiculo.foto) if rota.veiculo_id else '',
             'motorista': (
@@ -916,10 +948,10 @@ def _detalhes_da_rota(rota, usuario, is_admin, is_responsavel, agora):
         'tolerancia_trajeto_metros': TOLERANCIA_DESVIO_METROS,
         'alunos_abordo': alunos_abordo,
         'posicao_atual': ({
-            'latitude': float(pontos[-1].latitude),
-            'longitude': float(pontos[-1].longitude),
-            'atualizado_em': timezone.localtime(pontos[-1].timestamp).strftime('%H:%M:%S'),
-        } if pontos and rota.ativa and not rota.interrompida and estado_gps == 'atualizado' else None),
+            'latitude': float(ultimo_ponto.latitude),
+            'longitude': float(ultimo_ponto.longitude),
+            'atualizado_em': timezone.localtime(ultimo_ponto.timestamp).strftime('%H:%M:%S'),
+        } if ultimo_ponto and ao_vivo and not rota.interrompida and estado_gps == 'atualizado' else None),
     }
 
 
@@ -1003,9 +1035,17 @@ def api_frota_mapa_unificada(request):
     elif is_responsavel and not is_admin:
         # Encerrada pelo sistema = interrompida sem ninguém a bordo: o aluno não chegou a embarcar.
         rotas = rotas.exclude(ativa=False, interrompida=True, resolvida_em__isnull=True)
+    # Para a família, a viagem acaba quando os filhos descem, mesmo com o ônibus ainda rodando;
+    # e o ônibus só aparece ao vivo quando a regra de segurança permite (ver visao_familia).
+    encerradas_familia, sem_ao_vivo = set(), set()
+    if is_responsavel and not is_admin:
+        janelas = janelas_da_familia(rotas.filter(ativa=True), usuario.responsavel)
+        encerradas_familia = {pk for pk, janela in janelas.items() if janela['modo'] == JANELA_CONCLUIDA}
+        sem_ao_vivo = {pk for pk, janela in janelas.items() if not janela['ao_vivo']}
+    no_historico = Q(ativa=False) | Q(pk__in=encerradas_familia)
     # Consideram só o escopo do perfil, sem filtros: distinguem "nada ainda" de "busca sem resultado".
-    possui_ativas = rotas.filter(ativa=True).exists()
-    possui_historico = rotas.filter(ativa=False).exists()
+    possui_ativas = rotas.filter(ativa=True).exclude(pk__in=encerradas_familia).exists()
+    possui_historico = rotas.filter(no_historico).exists()
     contexto = request.GET.get('contexto', 'ativas')
     termo = request.GET.get('q', '').strip()[:100]
     estado = request.GET.get('situacao', '').strip()[:40]
@@ -1059,7 +1099,7 @@ def api_frota_mapa_unificada(request):
         rota_id=OuterRef('pk'),
     ).order_by('-timestamp', '-pk')
     if contexto == 'historico':
-        rotas = rotas.filter(ativa=False)
+        rotas = rotas.filter(no_historico)
         if data_inicio:
             rotas = rotas.filter(inicio__date__gte=data_inicio)
         if data_fim:
@@ -1093,7 +1133,7 @@ def api_frota_mapa_unificada(request):
         pagina = _pagina_da_rota(request, rotas) or pagina
         rotas = list(rotas.order_by('-inicio', '-pk')[(pagina - 1) * ROTAS_POR_PAGINA:pagina * ROTAS_POR_PAGINA])
     else:
-        rotas = rotas.filter(ativa=True)
+        rotas = rotas.filter(ativa=True).exclude(pk__in=encerradas_familia)
         if estado == 'andamento':
             rotas = rotas.filter(interrompida=False)
         elif estado == 'interrompida':
@@ -1112,7 +1152,7 @@ def api_frota_mapa_unificada(request):
         rotas_filtradas = rotas
         # Acompanhamento da visão geral: só as posições, sem refazer a lista e os indicadores.
         if request.GET.get('somente_posicoes') == '1' or parte == 'posicoes':
-            return JsonResponse({'posicoes_ativas': _posicoes_no_mapa(rotas_filtradas, agora)})
+            return JsonResponse({'posicoes_ativas': _posicoes_no_mapa(rotas_filtradas.exclude(pk__in=sem_ao_vivo), agora)})
         total_ativas = rotas_filtradas.count()
         if not somente_lista:
             resumo['rotas_em_andamento'] = rotas_filtradas.filter(interrompida=False).count()
@@ -1176,6 +1216,22 @@ def api_frota_mapa_unificada(request):
         return url_miniatura(campo)
 
     def rotulo_rota(item):
+        if item.pk in encerradas_familia:
+            # Os filhos já desceram: para a família, a viagem terminou.
+            inicio = timezone.localtime(item.inicio).strftime('%d/%m/%Y %H:%M') if item.inicio else 'Data não informada'
+            placa = item.veiculo.placa if item.veiculo_id else 'Veículo não informado'
+            return {
+                'id': item.id, 'label': f'{placa} · {inicio} · Concluída', 'placa': placa,
+                'motorista': (f"{item.motorista.usuario.first_name} {item.motorista.usuario.last_name}".strip()
+                              if item.motorista_id else 'Não informado'),
+                'sentido': item.viagem.programacao.rota.get_sentido_display() if item.viagem_id else '',
+                'trajeto_nome': item.viagem.programacao.rota.nome if item.viagem_id else '',
+                'capacidade': item.veiculo.capacidade if item.veiculo_id else 0,
+                'inicio': inicio, 'ativa': False, 'interrompida': False, 'revisada': False,
+                'gps_status': 'historica',
+                'veiculo_foto': url_imagem(item.veiculo.foto) if item.veiculo_id else '',
+                'motorista_foto': url_imagem(item.motorista.foto_perfil) if item.motorista_id else '',
+            }
         if item.interrompida:
             if item.ativa:
                 estado = 'Interrompida · revisão pendente'
@@ -1232,7 +1288,7 @@ def api_frota_mapa_unificada(request):
         })
     posicoes_ativas = []
     if rota is None and contexto != 'historico':
-        posicoes_ativas = _posicoes_no_mapa(rotas_filtradas, agora)
+        posicoes_ativas = _posicoes_no_mapa(rotas_filtradas.exclude(pk__in=sem_ao_vivo), agora)
 
     if rota is None:
         return JsonResponse({
@@ -1302,11 +1358,14 @@ def api_previsao_rota(request, rota_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
     usuario = request.user
-    if not (hasattr(usuario, 'instituicao') or usuario.is_superuser or hasattr(usuario, 'responsavel')):
-        return JsonResponse({'error': 'Acesso negado'}, status=403)
+    # A estimativa de chegada é da família, que espera o ônibus no ponto.
+    if not _so_responsavel(usuario):
+        return JsonResponse({'error': 'A estimativa de chegada é exclusiva dos responsáveis.'}, status=403)
     rota = _rota_visivel(usuario, rota_id)
     if rota is None:
         return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
+    if not janela_da_familia(rota, usuario.responsavel)['ao_vivo']:
+        return JsonResponse({'error': 'A previsão aparece enquanto o ônibus vem buscar ou leva o seu filho.'}, status=409)
 
     # As estimativas são opcionais e exigem que o usuário compartilhe a localização.
     try:
@@ -1318,6 +1377,19 @@ def api_previsao_rota(request, rota_id):
         return JsonResponse({'error': 'Compartilhe uma localização válida para receber estimativas.'}, status=400)
 
     return JsonResponse(calcular_previsao(rota, (latitude, longitude)))
+
+
+def _versao_dos_eventos(rota, usuario):
+    """Muda a cada embarque ou desembarque que o usuário pode ver: a tela recarrega a viagem."""
+    eventos = Evento.objects.filter(rota=rota)
+    if _so_responsavel(usuario):
+        eventos = eventos.filter(aluno__responsavel=usuario.responsavel)
+    resumo = eventos.aggregate(total=Count('pk'), ultimo=Max('pk'))
+    return f"{resumo['total']}-{resumo['ultimo'] or 0}"
+
+
+def _so_responsavel(usuario):
+    return hasattr(usuario, 'responsavel') and not (hasattr(usuario, 'instituicao') or usuario.is_superuser)
 
 
 @login_required(login_url='login')
@@ -1332,6 +1404,15 @@ def api_posicao_rota(request, rota_id):
     if rota is None:
         return JsonResponse({'error': 'Viagem não encontrada.'}, status=404)
 
+    if is_responsavel and not is_admin:
+        janela = janela_da_familia(rota, usuario.responsavel)
+        if not janela['ao_vivo']:
+            return JsonResponse({
+                'rota_id': rota.pk, 'ativa': rota.ativa and janela['modo'] != JANELA_CONCLUIDA,
+                'interrompida': rota.interrompida, 'inicio_iso': rota.inicio.isoformat() if rota.inicio else None,
+                'gps_status': 'historica', 'posicao': None, 'previsao_pontos': [],
+                'visao_familia': janela['modo'], 'eventos_versao': _versao_dos_eventos(rota, usuario),
+            })
     ultima_posicao = rota.coordenadas.order_by('-timestamp', '-pk').first()
     gps_recente = bool(
         ultima_posicao
@@ -1349,7 +1430,8 @@ def api_posicao_rota(request, rota_id):
             'atualizado_em': timezone.localtime(ultima_posicao.timestamp).strftime('%H:%M:%S'),
             'id': ultima_posicao.pk,
         } if ultima_posicao else None,
-        'previsao_pontos': prever_pontos(rota),
+        'previsao_pontos': prever_pontos(rota) if is_responsavel and not is_admin else [],
+        'eventos_versao': _versao_dos_eventos(rota, usuario),
     })
 
 
@@ -1460,6 +1542,7 @@ def tela_mapa_unificado(request):
             parametros.pop('situacao', None)
             return redirect(f'{request.path}?{parametros.urlencode()}')
     contexto['carto_api_key'] = settings.CARTO_API_KEY
+    contexto['mostrar_estimativa'] = _so_responsavel(request.user)
     return render(request, 'transporte/mapa_unificado.html', contexto)
 
 REVISOES_POR_PAGINA = 10
@@ -2776,6 +2859,7 @@ SUGESTOES_JUSTIFICATIVA = {
     ),
 }
 ICONES_OCORRENCIA = {
+    OcorrenciaTransporte.TIPO_ENCERRADA_FORA: 'flag',
     OcorrenciaTransporte.TIPO_DESVIO: 'route',
     OcorrenciaTransporte.TIPO_EMBARQUE_DIVERGENTE: 'user-plus',
     OcorrenciaTransporte.TIPO_DESEMBARQUE_DIVERGENTE: 'user-minus',

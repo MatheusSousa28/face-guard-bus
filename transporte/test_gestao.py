@@ -286,6 +286,24 @@ class GestaoProgramacaoTransporteTests(TestCase):
         self.assertEqual(ocorrencia.tipo, OcorrenciaTransporte.TIPO_DESVIO)
         self.assertTrue(ocorrencia.alerta_instituicao)
 
+    def test_desvio_e_detectado_com_o_gps_do_celular_a_cada_tres_segundos(self):
+        # Caso da viagem #1015: o celular mandava uma posição a cada 3 s, e as 10 mais recentes
+        # cobriam só 27 s; o desvio nunca chegava aos 30 s exigidos.
+        self.rota.trajeto = [[-23.55, -46.63], [-23.58, -46.66]]
+        self.rota.save(update_fields=['trajeto'])
+        viagem = Viagem.objects.create(programacao=self.programacao, data=timezone.localdate(), horario_saida=time(7, 0))
+        execucao = Rota.objects.create(veiculo=self.veiculo, motorista=self.motorista, viagem=viagem,
+                                       inicio=timezone.now(), ativa=True)
+        agora = timezone.now()
+        ocorrencia = None
+        for segundos in range(36, -1, -3):
+            posicao = Localizacao.objects.create(rota=execucao, latitude=-2.877, longitude=-41.70, do_aparelho=True)
+            posicao.timestamp = agora - timedelta(seconds=segundos)
+            Localizacao.objects.filter(pk=posicao.pk).update(timestamp=posicao.timestamp)
+            ocorrencia = registrar_desvio_gps(execucao, posicao) or ocorrencia
+        self.assertIsNotNone(ocorrencia)
+        self.assertEqual(OcorrenciaTransporte.objects.filter(viagem=viagem, tipo=OcorrenciaTransporte.TIPO_DESVIO).count(), 1)
+
     def test_viagem_extra_e_cancelamento_preservam_status_e_motivo(self):
         regular = Viagem.objects.create(
             programacao=self.programacao, data=date(2026, 12, 7), horario_saida=time(7, 0),

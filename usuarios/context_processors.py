@@ -66,3 +66,14 @@ def notificacoes_do_usuario(request):
         'alerta_critico': alerta,
         'notificacoes_rotulo_aguardando': notificacoes.rotulo_aguardando(usuario),
     }
+
+
+def gps_do_motorista(request):
+    """Liga o envio do GPS em todas as telas do motorista que está com uma viagem em andamento."""
+    usuario = getattr(request, 'user', None)
+    if not (usuario and usuario.is_authenticated and usuario.is_aprovado and hasattr(usuario, 'motorista')):
+        return {}
+    from transporte.models import Rota
+    return {'gps_motorista_ativo': Rota.objects.filter(
+        motorista=usuario.motorista, ativa=True, interrompida=False,
+    ).exists()}

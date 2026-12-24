@@ -319,10 +319,12 @@ def registrar_desvio_gps(rota_execucao, localizacao):
     limite = localizacao.timestamp - timedelta(
         seconds=TEMPO_PERSISTENCIA_DESVIO_SEGUNDOS * 2,
     )
+    # Todas as posições da janela: o celular manda uma a cada 3 segundos, e um limite de 10
+    # posições cobria só 27 segundos, menos que os 30 exigidos; o desvio nunca era registrado.
     posicoes = list(
         Localizacao.objects.filter(
             rota=rota_execucao, timestamp__gte=limite, timestamp__lte=localizacao.timestamp,
-        ).order_by('-timestamp', '-pk')[:10]
+        ).order_by('-timestamp', '-pk')
     )
     posicoes_validas = [
         ponto for ponto in posicoes
@@ -363,6 +365,78 @@ def contar_alunos_a_bordo(rota):
     return sum(tipo == 'embarque' for tipo in status_por_aluno.values())
 
 
+RAIO_DESTINO_METROS = 150
+LONGE_DO_DESTINO_METROS = 300
+PERMANENCIA_NO_DESTINO = timedelta(minutes=2)
+
+
+def destino_da_viagem(rota):
+    """(latitude, longitude) do ponto final previsto: a última parada, ou o fim do trajeto."""
+    if not rota.viagem_id or not rota.viagem.programacao_id:
+        return None
+    planejada = rota.viagem.programacao.rota
+    ultima = planejada.paradas.order_by('-ordem').values_list('latitude', 'longitude').first()
+    if ultima:
+        return float(ultima[0]), float(ultima[1])
+    if isinstance(planejada.trajeto, list) and planejada.trajeto:
+        return float(planejada.trajeto[-1][0]), float(planejada.trajeto[-1][1])
+    return None
+
+
+def distancia_metros(latitude, longitude, ponto):
+    return distancia_ponto_segmento_metros(latitude, longitude, ponto, ponto)
+
+
+def distancia_ate_o_destino(rota, localizacao=None):
+    """Distância da última posição ao destino, ou None se não der para saber."""
+    destino = destino_da_viagem(rota)
+    localizacao = localizacao or rota.coordenadas.order_by('-timestamp', '-pk').first()
+    if not destino or not localizacao:
+        return None
+    return distancia_metros(float(localizacao.latitude), float(localizacao.longitude), destino)
+
+
+def chegou_ao_destino(rota, agora, exigir_permanencia=True):
+    """Ônibus vazio, no destino depois de ter saído de perto dele, e (se pedido) parado lá há 2 min."""
+    if not rota.ativa or rota.interrompida:
+        return False
+    destino = destino_da_viagem(rota)
+    if not destino:
+        return False
+    pontos = rota.coordenadas.order_by('-timestamp', '-pk')
+    ultima = pontos.first()
+    if not ultima or distancia_metros(float(ultima.latitude), float(ultima.longitude), destino) > RAIO_DESTINO_METROS:
+        return False
+    if contar_alunos_a_bordo(rota):
+        return False
+    # Do mais recente para trás: a chegada é o primeiro ponto da permanência atual no raio.
+    # Sem nenhum ponto longe antes, é o começo de uma linha que termina onde começa: não chegou.
+    chegada, saiu_do_raio, esteve_longe = ultima.timestamp, False, False
+    for momento, latitude, longitude in pontos.values_list('timestamp', 'latitude', 'longitude').iterator():
+        distancia = distancia_metros(float(latitude), float(longitude), destino)
+        if distancia <= RAIO_DESTINO_METROS:
+            if not saiu_do_raio:
+                chegada = momento
+            continue
+        saiu_do_raio = True
+        if distancia > LONGE_DO_DESTINO_METROS:
+            esteve_longe = True
+            break
+    if not esteve_longe:
+        return False
+    return not exigir_permanencia or agora - chegada >= PERMANENCIA_NO_DESTINO
+
+
+def encerrar_viagem(rota, agora, automatica=False):
+    """Encerra a execução e conclui a viagem programada."""
+    rota.ativa = False
+    rota.fim = agora
+    rota.encerrada_automaticamente = automatica
+    rota.save(update_fields=['ativa', 'fim', 'encerrada_automaticamente'])
+    if rota.viagem_id:
+        Viagem.objects.filter(pk=rota.viagem_id).update(status=Viagem.STATUS_CONCLUIDA)
+
+
 def processar_rotas_sem_gps(agora=None, motorista_id=None, veiculo_id=None):
     """Marca rotas sem GPS há 15 minutos como interrompidas, sob lock."""
     agora = agora or timezone.now()
@@ -391,6 +465,11 @@ def processar_rotas_sem_gps(agora=None, motorista_id=None, veiculo_id=None):
             ultima_atividade = ultima_localizacao.timestamp if ultima_localizacao else rota.inicio
             if ultima_atividade and agora - ultima_atividade < ROTA_INTERROMPIDA_APOS:
                 continue
+            # O sinal acabou com o ônibus vazio no destino: a viagem terminou, não foi interrompida.
+            if ultima_localizacao and chegou_ao_destino(rota, agora, exigir_permanencia=False):
+                encerrar_viagem(rota, ultima_atividade, automatica=True)
+                atualizadas.append(rota.pk)
+                continue
 
             rota.interrompida = True
             rota.interrompida_em = agora
@@ -418,8 +497,11 @@ def obter_estado_gps(rota, ultima_localizacao=None, agora=None):
     return 'sem_sinal'
 
 
-# O motorista pode começar a viagem programada a partir desse tempo antes da saída.
-ANTECEDENCIA_INICIO = timedelta(minutes=5)
+# O botão de iniciar aparece no horário da saída, como num aplicativo de corrida.
+ANTECEDENCIA_INICIO = timedelta(0)
+# O motorista recebe um aviso esse tempo antes da saída, para ficar pronto.
+AVISO_ANTES_DA_SAIDA = timedelta(minutes=10)
+LIMITE_PREVIA = 5
 DIAS_ESCALA = ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')
 
 
@@ -447,10 +529,20 @@ def escala_do_motorista(motorista, hoje=None, dias=7):
         for viagem in lista:
             viagem.chegada = (datetime.combine(dia, viagem.horario_saida)
                               + timedelta(minutes=viagem.programacao.duracao_minutos)).time()
+        # A prévia mostra até 5 viagens por dia. Hoje, primeiro as que ainda vão acontecer.
+        if indice == 0:
+            abertas = [v for v in lista if v.status in (Viagem.STATUS_PROGRAMADA, Viagem.STATUS_EM_ANDAMENTO)]
+            feitas = [v for v in reversed(lista) if v not in abertas]
+            escolhidas = set(v.pk for v in (abertas + feitas)[:LIMITE_PREVIA])
+            visiveis = [v for v in lista if v.pk in escolhidas]
+        else:
+            visiveis = lista[:LIMITE_PREVIA]
         escala.append({
             'data': dia,
             'nome': 'Hoje' if indice == 0 else 'Amanhã' if indice == 1 else DIAS_ESCALA[dia.weekday()],
             'viagens': lista,
+            'visiveis': visiveis,
+            'ocultas': len(lista) - len(visiveis),
             'ativas': sum(1 for viagem in lista if viagem.status != Viagem.STATUS_CANCELADA),
         })
     return escala

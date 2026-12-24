@@ -149,7 +149,7 @@ class PrevisaoRotaTests(TestCase):
         for corpo in ({}, {'latitude': -16}, {'latitude': None, 'longitude': None}, []):
             self.assertEqual(self.consultar(self.responsavel.usuario, corpo).status_code, 400, corpo)
 
-    def test_api_atende_instituicao_que_compartilha_localizacao(self):
+    def test_estimativa_e_so_dos_responsaveis(self):
         self.posicionar_onibus(-48.00)
         usuario = Usuario.objects.create_user(
             username='escola', email='escola@teste.local', password='senha-teste-123',
@@ -157,7 +157,12 @@ class PrevisaoRotaTests(TestCase):
         )
         Instituicao.objects.create(usuario=usuario)
         resposta = self.consultar(usuario, {'latitude': -16, 'longitude': -47.99})
-        self.assertEqual(resposta.json()['espera']['situacao'], 'no_trajeto')
+        self.assertEqual(resposta.status_code, 403)
+        self.client.force_login(usuario)
+        self.assertEqual(self.client.get(reverse('api_posicao_rota', args=(self.rota.pk,))).json()['previsao_pontos'], [])
+        self.assertContains(self.client.get(reverse('mapa_unificado')), 'data-permitida="0"')
+        self.client.force_login(self.responsavel.usuario)
+        self.assertContains(self.client.get(reverse('mapa_unificado')), 'data-permitida="1"')
 
     def test_api_restringe_acesso_e_valida_coordenadas(self):
         self.assertEqual(self.consultar(self.alheio.usuario, {}).status_code, 404)

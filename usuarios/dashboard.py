@@ -355,6 +355,27 @@ def _horarios_previstos(programacao, saida):
     return {parada.pk: saida + duracao * (indice / total) for indice, parada in enumerate(paradas)}
 
 
+def _ordem_para_a_familia(cartoes):
+    """Em andamento no topo; depois as próximas (a mais perto primeiro); por fim as já encerradas,
+    da mais recente para a mais antiga."""
+    em_curso = [c for c in cartoes if c['situacao'] in ('andamento', 'interrompida')]
+    proximas = sorted((c for c in cartoes if c['situacao'] == 'programada'), key=lambda c: c['saida'])
+    encerradas = sorted(
+        (c for c in cartoes if c not in em_curso and c['situacao'] != 'programada'),
+        key=lambda c: c['saida'], reverse=True,
+    )
+    return em_curso + proximas + encerradas
+
+
+def _concluida_para_a_familia(cartao):
+    """Viagem ainda no ar, mas todos os filhos dela já desceram: para a família, acabou."""
+    if cartao['situacao'] == 'andamento' and cartao['alunos'] and all(
+        aluno['estado'] == 'desembarcou' for aluno in cartao['alunos']
+    ):
+        cartao['situacao'] = 'concluida'
+        cartao['situacao_rotulo'] = 'Concluída'
+
+
 def viagens_de_hoje_da_familia(responsavel, agora=None):
     """Viagens reservadas hoje para os filhos, na ordem do dia, com a situação de cada uma."""
     from transporte.models import Viagem, VinculoTransporte
@@ -419,6 +440,8 @@ def viagens_de_hoje_da_familia(responsavel, agora=None):
                 situacao = ('cancelada', 'Cancelada')
             elif rota or (viagem and viagem.status == Viagem.STATUS_CONCLUIDA):
                 situacao = ('concluida', 'Concluída')
+            elif saida + timedelta(minutes=programacao.duracao_minutos) < agora:
+                situacao = ('perdida', 'Não realizada')
             else:
                 situacao = ('programada', 'Programada')
             duracao = timedelta(minutes=programacao.duracao_minutos)
@@ -455,6 +478,8 @@ def viagens_de_hoje_da_familia(responsavel, agora=None):
             estado = ('ausente', 'Não embarcou')
         elif cartao['situacao'] == 'cancelada':
             estado = ('cancelada', 'Viagem cancelada')
+        elif cartao['situacao'] == 'perdida':
+            estado = ('ausente', 'A viagem não saiu')
         else:
             estado = ('aguardando', 'Aguardando o ônibus')
         horarios = cartao['_horarios']
@@ -469,7 +494,9 @@ def viagens_de_hoje_da_familia(responsavel, agora=None):
             'estado': estado[0],
             'estado_rotulo': estado[1],
         })
-    resultado = sorted(cartoes.values(), key=lambda cartao: cartao['ordem'])
+    for cartao in cartoes.values():
+        _concluida_para_a_familia(cartao)
+    resultado = _ordem_para_a_familia(list(cartoes.values()))
     for cartao in resultado:
         del cartao['_horarios']
     # A próxima do dia ganha destaque: a primeira que ainda não saiu.
@@ -611,7 +638,11 @@ def agenda_da_familia(responsavel, segunda, agora=None):
             if cartao['situacao'] != 'cancelada':
                 resumo_filhos[vinculo.aluno_id]['viagens'] += 1
                 resumo_filhos[vinculo.aluno_id]['dias'].add(dia)
-        lista = sorted(cartoes.values(), key=lambda cartao: cartao['saida'])
+        for cartao in cartoes.values():
+            _concluida_para_a_familia(cartao)
+            if cartao['situacao'] == 'concluida':
+                cartao['rota_id'] = None
+        lista = _ordem_para_a_familia(list(cartoes.values()))
         for cartao in lista:
             del cartao['_horarios']
             cartao['filhos'] = ' '.join(str(aluno['id']) for aluno in cartao['alunos'])

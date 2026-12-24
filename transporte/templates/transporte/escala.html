@@ -1,9 +1,21 @@
 {% extends 'base.html' %}
 {% block content %}
 <style>
-    .escala-grade { display:grid; grid-template-columns:minmax(180px,1.2fr) repeat(7, minmax(118px,1fr)); min-width:1010px; }
-    .escala-grade > [role="cell"] { min-width:0; }
-    .escala-grade > .fixa { position:sticky; left:0; z-index:2; }
+    .escala-grade { display:grid; grid-template-columns:minmax(190px,1.2fr) repeat(7, minmax(118px,1fr)); min-width:1010px; }
+    .escala-grade [role="cell"] { min-width:0; }
+    /* Só a lista rola: o cabeçalho dos dias fica sempre à mostra. */
+    .escala-rolagem { max-height:calc(100vh - 7rem); overflow:auto; overscroll-behavior:contain; }
+    .escala-grade .cabeca { position:sticky; top:0; z-index:3; }
+    .escala-grade .fixa { position:sticky; left:0; z-index:2; }
+    .escala-grade .cabeca.fixa { z-index:4; }
+    /* O nome do motorista acompanha a rolagem enquanto a linha dele está na tela. */
+    .escala-grade .fixa-conteudo { position:sticky; top:5.25rem; }
+    /* Um motorista em branco, o seguinte em cinza. */
+    .escala-linha > * { background:#fff; }
+    .escala-linha.par > * { background:#f1f5f9; }
+    .escala-linha > * { border-bottom:1px solid #cbd5e1; }
+    /* A coluna de hoje ganha só um contorno azul, sobre qualquer fundo. */
+    .escala-grade .coluna-hoje { box-shadow:inset 2px 0 0 #93c5fd, inset -2px 0 0 #93c5fd; }
     .escala-dias::-webkit-scrollbar { display:none; }
     .escala-dias { scrollbar-width:none; }
 </style>
@@ -58,12 +70,12 @@
     {% if escala.linhas %}
     {# Computador: a grade da semana, um motorista por linha. #}
     <div class="mt-4 hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:block">
-        <div class="overflow-x-auto">
+        <div class="escala-rolagem">
             <div class="escala-grade" role="table" aria-label="Escala da semana">
                 <div class="contents" role="row">
-                    <div class="fixa border-b border-r border-gray-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500" role="columnheader">Motorista</div>
+                    <div class="cabeca fixa flex items-end border-b-2 border-r border-slate-300 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-gray-500" role="columnheader">Motorista</div>
                     {% for dia in escala.dias %}
-                    <div class="border-b border-gray-200 px-3 py-2.5 text-center {% if dia.hoje %}bg-blue-50{% else %}bg-slate-50{% endif %}" role="columnheader">
+                    <div class="cabeca border-b-2 border-slate-300 px-3 py-2.5 text-center {% if dia.hoje %}coluna-hoje bg-blue-50{% else %}bg-slate-50{% endif %}" role="columnheader">
                         <p class="text-xs font-bold uppercase tracking-wide {% if dia.hoje %}text-blue-800{% else %}text-gray-500{% endif %}">{{ dia.curto }}{% if dia.hoje %} · hoje{% endif %}</p>
                         <p class="font-display text-lg font-bold leading-tight {% if dia.hoje %}text-blue-900{% elif dia.passado %}text-gray-400{% else %}text-gray-900{% endif %}">{{ dia.data|date:'d/m' }}</p>
                         <p class="text-[11px] text-gray-500">{{ dia.viagens }} viage{{ dia.viagens|pluralize:'m,ns' }}</p>
@@ -71,16 +83,18 @@
                     {% endfor %}
                 </div>
                 {% for linha in escala.linhas %}
-                <div class="contents" role="row" data-escala-motorista data-busca="{{ linha.nome }} {{ linha.linhas|join:' ' }}">
-                    <div class="fixa flex items-center gap-3 border-b border-r border-gray-200 bg-white px-4 py-3" role="rowheader">
-                        {% include 'transporte/_escala_avatar.html' %}
-                        <div class="min-w-0">
-                            <p class="break-words text-sm font-bold leading-snug text-gray-900">{{ linha.nome }}</p>
-                            {% if linha.viagens %}<p class="mt-0.5 text-xs text-gray-500">{{ linha.viagens }} viage{{ linha.viagens|pluralize:'m,ns' }} · {{ linha.horas }} · {{ linha.dias_trabalho }} dia{{ linha.dias_trabalho|pluralize }}</p>{% else %}<p class="mt-0.5 text-xs font-semibold text-gray-400">Sem viagens na semana</p>{% endif %}
+                <div class="escala-linha contents {% if forloop.counter|divisibleby:2 %}par{% endif %}" role="row" data-escala-motorista data-escala-linha data-busca="{{ linha.nome }} {{ linha.linhas|join:' ' }}">
+                    <div class="fixa border-r border-slate-300 px-4 py-3" role="rowheader">
+                        <div class="fixa-conteudo flex items-center gap-3">
+                            {% include 'transporte/_escala_avatar.html' %}
+                            <div class="min-w-0">
+                                <p class="break-words text-sm font-bold leading-snug text-gray-900">{{ linha.nome }}</p>
+                                {% if linha.viagens %}<p class="mt-0.5 text-xs text-gray-500">{{ linha.viagens }} viage{{ linha.viagens|pluralize:'m,ns' }} · {{ linha.horas }} · {{ linha.dias_trabalho }} dia{{ linha.dias_trabalho|pluralize }}</p>{% else %}<p class="mt-0.5 text-xs font-semibold text-gray-400">Sem viagens na semana</p>{% endif %}
+                            </div>
                         </div>
                     </div>
                     {% for celula in linha.celulas %}
-                    <div class="space-y-1.5 border-b border-gray-100 p-1.5 {% if forloop.counter0 == escala.indice_hoje and escala.e_atual %}bg-blue-50/50{% elif celula.data|date:'w' == '0' or celula.data|date:'w' == '6' %}bg-slate-50/60{% endif %}" role="cell">
+                    <div class="space-y-1.5 p-1.5 {% if celula.dia.hoje %}coluna-hoje{% endif %}" role="cell">
                         {% for v in celula.viagens %}{% include 'transporte/_escala_viagem.html' with link=True %}{% empty %}<p class="flex h-full min-h-14 items-center justify-center text-xs font-medium text-gray-300" data-escala-folga>Folga</p>{% endfor %}
                     </div>
                     {% endfor %}
@@ -177,6 +191,13 @@
             });
             const casa = !termo || normalizar(bloco.dataset.busca).includes(termo);
             bloco.style.display = casa && (comViagem || !turno) ? '' : 'none';
+        });
+        // Refaz a alternância de fundo só com os motoristas que ficaram na grade.
+        let indice = 0;
+        document.querySelectorAll('[data-escala-linha]').forEach(linha => {
+            if (linha.style.display === 'none') return;
+            indice += 1;
+            linha.classList.toggle('par', indice % 2 === 0);
         });
         // Aviso de lista vazia, em cada área.
         document.querySelectorAll('[data-escala-vazio]').forEach(aviso => {

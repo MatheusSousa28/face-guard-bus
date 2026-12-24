@@ -329,6 +329,8 @@ class Rota(models.Model):
     ativa = models.BooleanField(default=False)
     interrompida = models.BooleanField(default=False)
     interrompida_em = models.DateTimeField(null=True, blank=True)
+    # O sistema encerrou ao ver o ônibus vazio e parado no destino (o motorista é avisado).
+    encerrada_automaticamente = models.BooleanField(default=False)
     instituicao_notificacao_vista = models.BooleanField(default=False, db_index=True)
     resolvida_por = models.ForeignKey(
         'usuarios.Usuario', null=True, blank=True, on_delete=models.SET_NULL,

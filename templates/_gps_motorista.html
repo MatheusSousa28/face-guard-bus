@@ -1,0 +1,109 @@
+{# Envio do GPS do motorista em viagem, em qualquer tela do perfil dele (não só na catraca). #}
+{# Na tela inicial a situação aparece na caixa #gps-status; nas demais, num selo discreto no canto. #}
+<div id="gps-selo" role="status" aria-live="polite" hidden
+    class="fixed bottom-3 left-3 z-[90] max-w-[calc(100vw-1.5rem)] rounded-xl px-3 py-2 text-xs font-semibold shadow-lg ring-1 sm:max-w-sm">
+    <p class="flex items-center gap-2"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-signal"/></svg><span data-gps-texto></span></p>
+    <p data-gps-ajuda class="mt-1 hidden font-normal"></p>
+    <button type="button" data-gps-tentar class="mt-2 hidden w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-1.5 font-bold text-rose-800 ring-1 ring-rose-300 hover:bg-rose-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pin"/></svg>Permitir localização</button>
+</div>
+<script>
+(() => {
+    const caixa = document.getElementById('gps-status') || document.getElementById('gps-selo');
+    const naTelaInicial = caixa.id === 'gps-status';
+    const texto = caixa.querySelector('[data-gps-texto]');
+    const ajuda = caixa.querySelector('[data-gps-ajuda]');
+    const tentar = caixa.querySelector('[data-gps-tentar]');
+    const csrf = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1]
+        || document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+    const TONS = naTelaInicial
+        ? {ok: 'bg-emerald-50 text-emerald-900', aviso: 'bg-amber-50 text-amber-900', erro: 'bg-rose-50 text-rose-900'}
+        : {ok: 'bg-white text-emerald-800 ring-emerald-200', aviso: 'bg-amber-50 text-amber-900 ring-amber-200', erro: 'bg-rose-50 text-rose-900 ring-rose-200'};
+    const base = caixa.className.replace(/\b(bg|text|ring)-(emerald|amber|rose|white)\S*/g, '').trim();
+    let enviando = false, intervalo = null, ultimoEnvio = 0;
+
+    function mostrar(tom, mensagem, dica = '', botao = false) {
+        caixa.hidden = false;
+        caixa.className = `${base} ${TONS[tom]}`;
+        texto.textContent = mensagem;
+        ajuda.textContent = dica;
+        ajuda.classList.toggle('hidden', !dica);
+        tentar.classList.toggle('hidden', !botao);
+        tentar.classList.toggle('inline-flex', botao);
+        if (!naTelaInicial) tentar.classList.toggle('flex', botao);
+    }
+    const parar = () => { clearInterval(intervalo); intervalo = null; };
+    const iniciar = () => {
+        if (intervalo) return;
+        enviar();
+        intervalo = setInterval(enviar, 3000);
+    };
+
+    if (!('geolocation' in navigator)) {
+        mostrar('erro', 'Este aparelho ou navegador não oferece localização.', 'Use o navegador do celular (Chrome ou Safari) para a posição do ônibus aparecer no mapa.');
+        return;
+    }
+    if (!window.isSecureContext) {
+        mostrar('erro', 'A localização só funciona em endereço seguro (https).', 'Abra o sistema pelo endereço com https.');
+        return;
+    }
+
+    function enviar() {
+        if (enviando) return;
+        enviando = true;
+        navigator.geolocation.getCurrentPosition(async posicao => {
+            try {
+                const resposta = await fetch('{% url "api_gps" %}', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+                    body: JSON.stringify({latitude: posicao.coords.latitude, longitude: posicao.coords.longitude}),
+                });
+                const resultado = await resposta.json().catch(() => ({}));
+                const acabou = resultado.status === 'encerrada' || resposta.status === 409
+                    || (resposta.status === 400 && /Nenhuma viagem ativa/.test(resultado.mensagem || ''));
+                if (acabou) {
+                    // Encerrada (inclusive sozinha, ao chegar), interrompida ou fechada em outro aparelho:
+                    // para de enviar e atualiza a tela, que mostrava a viagem como em andamento.
+                    parar();
+                    const mensagem = resultado.mensagem || 'A viagem não está mais em andamento.';
+                    window.showActionToast?.(mensagem, resultado.status === 'encerrada' ? 'success' : 'info');
+                    navigator.vibrate?.([200, 100, 200]);
+                    if (naTelaInicial) { window.faceguardLiberarSaida?.(); setTimeout(() => location.reload(), 2500); }
+                    else mostrar(resultado.status === 'encerrada' ? 'ok' : 'aviso', mensagem);
+                    return;
+                }
+                if (!resposta.ok) throw new Error(resultado.mensagem || 'O sistema não aceitou a localização.');
+                ultimoEnvio = Date.now();
+                const precisao = Math.round(posicao.coords.accuracy || 0);
+                const hora = new Date().toLocaleTimeString('pt-BR');
+                if (naTelaInicial) mostrar('ok', `GPS do aparelho enviado às ${hora}`, precisao ? `Precisão de cerca de ${precisao} m.` : '');
+                else mostrar('ok', `Viagem em andamento: GPS enviado às ${hora}`);
+            } catch (erro) {
+                mostrar('erro', erro.message || 'Sem conexão para enviar a localização.', 'O envio continua tentando a cada 3 segundos.');
+            } finally {
+                enviando = false;
+            }
+        }, erro => {
+            enviando = false;
+            if (erro.code === erro.PERMISSION_DENIED) {
+                parar();
+                mostrar('erro', 'O acesso à localização foi negado.', 'Libere a localização para este site nas configurações do navegador (no cadeado ao lado do endereço) e toque em Permitir localização.', true);
+            } else if (erro.code === erro.POSITION_UNAVAILABLE) {
+                mostrar('aviso', 'Não foi possível descobrir a localização agora.', 'Confira se a localização (GPS) do celular está ligada.', !ultimoEnvio);
+            } else {
+                mostrar('aviso', 'O GPS está demorando para responder.', 'Tentando de novo…');
+            }
+        }, {enableHighAccuracy: true, timeout: 10000, maximumAge: 0});
+    }
+
+    tentar.addEventListener('click', () => { mostrar('aviso', 'Pedindo acesso à localização do aparelho…'); parar(); iniciar(); });
+    navigator.permissions?.query({name: 'geolocation'}).then(permissao => {
+        if (permissao.state === 'prompt') mostrar('aviso', 'Permita o acesso à localização para enviar a posição do ônibus.', 'O navegador vai perguntar: escolha Permitir.');
+        permissao.onchange = () => {
+            if (permissao.state === 'granted') { parar(); iniciar(); }
+            else if (permissao.state === 'denied') { parar(); enviar(); }
+        };
+    }).catch(() => {});
+    iniciar();
+    window.addEventListener('pagehide', parar, {once: true});
+})();
+</script>

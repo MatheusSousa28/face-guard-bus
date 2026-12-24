@@ -2,7 +2,8 @@
     <p id="painel-status" role="status" aria-live="polite" class="rounded-xl border border-gray-600 bg-black/80 px-4 py-3 text-center text-sm font-bold sm:px-5 sm:text-base">
         Câmera desligada. Ative-a para registrar um evento demonstrativo.
     </p>
-    <div class="relative w-full max-w-3xl aspect-video rounded-xl overflow-hidden border-4 border-gray-700 bg-black">
+    {# No celular o quadro fica em pé (3:4), como a tela e o rosto; a partir do tablet, 16:9 como antes. #}
+    <div class="relative w-full max-w-3xl aspect-[3/4] max-h-[70vh] sm:aspect-video sm:max-h-none rounded-xl overflow-hidden border-4 border-gray-700 bg-black">
         <video id="webcam" autoplay playsinline class="w-full h-full object-cover transform -scale-x-100"></video>
         <div class="absolute top-0 left-0 w-full h-1 bg-green-500 opacity-50 animate-pulse"></div>
     </div>

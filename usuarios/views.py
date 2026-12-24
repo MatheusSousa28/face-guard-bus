@@ -19,7 +19,7 @@ import json
 import io
 import secrets
 from django.core.paginator import Paginator, EmptyPage
-from datetime import timedelta
+from datetime import datetime, timedelta
 from . import notificacoes as servico
 from .context_processors import preparar
 from django.core.files.base import ContentFile
@@ -29,8 +29,9 @@ from alunos.validators import parse_data_nascimento
 from transporte.models import (
     ProgramacaoTransporte, Rota, Veiculo, Viagem,
 )
+from .atualizacao import versao_do_motorista, versao_do_responsavel
 from transporte.services import (
-    ANTECEDENCIA_INICIO, contar_alunos_a_bordo, criar_vinculo_transporte, escala_do_motorista,
+    AVISO_ANTES_DA_SAIDA, LONGE_DO_DESTINO_METROS, contar_alunos_a_bordo, distancia_ate_o_destino, criar_vinculo_transporte, escala_do_motorista,
     gerar_viagens_programadas, liberada_em, processar_rotas_sem_gps,
 )
 
@@ -209,37 +210,57 @@ def painel_home(request):
             if rota_ativa else None
         )
         
-        #busca veículos autorizados para o motorista
-        veiculos = motorista.veiculos.all()
-        viagens_programadas = Viagem.objects.filter(
+        viagens_programadas = list(Viagem.objects.filter(
             Viagem.do_motorista(motorista),
             data=hoje,
             status=Viagem.STATUS_PROGRAMADA,
         ).select_related('programacao__veiculo', 'programacao__rota', 'veiculo').order_by(
             'horario_saida', 'pk',
-        )
-        possui_programacao_transporte = ProgramacaoTransporte.objects.filter(
-            motorista=motorista, ativa=True,
-        ).exists()
-        # Cada viagem só pode começar perto da saída; até lá a tela mostra quando ela é liberada.
+        ))
+        # Como num aplicativo de corrida: a próxima viagem avisa 10 minutos antes e o botão
+        # de iniciar aparece no horário da saída. O motorista não escolhe ônibus nem viagem.
         agora = timezone.now()
-        viagens_programadas = list(viagens_programadas)
-        for viagem in viagens_programadas:
-            viagem.liberada_em = liberada_em(viagem)
-            viagem.liberada = viagem.liberada_em <= agora
-        bloqueadas = [viagem.liberada_em for viagem in viagens_programadas if not viagem.liberada]
+
+        def saida_de(viagem):
+            return timezone.make_aware(datetime.combine(viagem.data, viagem.horario_saida))
+
+        # A que passou do horário de chegada sem ser iniciada não é mais oferecida.
+        viagens_programadas = [
+            viagem for viagem in viagens_programadas
+            if saida_de(viagem) + timedelta(minutes=viagem.programacao.duracao_minutos) > agora
+        ]
+        proxima = viagens_programadas[0] if viagens_programadas else None
+        if proxima:
+            proxima.saida = saida_de(proxima)
+            proxima.liberada_em = liberada_em(proxima)
+            proxima.aviso_em = proxima.saida - AVISO_ANTES_DA_SAIDA
+            proxima.liberada = proxima.liberada_em <= agora
+            proxima.prestes = proxima.aviso_em <= agora
+            proxima.atraso = max(0, int((agora - proxima.saida).total_seconds() // 60))
+        escala = escala_do_motorista(motorista, hoje)
+        # Sem mais viagens hoje: a próxima de outro dia, para ele saber quando volta.
+        proximo_dia = None
+        if not proxima:
+            for dia in escala[1:]:
+                ativas = [v for v in dia['viagens'] if v.status != Viagem.STATUS_CANCELADA]
+                if ativas:
+                    proximo_dia = {'nome': dia['nome'], 'data': dia['data'], 'viagem': ativas[0]}
+                    break
 
         contexto = {
             'rota_ativa': rota_ativa,
+            'versao_inicio': '' if rota_ativa and not rota_ativa.interrompida else versao_do_motorista(motorista),
             'ultima_localizacao': ultima_localizacao,
-            'veiculos': veiculos,
+            # Longe do destino, o encerramento pede o motivo (vira ocorrência para a instituição).
+            'encerrar_com_motivo': bool(rota_ativa and not rota_ativa.interrompida and (
+                request.GET.get('encerrar') == 'motivo'
+                or (distancia_ate_o_destino(rota_ativa, ultima_localizacao) or 0) > LONGE_DO_DESTINO_METROS
+            )),
             'viagens_programadas': viagens_programadas,
-            'alguma_liberada': any(viagem.liberada for viagem in viagens_programadas),
-            'primeira_liberada': next((viagem.pk for viagem in viagens_programadas if viagem.liberada), None),
-            'proxima_liberacao': min(bloqueadas) if bloqueadas else None,
-            'antecedencia_minutos': int(ANTECEDENCIA_INICIO.total_seconds() // 60),
-            'escala': escala_do_motorista(motorista, hoje),
-            'possui_programacao_transporte': possui_programacao_transporte,
+            'proxima': proxima,
+            'proximo_dia': proximo_dia,
+            'aviso_minutos': int(AVISO_ANTES_DA_SAIDA.total_seconds() // 60),
+            'escala': escala,
             'ocorrencias_pendentes': servico.ocorrencias_do_motorista(motorista).filter(justificativa='').count(),
             'ocorrencias_da_viagem': (
                 OcorrenciaTransporte.objects.filter(viagem=rota_ativa.viagem, justificativa='').count()
@@ -259,7 +280,8 @@ def painel_home(request):
             'usuarios/home_responsavel.html',
             {
                 **contexto_dashboard_responsavel(usuario.responsavel),
-                'viagens_hoje': viagens_de_hoje_da_familia(usuario.responsavel),
+                'viagens_hoje': (viagens_hoje := viagens_de_hoje_da_familia(usuario.responsavel)),
+                'versao_inicio': versao_do_responsavel(usuario.responsavel, cartoes=viagens_hoje),
                 'hoje_rotulo': data_por_extenso(timezone.localdate()),
             },
         )
@@ -1248,3 +1270,12 @@ def marcar_todas_notificacoes_lidas(request):
     if request.headers.get('x-requested-with') == 'XMLHttpRequest':
         return JsonResponse({'ok': True, 'marcadas': total, 'nao_lidas_total': 0})
     return redirect('notificacoes')
+
+
+@login_required(login_url='login')
+def api_versao_inicio(request):
+    """Versão do que a tela inicial mostra: quando muda, a tela se recarrega (ver atualizacao.py)."""
+    from .atualizacao import versao_da_tela_inicial
+    if hasattr(request.user, 'motorista'):
+        processar_rotas_sem_gps(motorista_id=request.user.motorista.pk)
+    return JsonResponse({'versao': versao_da_tela_inicial(request.user)})

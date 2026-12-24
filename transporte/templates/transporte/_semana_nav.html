@@ -1,13 +1,15 @@
-{# Navegação entre semanas. Recebe semana: rotulo, e_atual, anterior e proxima. #}
-        <nav aria-label="Semana" class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <p class="flex items-center gap-2 text-sm font-semibold text-gray-800">
-                <svg class="h-4 w-4 text-blue-700" aria-hidden="true"><use href="#i-calendar"/></svg>
-                <span>{{ semana.rotulo }}</span>
-                {% if semana.e_atual %}<span class="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">Semana atual</span>{% endif %}
-            </p>
-            <div class="inline-flex overflow-hidden rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-700 shadow-sm">
-                {% if semana.anterior %}<a href="?semana={{ semana.anterior|date:'Y-m-d' }}" class="px-3 py-2 transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600">Semana anterior</a>{% else %}<span class="cursor-not-allowed px-3 py-2 text-gray-300" aria-disabled="true">Semana anterior</span>{% endif %}
-                <a href="?" class="border-x border-gray-300 px-3 py-2 transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 {% if semana.e_atual %}bg-blue-50 text-blue-800{% endif %}" {% if semana.e_atual %}aria-current="true"{% endif %}>Hoje</a>
-                {% if semana.proxima %}<a href="?semana={{ semana.proxima|date:'Y-m-d' }}" class="px-3 py-2 transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600">Próxima semana</a>{% else %}<span class="cursor-not-allowed px-3 py-2 text-gray-300" aria-disabled="true">Próxima semana</span>{% endif %}
-            </div>
-        </nav>
+{# Navegação entre semanas. Recebe semana: rotulo, selo, e_atual, anterior, proxima e os limites. #}
+{# As datas ficam numa linha só delas: os botões mantêm o mesmo tamanho em qualquer semana. #}
+<nav aria-label="Semana" class="flex w-full flex-col gap-2 sm:w-auto lg:items-end">
+    <p class="flex min-h-6 flex-wrap items-center gap-2 text-sm font-semibold text-gray-800">
+        <svg class="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true"><use href="#i-calendar"/></svg>
+        <span>{{ semana.rotulo }}</span>
+        {% if semana.selo %}<span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if semana.e_atual %}bg-blue-100 text-blue-800{% else %}bg-slate-100 text-slate-700{% endif %}">{{ semana.selo }}</span>{% endif %}
+    </p>
+    <div class="grid w-full grid-cols-[1fr_auto_1fr] overflow-hidden rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-700 shadow-sm sm:w-[23rem]">
+        {% if semana.anterior %}<a href="?semana={{ semana.anterior|date:'Y-m-d' }}" class="whitespace-nowrap px-3 py-2 text-center transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600">Semana anterior</a>{% else %}<span class="cursor-not-allowed whitespace-nowrap px-3 py-2 text-center text-gray-300" aria-disabled="true" title="A escala mostra até {{ semana.limite_antes }} semanas para trás">Semana anterior</span>{% endif %}
+        <a href="?" class="whitespace-nowrap border-x border-gray-300 px-4 py-2 text-center transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 {% if semana.e_atual %}bg-blue-50 text-blue-800{% endif %}" {% if semana.e_atual %}aria-current="true"{% endif %}>Hoje</a>
+        {% if semana.proxima %}<a href="?semana={{ semana.proxima|date:'Y-m-d' }}" class="whitespace-nowrap px-3 py-2 text-center transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600">Próxima semana</a>{% else %}<span class="cursor-not-allowed whitespace-nowrap px-3 py-2 text-center text-gray-300" aria-disabled="true" title="A escala mostra até {{ semana.limite_depois }} semanas à frente">Próxima semana</span>{% endif %}
+    </div>
+    {% if not semana.anterior or not semana.proxima %}<p class="text-xs text-gray-500">Dá para ver até {{ semana.limite_antes }} semanas para trás e {{ semana.limite_depois }} à frente.</p>{% endif %}
+</nav>

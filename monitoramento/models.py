@@ -51,11 +51,13 @@ class OcorrenciaTransporte(models.Model):
     TIPO_EMBARQUE_DIVERGENTE = 'embarque_divergente'
     TIPO_DESEMBARQUE_DIVERGENTE = 'desembarque_divergente'
     TIPO_SEM_RESERVA = 'embarque_sem_reserva'
+    TIPO_ENCERRADA_FORA = 'encerrada_fora_destino'
     TIPOS = (
         (TIPO_SEM_RESERVA, 'Embarque sem reserva'),
         (TIPO_EMBARQUE_DIVERGENTE, 'Embarque em ponto diferente do previsto'),
         (TIPO_DESEMBARQUE_DIVERGENTE, 'Desembarque em ponto diferente do previsto'),
         (TIPO_DESVIO, 'Desvio de rota'),
+        (TIPO_ENCERRADA_FORA, 'Viagem encerrada fora do destino'),
     )
     # Ocorrências que comparam o ponto previsto com o ponto onde o aluno passou pela câmera.
     TIPOS_PONTO = (TIPO_EMBARQUE_DIVERGENTE, TIPO_DESEMBARQUE_DIVERGENTE)

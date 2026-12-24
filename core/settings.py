@@ -74,6 +74,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'usuarios.context_processors.notificacoes_do_usuario',
+                'usuarios.context_processors.gps_do_motorista',
                 'usuarios.navegacao.navegacao',
                 'core.versao.versao',
             ],

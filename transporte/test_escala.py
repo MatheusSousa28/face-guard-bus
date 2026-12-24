@@ -36,7 +36,8 @@ class EscalaTests(TestCase):
         hoje = date(2026, 12, 9)
         self.assertEqual(semana_pedida('', hoje), date(2026, 12, 7))
         self.assertEqual(semana_pedida('2026-12-12', hoje), date(2026, 12, 7))
-        self.assertEqual(semana_pedida('2030-01-01', hoje), date(2026, 12, 7) + timedelta(weeks=8))
+        self.assertEqual(semana_pedida('2030-01-01', hoje), date(2026, 12, 7) + timedelta(weeks=4))
+        self.assertEqual(semana_pedida('2020-01-01', hoje), date(2026, 12, 7) - timedelta(weeks=4))
         self.assertEqual(rotulo_da_semana(date(2026, 12, 28)), '28 de dezembro de 2026 a 3 de janeiro de 2027')
 
     def test_instituicao_ve_todos_os_motoristas_com_dias_horarios_e_linhas(self):
