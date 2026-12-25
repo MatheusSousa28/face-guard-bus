@@ -31,6 +31,10 @@ HIERARQUIA = {
     'editar_perfil': ('Meu perfil', 'home'),
     'alterar_senha_propria': ('Alterar senha', 'editar_perfil'),
     'cadastro_aluno': ('Cadastrar aluno', 'home'),
+    'cadastro_aluno_dados': ('Foto e rosto', 'cadastro_aluno'),
+    'privacidade_familia': ('Privacidade', 'home'),
+    'instituicao': ('Instituição', 'home'),
+    'termos_instituicao': ('Termos', 'instituicao'),
     'editar_aluno_responsavel': ('Editar aluno', 'home'),
     'ocorrencias_motorista': ('Ocorrências', 'home'),
     'escala_motoristas': ('Escala', 'home'),
@@ -50,8 +54,10 @@ GRUPOS = {
         'editar_rota_planejada', 'nova_programacao_transporte', 'viagem_extra_nova',
         'programacao_detalhe', 'editar_programacao', 'migrar_reservas_programacao', 'editar_viagem', 'local_escola',
     },
-    'painel_usuarios': {'painel_usuarios', 'usuario_novo', 'usuario_editar', 'usuario_senha'},
-    'cadastro_aluno': {'cadastro_aluno', 'editar_aluno_responsavel'},
+    'painel_usuarios': {'painel_usuarios', 'cadastro_aluno', 'usuario_novo', 'usuario_editar', 'usuario_senha'},
+    'cadastro_aluno': {'cadastro_aluno', 'cadastro_aluno_dados', 'editar_aluno_responsavel'},
+    'privacidade_familia': {'privacidade_familia', 'termo_detalhe'},
+    'instituicao': {'instituicao', 'termos_instituicao', 'termo_detalhe'},
     'editar_perfil': {'editar_perfil', 'alterar_senha_propria'},
 }
 
@@ -63,7 +69,7 @@ def _itens(usuario):
             ('revisoes_viagens', 'Revisões', 'shield'), ('notificacoes', 'Notificações', 'bell'),
             ('painel_aprovacoes', 'Aprovações', 'approve'), ('painel_veiculos', 'Frota', 'bus'),
             ('painel_gestao_transporte', 'Transporte', 'route'), ('escala_motoristas', 'Escala', 'calendar'),
-            ('painel_usuarios', 'Usuários', 'users'),
+            ('painel_usuarios', 'Usuários', 'users'), ('instituicao', 'Instituição', 'school'),
             ('editar_perfil', 'Meu perfil', 'user'),
         ]
     if hasattr(usuario, 'motorista'):
@@ -76,7 +82,8 @@ def _itens(usuario):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar viagem', 'map'),
             ('agenda_familia', 'Agenda', 'calendar'),
-            ('notificacoes', 'Notificações', 'bell'), ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'), ('editar_perfil', 'Meu perfil', 'user'),
+            ('notificacoes', 'Notificações', 'bell'), ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'),
+            ('privacidade_familia', 'Privacidade', 'shield'), ('editar_perfil', 'Meu perfil', 'user'),
         ]
     return [('home', 'Início', 'home'), ('editar_perfil', 'Meu perfil', 'user')]
 
@@ -94,6 +101,7 @@ def navegacao(request):
         if notificacoes.e_da_instituicao(usuario):
             contagens['revisoes_viagens'] = dados['pendentes_viagens']
             contagens['painel_aprovacoes'] = notificacoes.cadastros_pendentes()
+            contagens['instituicao'] = notificacoes.termos_para_conferir().count()
         elif notificacoes.e_motorista(usuario):
             contagens['ocorrencias_motorista'] = notificacoes.ocorrencias_do_motorista(
                 usuario.motorista,

@@ -63,6 +63,14 @@
         </div>
     </form>
 </section>
+<section class="mx-auto mt-5 max-w-2xl rounded-2xl bg-white p-6 shadow-lg sm:p-8" aria-labelledby="privacidade-titulo">
+    <h2 id="privacidade-titulo" class="font-display text-lg font-bold text-gray-900">Seus dados e privacidade</h2>
+    <p class="mt-1 text-sm text-gray-600">Baixe uma cópia do que o sistema guarda sobre você.{% if user.ciencia_aviso_em %} Você confirmou a leitura do aviso em {{ user.ciencia_aviso_em|date:'d/m/Y' }}.{% endif %}{% if contato_privacidade %} Para pedir a eliminação ou tirar dúvidas: <a href="mailto:{{ contato_privacidade }}" class="font-semibold text-blue-700 hover:underline">{{ contato_privacidade }}</a>.{% endif %}</p>
+    <div class="mt-4 flex flex-wrap gap-2">
+        <a href="{% url 'meus_dados' %}" class="rounded-lg border border-blue-200 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Baixar meus dados em PDF</a>
+        <a href="{% url 'privacidade' %}" class="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ler aviso de privacidade</a>
+    </div>
+</section>
 <script>
     const profilePhotoInput = document.getElementById('profile-photo');
     const profilePreview = document.getElementById('profile-preview');

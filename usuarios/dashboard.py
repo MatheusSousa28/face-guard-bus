@@ -4,7 +4,7 @@ from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import TruncDate, TruncHour
 from django.utils import timezone
 
-from alunos.models import Aluno
+from alunos.models import Aluno, TermoConsentimento
 from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte.models import Localizacao, Rota, RotaPlanejada, Veiculo
 from usuarios.models import Motorista, Responsavel
@@ -117,7 +117,14 @@ def contexto_dashboard_responsavel(responsavel):
         aluno for aluno in alunos
         if aluno.is_aprovado and not aluno.responsavel_aprovacao_notificada
     ]
+    # Cadastros que esperam um passo da família: assinar, corrigir o termo ou capturar o rosto.
+    termos_da_familia = [
+        termo for termo in TermoConsentimento.objects.filter(
+            responsavel=responsavel, situacao__in=(*TermoConsentimento.ABERTAS, TermoConsentimento.ASSINADO),
+        ) if termo.aluno_id is None or termo.situacao in (termo.RASCUNHO, termo.DEVOLVIDO)
+    ]
     return {
+        'termos_da_familia': termos_da_familia,
         'alunos': alunos,
         'total_alunos': len(alunos),
         'alunos_pendentes': sum(not aluno.is_aprovado for aluno in alunos),

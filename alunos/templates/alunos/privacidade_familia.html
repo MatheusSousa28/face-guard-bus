@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% load avatar %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl">
+    <header class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Privacidade</h1>
+        <p class="mt-1 text-sm text-gray-600">Veja o que o sistema guarda dos seus alunos, baixe uma cópia, corrija ou retire a autorização.</p>
+    </header>
+
+    <div class="space-y-4">
+        {% for aluno in alunos %}
+        <article class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-700 font-bold text-white" aria-hidden="true">{{ aluno.nome|iniciais }}{% if aluno.foto_perfil %}<img src="{{ aluno.foto_perfil|miniatura }}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">{% endif %}</span>
+                    <div class="min-w-0"><h2 class="truncate font-bold text-gray-900">{{ aluno.nome }}</h2>
+                        <p class="text-sm text-gray-500">Rosto: {% if aluno.dados_faciais %}guardado e cifrado{% else %}não há{% endif %} · Foto: {% if aluno.foto_perfil %}guardada{% else %}não há{% endif %}</p></div>
+                </div>
+                {% if aluno.termo %}{% with termo=aluno.termo %}{% include 'alunos/_situacao_termo.html' %}{% endwith %}{% elif aluno.revogado %}<span class="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-800">Revogado</span>{% endif %}
+            </div>
+            {% if aluno.revogado %}<p class="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Autorização revogada. O cadastro se encerra quando o aluno desembarcar.</p>{% endif %}
+            {% if aluno.renovar and not aluno.revogado %}
+            <form method="post" action="{% url 'termo_renovar' aluno.pk %}" data-sem-aviso class="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+                {% csrf_token %}<p class="font-semibold">{{ aluno.renovar }}</p>
+                <div class="flex flex-wrap items-end gap-3">
+                    {% if not aluno.termo %}<label class="font-semibold">Você é<select name="vinculo" required class="mt-1 w-40 rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"><option value="">Selecione</option>{% for valor, rotulo in vinculos %}<option value="{{ valor }}">{{ rotulo }}</option>{% endfor %}</select></label>{% endif %}
+                    <button type="submit" class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white hover:bg-blue-700">Gerar novo termo</button></div>
+            </form>
+            {% endif %}
+            <div class="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
+                {% if aluno.termo %}<a href="{% url 'termo_detalhe' aluno.termo.pk %}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Ver termo{% if aluno.termo.situacao == 'assinado' %} e revogar{% endif %}</a>{% endif %}
+                <a href="{% url 'dados_do_aluno' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Baixar dados em PDF</a>
+                {% if not aluno.revogado %}<a href="{% url 'editar_aluno_responsavel' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Corrigir dados</a>{% endif %}
+            </div>
+        </article>
+        {% empty %}
+        <div class="rounded-2xl border-2 border-dashed border-gray-200 bg-white px-6 py-12 text-center text-gray-600"><p class="font-semibold">Nenhum aluno vinculado.</p></div>
+        {% endfor %}
+    </div>
+
+    {% if encerrados %}
+    <section class="mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="encerrados-titulo">
+        <h2 id="encerrados-titulo" class="border-b border-gray-100 px-5 py-4 font-bold text-gray-900">Cadastros encerrados</h2>
+        <ul class="divide-y divide-gray-100">{% for termo in encerrados %}<li class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm"><span class="font-semibold text-gray-900">{{ termo.aluno_nome }}</span><span class="flex items-center gap-3">{% include 'alunos/_situacao_termo.html' %}<a href="{% url 'termo_detalhe' termo.pk %}" class="font-semibold text-blue-700 hover:underline">Ver termo</a></span></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="mt-6 rounded-2xl bg-slate-900 p-5 text-white">
+        <h2 class="font-display text-lg font-bold">Outro pedido ou dúvida?</h2>
+        <p class="mt-1 text-sm text-slate-300">{% if dados.privacidade_email %}Fale com {{ dados.privacidade_nome }}: <a href="mailto:{{ dados.privacidade_email }}" class="font-semibold text-white underline">{{ dados.privacidade_email }}</a>. {% endif %}Baixe também <a href="{% url 'meus_dados' %}" class="font-semibold text-white underline">os seus próprios dados</a> ou leia o <a href="{% url 'privacidade' %}" class="font-semibold text-white underline">aviso de privacidade</a>.</p>
+    </section>
+</div>
+{% endblock %}

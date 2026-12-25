@@ -628,22 +628,29 @@
             };
             const toastKind = kind => (kind === 'success' || kind === 'error') ? kind : 'info';
 
-            // Fotos de perfil: só PNG ou JPG de até 3 MB. Roda antes das pré-visualizações de cada tela,
+            // Fotos, documentos e logo: tipo e tamanho aceitos por campo (o servidor confere de novo). Roda antes das pré-visualizações de cada tela,
             // que nem chegam a ver um arquivo recusado.
             // O navegador dispara "input" e depois "change": os dois são barrados, e depois de limpar o campo
             // um novo "change" (já sem arquivo) deixa a tela e o botão de salvar como estavam.
+            const REGRAS_ARQUIVO = [
+                {marca: 'data-foto-perfil', tipos: ['image/png', 'image/jpeg'], nome: /\.(png|jpe?g)$/i, mb: 3, tipo: 'Envie a foto em PNG ou JPG.', tamanho: 'A foto deve ter até 3 MB.'},
+                {marca: 'data-documento', tipos: ['application/pdf', 'image/png', 'image/jpeg'], nome: /\.(pdf|png|jpe?g)$/i, mb: 10, tipo: 'Envie o documento em PDF, JPG ou PNG.', tamanho: 'O documento deve ter até 10 MB.'},
+                {marca: 'data-logo', tipos: ['image/png'], nome: /\.png$/i, mb: 2, tipo: 'Envie a logo em PNG.', tamanho: 'A logo deve ter até 2 MB.'},
+            ];
             const barrarFotoInvalida = event => {
                 const input = event.target;
-                if (!(input instanceof HTMLInputElement) || input.type !== 'file' || !input.hasAttribute('data-foto-perfil')) return;
+                if (!(input instanceof HTMLInputElement) || input.type !== 'file') return;
+                const regra = REGRAS_ARQUIVO.find(item => input.hasAttribute(item.marca));
+                if (!regra) return;
                 const arquivo = input.files?.[0];
                 if (!arquivo) return;
-                const tipoOk = ['image/png', 'image/jpeg'].includes(arquivo.type) && /\.(png|jpe?g)$/i.test(arquivo.name);
-                const tamanhoOk = arquivo.size <= 3 * 1024 * 1024;
+                const tipoOk = regra.tipos.includes(arquivo.type) && regra.nome.test(arquivo.name);
+                const tamanhoOk = arquivo.size > 0 && arquivo.size <= regra.mb * 1024 * 1024;
                 if (tipoOk && tamanhoOk) return;
                 event.stopImmediatePropagation();
                 if (event.type !== 'change') return;
                 input.value = '';
-                window.showActionToast?.(tipoOk ? 'A foto deve ter até 3 MB.' : 'Envie a foto em PNG ou JPG.', 'error');
+                window.showActionToast?.(tipoOk ? regra.tamanho : regra.tipo, 'error');
                 input.dispatchEvent(new Event('change', {bubbles: true}));
             };
             document.addEventListener('input', barrarFotoInvalida, true);

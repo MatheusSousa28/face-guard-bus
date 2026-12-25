@@ -18,6 +18,7 @@
             <p class="mt-1 text-sm text-gray-600">{{ subtitulo_pagina }}</p>
         </div>
     </header>
+    {% if termo %}{% include 'alunos/_etapas.html' %}{{ termo_dados|json_script:'termo-assinado' }}{% endif %}
     <form id="user-form" data-async-submit="true" enctype="multipart/form-data" class="space-y-5">
         <div id="user-form-fields" class="space-y-5">
             <div class="flex items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white p-10 text-gray-500 shadow-sm"><span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-600 border-r-transparent" aria-hidden="true"></span>Carregando dados…</div>
@@ -360,7 +361,8 @@
     const objId = '{{ obj_id }}';
     const creating = !objId;
     const temTransporte = creating && category === 'aluno';
-    let currentUser = {}, vehicleOptions = [], selectedVehicleIds = new Set(), guardianOptions = [];
+    const termoAssinado = JSON.parse(document.getElementById('termo-assinado')?.textContent || 'null');
+    let currentUser = {}, vehicleOptions = [], selectedVehicleIds = new Set();
     const photoRequired = () => category === 'aluno' || category === 'responsavel';
     const card = (title, iconName, body, description = '') => `<section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-5 flex items-start gap-3 border-b border-gray-100 pb-4"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">${icon(iconName, 'h-5 w-5')}</span>
@@ -431,23 +433,22 @@
                 <img id="face-preview" alt="Pré-visualização da captura facial" class="absolute inset-0 hidden h-full w-full object-cover">
             </div>
             <input type="hidden" id="face-data" name="foto_base64">
-        </div>
-        <label class="mt-5 flex gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700"><input type="checkbox" name="termo_consentimento" required class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600"><span>Confirmo que há consentimento para coleta e armazenamento dos dados faciais para segurança escolar. <span class="text-red-600" aria-hidden="true">*</span></span></label>`,
+        </div>`,
         'Usada pela câmera do ônibus para reconhecer o aluno no embarque.');
     }
     function formMarkup(user) {
         let html = photoMarkup(user);
         if (category === 'aluno') {
-            html += card('Dados do aluno', 'child', `<div class="grid gap-4 sm:grid-cols-2">${field('Nome do aluno', 'nome', user.nome)}${field('Data de nascimento', 'data_nascimento', user.data_nascimento, 'date', `max="${ontemIso()}"`)}</div>`);
             if (creating) {
-                html += card('Responsável <span class="text-red-600" aria-hidden="true">*</span>', 'users', `<div class="relative">
-                    <label for="guardian-search" class="sr-only">Responsável</label>
-                    ${icon('search', 'pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400')}
-                    <input id="guardian-search" data-no-counter maxlength="100" data-option-picker type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="guardian-options" required placeholder="Digite para pesquisar o responsável" class="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 focus:ring-2 focus:ring-blue-500">
-                    <input type="hidden" name="responsavel_id">
-                    <div id="guardian-options" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl" role="listbox"></div>
-                </div>`, 'Somente responsáveis com cadastro aprovado.') + faceCaptureMarkup();
+                // Nome, nascimento e responsável vêm do termo assinado e não mudam aqui.
+                html += card('Termo de consentimento', 'shield', `<input type="hidden" name="termo_id" value="${termoAssinado.id}">
+                    <dl class="grid gap-4 text-sm sm:grid-cols-3">
+                        <div><dt class="text-xs text-gray-500">Aluno</dt><dd class="font-semibold text-gray-900">${escapeHtml(termoAssinado.aluno)}</dd><dd class="text-gray-600">${escapeHtml(termoAssinado.nascimento)}</dd></div>
+                        <div><dt class="text-xs text-gray-500">Responsável</dt><dd class="font-semibold text-gray-900">${escapeHtml(termoAssinado.responsavel)}</dd></div>
+                        <div><dt class="text-xs text-gray-500">Termo</dt><dd><a href="${escapeHtml(termoAssinado.url)}" class="font-semibold text-blue-700 hover:underline">${escapeHtml(termoAssinado.codigo)}</a></dd></div>
+                    </dl>`, 'Assinado pelas duas partes.') + faceCaptureMarkup();
             } else {
+                html += card('Dados do aluno', 'child', `<div class="grid gap-4 sm:grid-cols-2">${field('Nome do aluno', 'nome', user.nome)}${field('Data de nascimento', 'data_nascimento', user.data_nascimento, 'date', `max="${ontemIso()}"`)}</div>`);
                 html += card('Responsável', 'users', `<div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-500">${icon('user', 'h-5 w-5')}</span><div class="min-w-0"><p class="truncate font-semibold text-gray-900">${escapeHtml(user.responsavel)}</p><p class="truncate text-sm text-gray-600">${escapeHtml(user.email)}</p></div></div>`);
             }
         } else {
@@ -534,48 +535,6 @@
         updateSubmit();
     }
 
-    function setupGuardianPicker() {
-        const search = form.querySelector('#guardian-search');
-        const selected = form.querySelector('[name="responsavel_id"]');
-        const options = form.querySelector('#guardian-options');
-        if (!search) return;
-        const normalize = text => text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        const render = () => {
-            const query = normalize(search.value.trim());
-            const matches = guardianOptions.filter(person => normalize(`${person.nome} ${person.email}`).includes(query));
-            options.innerHTML = matches.length
-                ? matches.map(person => `<button type="button" role="option" data-guardian-id="${person.id}" data-guardian-label="${escapeHtml(person.nome)} (${escapeHtml(person.email)})" class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100 focus:bg-slate-100 focus:outline-none">${avatarHtml(person, 'h-8 w-8', 'text-xs')}<span class="min-w-0"><span class="block truncate font-semibold">${escapeHtml(person.nome)}</span><span class="block truncate text-xs text-slate-500">${escapeHtml(person.email)}</span></span></button>`).join('')
-                : `<p class="px-3 py-2 text-sm text-slate-500">${guardianOptions.length ? 'Nenhum responsável encontrado.' : 'Cadastre um responsável primeiro.'}</p>`;
-            options.classList.remove('hidden');
-            search.setAttribute('aria-expanded', 'true');
-        };
-        const close = () => { options.classList.add('hidden'); search.setAttribute('aria-expanded', 'false'); };
-        // Texto digitado não preenche o campo: só uma opção escolhida na lista.
-        const syncValidity = () => search.setCustomValidity(selected.value ? '' : 'Selecione um responsável da lista.');
-        syncValidity();
-        search.addEventListener('focus', render);
-        search.addEventListener('input', () => { selected.value = ''; syncValidity(); search._faceguardValidate?.(true); render(); updateSubmit(); });
-        options.addEventListener('mousedown', event => event.preventDefault());
-        search.parentElement.addEventListener('focusout', event => {
-            if (search.parentElement.contains(event.relatedTarget)) return;
-            close();
-            if (selected.value || !search.value) return;
-            search.value = '';
-            search.dispatchEvent(new Event('change', {bubbles: true}));
-        });
-        options.addEventListener('click', event => {
-            const option = event.target.closest('[data-guardian-id]');
-            if (!option) return;
-            selected.value = option.dataset.guardianId;
-            search.value = option.dataset.guardianLabel;
-            syncValidity();
-            search.dispatchEvent(new Event('change', {bubbles: true}));
-            close();
-            updateSubmit();
-        });
-        search.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
-    }
-
     // Veículos do motorista.
     const vehicleModal = document.getElementById('vehicle-selection-modal');
     function updateVehicleSummary() {
@@ -630,9 +589,11 @@
         const photo = form.querySelector('[name="foto_perfil"]');
         const missing = [];
         if (category === 'aluno') {
+            if (!creating) {
             if (!value('nome')) missing.push('nome do aluno');
             const birthIso = window.faceguardDateToIso?.(value('data_nascimento')) ?? value('data_nascimento');
             if (!birthIso || birthIso >= (window.faceguardTodayIso?.() || new Date().toISOString().slice(0, 10))) missing.push('data de nascimento válida');
+            }
         } else {
             if (!value('first_name')) missing.push('nome');
             if (!value('last_name')) missing.push('sobrenome');
@@ -647,9 +608,7 @@
         }
         if (photoRequired() && !photo.files.length && (creating || !currentUser.foto)) missing.push('foto de perfil');
         if (creating && category === 'aluno') {
-            if (!value('responsavel_id')) missing.push('responsável escolhido na lista');
             if (!value('foto_base64')) missing.push('captura facial');
-            if (!form.elements.termo_consentimento?.checked) missing.push('consentimento');
         }
         if (temTransporte) {
             if (!window.montadorTransporte) missing.push('transporte (cadastre um trajeto e uma programação antes)');
@@ -753,17 +712,6 @@
                 catch (error) { vehicleOptions = []; }
                 updateVehicleSummary();
             }
-            if (creating && category === 'aluno') {
-                try {
-                    const first = await request(`${api('responsavel')}?page=1`);
-                    guardianOptions = [...first.results];
-                    for (let page = 2; page <= first.pages; page++) guardianOptions.push(...(await request(`${api('responsavel')}?page=${page}`)).results);
-                } catch (error) {
-                    const input = form.querySelector('#guardian-search');
-                    input.placeholder = 'Falha ao carregar responsáveis'; input.disabled = true;
-                }
-                setupGuardianPicker();
-            }
             updateSubmit();
         } catch (error) {
             fields.innerHTML = `<div class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-red-700">${escapeHtml(error.message)}</div>`;
@@ -844,7 +792,7 @@
                 ? `<button type="button" data-action="photo" data-photo="${escapeHtml(user.foto)}" data-name="${escapeHtml(user.nome)}" aria-label="Ampliar foto de ${escapeHtml(user.nome)}" class="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-600">${avatarHtml(user)}</button>`
                 : avatarHtml(user);
             const actions = showDeleted
-                ? `<button type="button" data-action="restore" data-id="${user.id}" data-name="${escapeHtml(user.nome)}" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">${icon('restore')}Restaurar</button>`
+                ? category === 'aluno' ? '<span class=\"text-sm text-gray-500\">Rosto e fotos apagados</span>' : `<button type="button" data-action="restore" data-id="${user.id}" data-name="${escapeHtml(user.nome)}" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">${icon('restore')}Restaurar</button>`
                 : `<div data-acoes class="flex gap-1.5">
                     ${actionButton('view', 'eye', 'Visualizar', 'text-blue-700 hover:bg-blue-50', user.id, user.nome)}
                     ${actionButton('edit', 'edit', 'Editar', 'text-amber-700 hover:bg-amber-50', user.id, user.nome, `${urlLista}${category}/${user.id}/editar/`)}
@@ -1029,6 +977,7 @@
                 </section>`;
             } else {
                 rows += infoRow('mail', 'E-mail', escapeHtml(user.email));
+                rows += infoRow('shield', 'Aviso de privacidade', user.aviso_lido_em ? `Lido em ${escapeHtml(user.aviso_lido_em)}` : 'Será pedido no próximo acesso');
                 if (category !== 'instituicao') rows += infoRow('id', 'CPF', `<span class="font-mono">${escapeHtml(formatCpf(user.cpf))}</span>`);
                 if (category === 'motorista') extra = `<section class="border-t border-gray-100 px-5 py-4 sm:px-6"><h3 class="mb-3 flex items-center gap-2 font-bold text-gray-900">${icon('bus', 'h-5 w-5 text-blue-700')}Veículos autorizados</h3>${vehiclesMarkup(user.veiculos, 'Nenhum veículo autorizado.')}</section>`;
             }
@@ -1104,7 +1053,9 @@
             window.faceguardConfirmarExclusao({
                 nome: button.dataset.name,
                 rotulo: `Excluir ${alvo === 'instituicao' ? 'perfil' : singular[alvo]}`,
-                descricao: 'O perfil vai para Excluídos e pode ser restaurado depois.',
+                descricao: alvo === 'aluno'
+                    ? 'O rosto e as fotos são apagados e as reservas, encerradas. Não dá para restaurar: a volta exige um novo cadastro.'
+                    : 'O perfil vai para Excluídos e pode ser restaurado por 1 ano. Depois, os dados pessoais são eliminados.',
                 executar: async () => {
                     const result = await request(api(alvo, id), {method: 'DELETE'});
                     listCache.clear(); pendingLists.clear(); await loadList({force: true});

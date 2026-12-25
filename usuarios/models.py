@@ -41,6 +41,10 @@ class Usuario(AbstractUser):
     first_name = models.CharField("primeiro nome", max_length=150, blank=False)
     last_name = models.CharField("sobrenome", max_length=150, blank=False)
 
+    # Leitura do aviso de privacidade (LGPD, art. 9º). É ciência, não consentimento.
+    ciencia_aviso_versao = models.CharField(max_length=10, blank=True, default='', editable=False)
+    ciencia_aviso_em = models.DateTimeField(null=True, blank=True, editable=False)
+
     def __str__(self):
         return self.email
 
@@ -57,6 +61,65 @@ class Instituicao(models.Model):
 
     def __str__(self):
         return f"Instituição: {self.usuario.first_name}"
+
+class DadosInstituicao(models.Model):
+    """Dados da escola que aparecem no termo de consentimento. Registro único do sistema.
+
+    O nome e o local no mapa continuam em transporte.LocalEscola, que os trajetos usam:
+    assim existe um só lugar para cada informação.
+    """
+    OBRIGATORIOS = (
+        ('razao_social', 'razão social'), ('cnpj', 'CNPJ'), ('endereco', 'endereço'),
+        ('cidade', 'cidade'), ('uf', 'UF'), ('telefone', 'telefone'), ('email', 'e-mail'),
+        ('privacidade_nome', 'responsável pela privacidade'), ('privacidade_email', 'e-mail de privacidade'),
+        ('assinante_nome', 'quem assina o termo'), ('assinante_cargo', 'cargo de quem assina'),
+    )
+
+    razao_social = models.CharField(max_length=150, blank=True)
+    cnpj = models.CharField(max_length=14, blank=True)
+    endereco = models.CharField(max_length=200, blank=True)
+    cidade = models.CharField(max_length=80, blank=True)
+    uf = models.CharField(max_length=2, blank=True)
+    telefone = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    privacidade_nome = models.CharField(max_length=150, blank=True)
+    privacidade_email = models.EmailField(blank=True)
+    assinante_nome = models.CharField(max_length=150, blank=True)
+    assinante_cargo = models.CharField(max_length=80, blank=True)
+    logo = models.ImageField(upload_to='logos_instituicao/', null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'dados da instituição'
+        verbose_name_plural = 'dados da instituição'
+
+    def __str__(self):
+        return self.razao_social or 'Dados da instituição'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # sempre o mesmo registro
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def atual(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    @property
+    def nome(self):
+        from transporte.pedidos import local_da_escola
+        local = local_da_escola()
+        return local['nome'] if local else ''
+
+    @property
+    def cnpj_formatado(self):
+        c = self.cnpj
+        return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c
+
+    def pendencias(self):
+        """O que falta preencher para gerar termos."""
+        faltam = [] if self.nome else ['nome e local da escola']
+        return faltam + [rotulo for campo, rotulo in self.OBRIGATORIOS if not getattr(self, campo)]
+
 
 class Responsavel(models.Model):
     CORES_AVATAR = CORES_AVATAR

@@ -1,0 +1,9 @@
+{# Passos do cadastro do aluno. Recebe ``etapas`` de views_termos.etapas. #}
+<ol class="mb-6 grid gap-2 {% if etapas|length == 3 %}grid-cols-3{% else %}grid-cols-4{% endif %}" aria-label="Etapas do cadastro">
+    {% for etapa in etapas %}
+    <li {% if etapa.estado == 'atual' %}aria-current="step"{% endif %} class="min-w-0 border-t-4 pt-2 {% if etapa.estado == 'feita' %}border-green-500{% elif etapa.estado == 'atual' %}border-blue-600{% else %}border-gray-200{% endif %}">
+        <span class="flex items-center gap-1.5 text-xs font-bold {% if etapa.estado == 'feita' %}text-green-700{% elif etapa.estado == 'atual' %}text-blue-700{% else %}text-gray-500{% endif %}">{% if etapa.estado == 'feita' %}<svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-check-circle"/></svg><span class="sr-only">Concluída: </span>{% endif %}Etapa {{ etapa.numero }}</span>
+        <span class="mt-0.5 block text-xs leading-tight sm:text-sm {% if etapa.estado == 'futura' %}text-gray-500{% else %}font-semibold text-gray-900{% endif %}">{{ etapa.nome }}</span>
+    </li>
+    {% endfor %}
+</ol>

@@ -122,3 +122,18 @@ def mover_escola(nome, latitude, longitude, caminhos):
         RotaPlanejada.objects.filter(pk=rota.pk).update(trajeto=trajeto)
     LocalEscola(nome=nome, latitude=nova[0], longitude=nova[1]).save()
     return {'trajetos': len(mudam), 'pelas_ruas': pelas_ruas, 'so_nome': False}
+
+
+@transaction.atomic
+def renomear_escola(nome):
+    """Troca só o nome, no registro e na parada da escola de cada trajeto. Os percursos não mudam."""
+    nome = ' '.join((nome or '').split())
+    if not nome or len(nome) > 120:
+        raise ValidationError('Informe o nome da escola, com até 120 caracteres.')
+    registro = LocalEscola.objects.select_for_update().filter(pk=1).first()
+    if registro is None or registro.nome == nome:
+        return
+    mudam, _ = trajetos_da_escola({'lat': float(registro.latitude), 'lng': float(registro.longitude)})
+    ParadaRota.objects.filter(pk__in=[item['escola'].pk for item in mudam]).update(nome=nome)
+    registro.nome = nome
+    registro.save()

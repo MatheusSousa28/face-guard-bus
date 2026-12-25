@@ -1,0 +1,6 @@
+{# Campo de arquivo. Recebe: nome, rotulo, ajuda e, se preciso, opcional. A validação de tipo e tamanho fica em _form_feedback_script. #}
+<label class="block text-sm font-semibold text-gray-700">{{ rotulo }} {% if not opcional %}<span class="text-red-600" aria-hidden="true">*</span>{% endif %}
+    <input type="file" name="{{ nome }}" data-documento {% if not opcional %}required{% endif %} accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg"
+           class="mt-1 block w-full cursor-pointer rounded-lg border border-gray-300 bg-white text-sm font-normal text-gray-700 file:mr-3 file:cursor-pointer file:border-0 file:bg-blue-50 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+    <small class="mt-1 block font-normal text-gray-500">{% if ajuda %}{{ ajuda }} {% endif %}PDF, JPG ou PNG, até 10 MB.</small>
+</label>

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, views_instituicao, views_privacidade
 
 urlpatterns = [
     path('login/', view=views.login_view, name='login'),
@@ -7,9 +7,14 @@ urlpatterns = [
     path('home/api/versao/', views.api_versao_inicio, name='api_versao_inicio'),
     path('home/api/tendencia-eventos/', views.api_dashboard_tendencia, name='api_dashboard_tendencia'),
     path('home/api/painel/', views.api_dashboard_painel, name='api_dashboard_painel'),
+    path('aviso-de-privacidade/', views_privacidade.ciencia_aviso, name='ciencia_aviso'),
+    path('perfil/meus-dados/', views_privacidade.meus_dados, name='meus_dados'),
     path('perfil/editar/', views.editar_perfil, name='editar_perfil'),
     path('perfil/alterar-senha/', views.alterar_senha_propria, name='alterar_senha_propria'),
     path('cadastro/', view=views.cadastro_responsavel, name='cadastro'),
+    path('painel/instituicao/', views_instituicao.instituicao, name='instituicao'),
+    path('painel/instituicao/termo/previa/', views_instituicao.previa_termo, name='previa_termo'),
+    path('painel/instituicao/termos/', views_instituicao.termos_instituicao, name='termos_instituicao'),
     path('painel/aprovacoes/', views.painel_instituicao_aprovacoes, name='painel_aprovacoes'),
     path('painel/aprovacoes/aluno/<int:aluno_id>/analisar/', views.analisar_aluno_pendente, name='analisar_aluno_pendente'),
     path('painel/aprovacoes/<str:tipo>/<int:obj_id>/editar/', views.editar_cadastro_pendente, name='editar_cadastro_pendente'),

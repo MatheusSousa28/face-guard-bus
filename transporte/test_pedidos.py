@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from alunos.models import Aluno
+from alunos.testes_apoio import criar_termo
 from transporte.models import ParadaRota, ProgramacaoTransporte, RotaPlanejada, Veiculo
 from transporte.pedidos import ler_pedido, ler_vinculos, montar_opcoes
 from usuarios.models import Instituicao, Motorista, Responsavel, Usuario
@@ -37,6 +38,7 @@ class PedidoDeTransporteTests(TestCase):
         cls.aluno = Aluno.objects.create(
             nome='Aluno', data_nascimento='2018-01-01', responsavel=responsavel, foto_perfil='fotos/a.png',
         )
+        criar_termo(responsavel, aluno=cls.aluno)
 
     def pedido(self, **valores):
         dados = QueryDict(mutable=True)

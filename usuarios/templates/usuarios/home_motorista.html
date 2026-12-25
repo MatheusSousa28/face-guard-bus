@@ -53,6 +53,12 @@
                     <div class="min-w-0 flex-1"><p data-gps-texto class="font-semibold">Pedindo acesso à localização do aparelho…</p><p data-gps-ajuda class="mt-1 hidden text-xs"></p>
                         <button type="button" data-gps-tentar class="mt-2.5 hidden w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-bold text-rose-800 shadow-sm ring-1 ring-rose-300 hover:bg-rose-50 sm:w-auto"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pin"/></svg>Permitir localização</button></div>
                 </div>
+                {% for aluno in revogados_a_bordo %}
+                <form action="{% url 'desembarque_revogado' aluno.pk %}" method="POST" data-sem-aviso class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                    {% csrf_token %}<p class="min-w-0 flex-1"><strong>{{ aluno.nome }}</strong> está a bordo e a câmera não reconhece mais o rosto. Registre quando descer.</p>
+                    <button type="submit" class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700">Registrar desembarque</button>
+                </form>
+                {% endfor %}
                 <form action="{% url 'finalizar_rota' %}" method="POST" class="space-y-3">
                     {% csrf_token %}
                     {% if encerrar_com_motivo %}

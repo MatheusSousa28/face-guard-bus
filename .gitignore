@@ -1,3 +1,18 @@
 __pycache__/
 .venv/
 .env
+
+# Dados locais: banco e fotos enviadas
+/db.sqlite3
+/miniaturas/
+/perfil_alunos/
+/perfil_instituicoes/
+/perfil_motoristas/
+/capturas_camera/
+/fotos_veiculos/
+/perfil_responsaveis/
+/fotos_motoristas/
+/fotos_responsaveis/
+/revisoes_viagens/
+/termos/
+/logos_instituicao/

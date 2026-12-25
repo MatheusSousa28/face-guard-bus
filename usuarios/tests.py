@@ -14,7 +14,8 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from alunos.models import Aluno
+from alunos.models import Aluno, TermoConsentimento
+from alunos.testes_apoio import criar_termo
 from monitoramento.models import Evento
 from transporte.models import (
     ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo,
@@ -74,7 +75,7 @@ class FluxosCadastroTests(TestCase):
         response = self.client.post(reverse('cadastro'), {
             'first_name': 'Ana', 'last_name': 'Silva', 'email': ' ANA@example.test ',
             'cpf': '123.456.789-02', 'senha': 'SenhaForte123!',
-            'confirmar_senha': 'SenhaForte123!', 'foto_perfil': self.imagem_png(),
+            'confirmar_senha': 'SenhaForte123!', 'foto_perfil': self.imagem_png(), 'ciencia': 'on',
         })
 
         self.assertRedirects(response, reverse('login'))
@@ -97,7 +98,7 @@ class FluxosCadastroTests(TestCase):
             'first_name': 'Bea', 'last_name': 'Lima', 'email': 'bea@example.test',
             'cpf': '12345678912', 'senha': 'SenhaForte123!',
             'confirmar_senha': 'SenhaForte123!', 'cor_avatar': 'red; background: url(x)',
-            'foto_perfil': self.imagem_png(),
+            'foto_perfil': self.imagem_png(), 'ciencia': 'on',
         })
 
         responsavel = Responsavel.objects.get(usuario__email='bea@example.test')
@@ -349,6 +350,7 @@ class FluxosCadastroTests(TestCase):
             nome='Aluno integral', data_nascimento='2018-01-01',
             responsavel=self.responsavel, foto_perfil='fotos/integral.png',
         )
+        criar_termo(self.responsavel, aluno=aluno)
         programacoes = []
         pontos_por_programacao = []
         for sentido, turno, veiculo in (
@@ -752,49 +754,38 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(mapa.status_code, 200)
         self.assertEqual(mapa.json()['rota']['id'], rota.pk)
 
-    def test_cadastro_de_aluno_exige_consentimento(self):
+    def test_captura_do_rosto_exige_termo_assinado_e_enviado(self):
         self.client.force_login(self.responsavel_usuario)
-
-        response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01', 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
-        })
-
-        self.assertRedirects(response, reverse('cadastro_aluno'))
+        for situacao in (TermoConsentimento.RASCUNHO, TermoConsentimento.DEVOLVIDO):
+            termo = criar_termo(self.responsavel, situacao=situacao)
+            url = reverse('cadastro_aluno_dados', args=(termo.pk,))
+            for response in (self.client.get(url), self.client.post(url, {
+                'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'foto_perfil': self.imagem_png(),
+            })):
+                self.assertRedirects(response, reverse('cadastro_aluno'))
         self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
 
     def test_cadastro_de_aluno_exibe_formulario_padronizado_com_foto_e_captura_separadas(self):
         self.client.force_login(self.responsavel_usuario)
+        termo = criar_termo(self.responsavel, situacao=TermoConsentimento.ENVIADO)
 
-        response = self.client.get(reverse('cadastro_aluno'))
+        response = self.client.get(reverse('cadastro_aluno_dados', args=(termo.pk,)))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'name="foto_perfil"')
         self.assertContains(response, 'Captura dos dados faciais')
         self.assertContains(response, 'Esta captura é separada da foto de perfil.')
-        self.assertContains(response, 'name="termo"')
+        self.assertContains(response, termo.codigo)
         self.assertNotContains(response, 'name="responsavel_id"')
         self.assertNotContains(response, 'Selecionar veículos')
 
     def test_cadastro_de_aluno_exige_foto_de_perfil_separada_da_captura_facial(self):
         self.client.force_login(self.responsavel_usuario)
+        url = reverse('cadastro_aluno_dados', args=(criar_termo(self.responsavel, situacao=TermoConsentimento.ENVIADO).pk,))
 
-        response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01',
-            'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'termo': 'on',
-        })
+        response = self.client.post(url, {'foto_base64': 'data:image/jpeg;base64,ZmFrZQ=='})
 
-        self.assertRedirects(response, reverse('cadastro_aluno'))
-        self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
-
-    def test_cadastro_de_aluno_rejeita_data_invalida_sem_tentar_processar_face(self):
-        self.client.force_login(self.responsavel_usuario)
-
-        response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'data_nascimento': 'data-inválida',
-            'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==', 'termo': 'on',
-        })
-
-        self.assertRedirects(response, reverse('cadastro_aluno'))
+        self.assertRedirects(response, url)
         self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
 
     def test_responsavel_nao_pode_aprovar_cadastros(self):
@@ -825,14 +816,16 @@ class FluxosCadastroTests(TestCase):
         Image.new('RGB', (32, 32), color='green').save(imagem, format='JPEG')
         captura = 'data:image/jpeg;base64,' + base64.b64encode(imagem.getvalue()).decode('ascii')
 
-        response = self.client.post(reverse('cadastro_aluno'), {
-            'nome': 'Criança Teste', 'data_nascimento': '2018-01-01', 'foto_base64': captura,
-            'foto_perfil': self.imagem_png('perfil-crianca.png'), 'termo': 'on',
+        termo = criar_termo(self.responsavel, situacao=TermoConsentimento.ENVIADO)
+        # O nome vem do termo assinado, mesmo que o formulário traga outro.
+        response = self.client.post(reverse('cadastro_aluno_dados', args=(termo.pk,)), {
+            'nome': 'Outro Nome', 'foto_base64': captura, 'foto_perfil': self.imagem_png('perfil-crianca.png'),
         })
 
         self.assertRedirects(response, reverse('home'))
         aluno = Aluno.objects.get(nome='Criança Teste')
         self.assertTrue(aluno.termo_consentimento)
+        self.assertEqual(aluno.termos.get(), termo)
         self.assertFalse(aluno.is_aprovado)
         self.assertEqual(len(json.loads(aluno.dados_faciais)), 128)
         self.assertTrue(aluno.foto_perfil.name.startswith('perfil_alunos/'))
@@ -1170,6 +1163,12 @@ class GerenciamentoUsuariosTests(TestCase):
             restaurado = self.client.post(reverse('api_restaurar_usuario', kwargs={
                 'tipo': tipo, 'obj_id': perfil.pk,
             }))
+            if tipo == 'aluno':
+                # Rosto e fotos foram apagados: a volta exige novo cadastro.
+                self.assertEqual(restaurado.status_code, 409)
+                perfil.refresh_from_db()
+                self.assertFalse(perfil.foto_perfil)
+                continue
             self.assertEqual(restaurado.status_code, 200, restaurado.content)
             perfil.refresh_from_db()
             self.assertIsNone(perfil.deleted_at)
@@ -1311,9 +1310,12 @@ class GerenciamentoUsuariosTests(TestCase):
 
     def test_cadastro_de_aluno_preserva_validacao_biometrica_e_consentimento(self):
         programacao, casa, escola, veiculo = self._programacao_de_teste()
+        sem_termo = self.client.post(self.api('aluno'), {'foto_base64': 'x', 'foto_perfil': self.imagem_png()})
+        self.assertEqual(sem_termo.status_code, 400)
+        self.assertIn('termo', sem_termo.json()['erro'])
         base = {
-            'nome': 'Nova Criança', 'data_nascimento': '2019-01-01', 'responsavel_id': self.responsavel.pk,
-            'termo_consentimento': 'on', 'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
+            'termo_id': criar_termo(self.responsavel, 'Nova Criança', '2019-01-01').pk,
+            'foto_base64': 'data:image/jpeg;base64,ZmFrZQ==',
         }
         with patch('alunos.views.codificar_foto_aluno', return_value='[0.1]') as codificar:
             # Sem transporte definido o cadastro não acontece.
@@ -1348,7 +1350,9 @@ class GerenciamentoUsuariosTests(TestCase):
 
     def test_pagina_de_cadastro_de_aluno_traz_o_montador_de_transporte(self):
         self._programacao_de_teste()
-        pagina = self.client.get(reverse('usuario_novo', args=('aluno',)))
+        url = reverse('usuario_novo', args=('aluno',))
+        self.assertRedirects(self.client.get(url), reverse('cadastro_aluno'))
+        pagina = self.client.get(url, {'termo': criar_termo(self.responsavel).pk})
         self.assertContains(pagina, 'id="montador"')
         self.assertContains(pagina, 'data-modo="vinculo"')
 
@@ -1408,7 +1412,7 @@ class PaginasDeFormularioTests(TestCase):
 
     def test_instituicao_abre_paginas_de_cadastro_edicao_e_senha(self):
         self.client.force_login(self.instituicao.usuario)
-        for nome, args in (('usuario_novo', ('aluno',)), ('usuario_editar', ('responsavel', self.responsavel.pk)),
+        for nome, args in (('usuario_novo', ('responsavel',)), ('usuario_editar', ('responsavel', self.responsavel.pk)),
                            ('usuario_senha', ('responsavel', self.responsavel.pk))):
             resposta = self.client.get(reverse(nome, args=args))
             self.assertEqual(resposta.status_code, 200, nome)

@@ -205,6 +205,33 @@ def finalizar_rota(request):
     return redirect('home')
 
 
+@login_required(login_url='login')
+def desembarque_revogado(request, aluno_id):
+    """O motorista registra a saída de quem teve o rosto apagado durante a viagem."""
+    from alunos.termos import concluir_revogacoes, revogado_a_bordo
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not hasattr(request.user, 'motorista') or not request.user.is_aprovado:
+        return redirect('home')
+    with transaction.atomic():
+        rota = Rota.objects.select_for_update().filter(
+            motorista=request.user.motorista, ativa=True, interrompida=False,
+        ).first()
+        ultimo = Evento.objects.filter(rota=rota, aluno_id=aluno_id).order_by('-data_hora', '-pk').first() if rota else None
+        aluno = revogado_a_bordo().filter(pk=aluno_id).first()
+        if not ultimo or ultimo.tipo != 'embarque' or not aluno:
+            messages.error(request, 'Este aluno não está a bordo da sua viagem.')
+            return redirect('home')
+        posicao = _posicao_recente(rota)
+        Evento.objects.create(
+            rota=rota, viagem=rota.viagem, aluno=aluno, tipo='desembarque', autorizado=ultimo.autorizado,
+            **(_local_detectado(rota, posicao) if posicao else {}),
+        )
+        concluir_revogacoes()
+    messages.success(request, f'Desembarque de {aluno.nome} registrado.')
+    return redirect('home')
+
+
 MAXIMO_IMAGENS_REVISAO = 3
 TAMANHO_MAXIMO_IMAGEM_REVISAO = 3 * 1024 * 1024
 FORMATOS_IMAGEM_REVISAO = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG'}

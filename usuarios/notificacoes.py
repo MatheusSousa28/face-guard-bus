@@ -25,7 +25,7 @@ from django.db.models import F, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
-from alunos.models import Aluno
+from alunos.models import Aluno, TermoConsentimento
 from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte.models import Rota
 
@@ -96,8 +96,67 @@ def _lista_de_nomes(nomes):
     return nomes[0] if len(nomes) == 1 else f"{', '.join(nomes[:-1])} e {nomes[-1]}"
 
 
+def termos_para_conferir():
+    """Termos renovados de alunos já aprovados; os de cadastro novo são conferidos em Aprovações."""
+    return TermoConsentimento.objects.filter(
+        situacao=TermoConsentimento.ENVIADO, aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+    )
+
+
+def _termos_da_instituicao(limite, agora):
+    for termo in termos_para_conferir():
+        yield {
+            'chave': f'termo:{termo.pk}', 'categoria': 'cadastros', 'nivel': 'importante',
+            'titulo': f'Termo para conferir: {termo.aluno_nome}',
+            'mensagem': f'{termo.responsavel_nome} enviou o novo termo assinado.',
+            'url': reverse('termo_detalhe', args=(termo.pk,)), 'requer_acao': True,
+            'criada_em': termo.enviado_em or agora, 'resolvida_em': None, 'lida': False,
+        }
+    # O pedido registrado pela própria instituição não precisa de aviso para ela.
+    for termo in TermoConsentimento.objects.filter(
+        situacao=TermoConsentimento.REVOGADO, revogado_em__gte=limite, canal_revogacao='',
+    ):
+        yield {
+            'chave': f'revogacao:{termo.pk}', 'categoria': 'cadastros', 'nivel': 'importante',
+            'titulo': f'Autorização revogada: {termo.aluno_nome}',
+            'mensagem': f'{termo.responsavel_nome} retirou o consentimento. O rosto e as fotos foram apagados.',
+            'url': reverse('termo_detalhe', args=(termo.pk,)), 'requer_acao': False,
+            'criada_em': termo.revogado_em, 'resolvida_em': None, 'lida': False,
+        }
+
+
+def _termos_do_responsavel(responsavel, agora):
+    """Termo devolvido ou vencido: a família precisa assinar outro."""
+    from alunos.termos import motivo_renovacao
+    usuario_id = responsavel.usuario_id
+    for termo in TermoConsentimento.objects.filter(responsavel=responsavel, situacao=TermoConsentimento.DEVOLVIDO):
+        yield {
+            'chave': f'termo-devolvido:{termo.pk}:{termo.devolvido_em.timestamp():.0f}'[:80], 'destinatario_id': usuario_id,
+            'categoria': 'cadastros', 'nivel': 'importante',
+            'titulo': f'Corrija o termo de {termo.aluno_nome}', 'mensagem': termo.motivo_devolucao,
+            'url': reverse('termo_detalhe', args=(termo.pk,)), 'requer_acao': True,
+            'criada_em': termo.devolvido_em, 'resolvida_em': None, 'lida': False,
+        }
+    assinados = TermoConsentimento.objects.filter(
+        situacao=TermoConsentimento.ASSINADO, aluno__responsavel=responsavel,
+        aluno__is_aprovado=True, aluno__deleted_at__isnull=True,
+    ).select_related('aluno')
+    for termo in assinados:
+        motivo = motivo_renovacao(termo.aluno, termo)
+        if motivo and not termo.aluno.termos.filter(situacao__in=TermoConsentimento.ABERTAS).exists():
+            yield {
+                'chave': f'termo-renovar:{termo.pk}', 'destinatario_id': usuario_id,
+                'categoria': 'cadastros', 'nivel': 'importante',
+                'titulo': f'Assine o novo termo de {termo.aluno_nome}', 'mensagem': motivo,
+                'url': reverse('privacidade_familia'), 'requer_acao': True,
+                'criada_em': termo.conferido_em or termo.criado_em,
+                'resolvida_em': None, 'lida': False,
+            }
+
+
 def _desejadas_da_instituicao(agora):
     limite = agora - RETENCAO
+    yield from _termos_da_instituicao(limite, agora)
     alunos = Aluno.objects.filter(
         deleted_at__isnull=True, instituicao_notificacao_enviada_em__isnull=False,
     ).filter(
@@ -202,6 +261,8 @@ def _desejadas_do_responsavel(responsavel, agora):
             'requer_acao': False, 'criada_em': aluno.responsavel_aprovacao_enviada_em,
             'resolvida_em': None, 'lida': aluno.responsavel_aprovacao_notificada,
         }
+
+    yield from _termos_do_responsavel(responsavel, agora)
 
     por_rota = _alunos_a_bordo(responsavel, limite)
     mapa = reverse('mapa_unificado')

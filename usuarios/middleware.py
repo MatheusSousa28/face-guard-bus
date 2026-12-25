@@ -1,6 +1,27 @@
 from django.contrib.auth import get_user_model
+from django.shortcuts import redirect
+from django.views.static import serve
 
 from .models import RegistroAuditoria
+
+
+class CienciaAvisoMiddleware:
+    """Depois do login, a pessoa confirma a leitura do aviso de privacidade antes de usar o sistema."""
+
+    LIVRES = {'ciencia_aviso', 'privacidade', 'logout', 'login'}
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view, args, kwargs):
+        # A marca nasce no login: quem já está no meio de uma viagem não é interrompido.
+        if request.session.get('confirmar_aviso_privacidade') and request.user.is_authenticated:
+            # Imagens locais (só em desenvolvimento) não têm nome de rota.
+            if view is not serve and request.resolver_match.url_name not in self.LIVRES:
+                return redirect('ciencia_aviso')
 
 
 class AuditoriaMiddleware:
@@ -26,6 +47,16 @@ class AuditoriaMiddleware:
         'gerenciar_veiculo': 'Cadastrou ou atualizou um veículo',
         'deletar_veiculo': 'Excluiu um veículo',
         'alterar_senha_propria': 'Alterou a própria senha',
+        'ciencia_aviso': 'Confirmou a leitura do aviso de privacidade',
+        'instituicao': 'Atualizou os dados da instituição',
+        'cadastro_aluno': 'Iniciou o cadastro de um aluno',
+        'cadastro_aluno_dados': 'Enviou foto e rosto de um aluno',
+        'termo_detalhe': 'Enviou um termo de consentimento',
+        'termo_devolver': 'Devolveu um termo de consentimento',
+        'termo_descartar': 'Descartou um cadastro em andamento',
+        'termo_renovar': 'Gerou um novo termo de consentimento',
+        'termo_revogar': 'Revogou uma autorização de uso de dados',
+        'desembarque_revogado': 'Registrou o desembarque de aluno com autorização revogada',
     }
 
     def __init__(self, get_response):

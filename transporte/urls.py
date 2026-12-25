@@ -2,6 +2,7 @@ from django.urls import path
 from . import views, views_escala, views_programacao
 
 urlpatterns = [
+    path('desembarque-revogado/<int:aluno_id>/', views.desembarque_revogado, name='desembarque_revogado'),
     path('iniciar-rota/', views.iniciar_rota, name='iniciar_rota'),
     path('finalizar_rota/', views.finalizar_rota, name='finalizar_rota'),
     path('rotas/<int:rota_id>/resolver-interrupcao/', views.resolver_rota_interrompida, name='resolver_rota_interrompida'),

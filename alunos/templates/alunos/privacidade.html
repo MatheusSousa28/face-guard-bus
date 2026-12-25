@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<article class="mx-auto max-w-3xl rounded-2xl border border-gray-200 bg-white p-6 text-sm leading-relaxed text-gray-700 shadow-sm sm:p-8">
+    <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Aviso de privacidade</h1>
+    <p class="mt-2">Como o FaceGuard Bus usa os dados de alunos, responsáveis e motoristas, segundo a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
+    {% if demonstracao %}<p class="mt-4 rounded-xl bg-amber-50 p-3 font-semibold text-amber-950">Este é um sistema de demonstração, com dados fictícios.</p>{% endif %}
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Quem decide sobre os dados</h2>
+    <p class="mt-1">{% if dados.razao_social %}{{ dados.razao_social }}, CNPJ {{ dados.cnpj_formatado }}. {% else %}A instituição de ensino que usa o sistema. {% endif %}{% if dados.privacidade_email %}Contato de privacidade: {{ dados.privacidade_nome }}, <a class="font-semibold text-blue-700 hover:underline" href="mailto:{{ dados.privacidade_email }}">{{ dados.privacidade_email }}</a>.{% endif %}</p>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Que dados são usados e para quê</h2>
+    <ul class="mt-2 list-disc space-y-2 pl-5">
+        <li><strong>Alunos:</strong> nome, nascimento, turno, foto, pontos de embarque e desembarque, registros das viagens e dados biométricos do rosto. Servem para identificar o aluno no ônibus, organizar o transporte e informar a família. O rosto só é usado com o termo de consentimento assinado.</li>
+        <li><strong>Responsáveis:</strong> nome, CPF, e-mail e foto. Servem para o acesso ao sistema, para confirmar quem assina o termo e para os avisos sobre o aluno.</li>
+        <li><strong>Motoristas:</strong> nome, CPF, e-mail, foto e a localização do aparelho durante a viagem. Servem para a escala e para mostrar o ônibus no mapa.</li>
+        <li><strong>Todos:</strong> registros de acesso, com data, endereço IP e navegador, para a segurança do sistema.</li>
+    </ul>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">O que permite esse uso</h2>
+    <ul class="mt-2 list-disc space-y-2 pl-5">
+        <li><strong>Alunos:</strong> consentimento específico, dado no termo assinado (arts. 7º, I; 11, I; e 14).</li>
+        <li><strong>Responsáveis:</strong> prestação do serviço de transporte que o responsável pediu (art. 7º, V).</li>
+        <li><strong>Motoristas:</strong> relação de trabalho (art. 7º, V). A localização atende ao interesse legítimo de cuidar da segurança dos alunos (art. 7º, IX).</li>
+        <li><strong>Equipe da instituição:</strong> relação de trabalho e segurança do sistema (art. 7º, V e IX).</li>
+    </ul>
+    <p class="mt-2">Só o uso dos dados do aluno depende de consentimento. Para os demais, pedimos apenas a confirmação de que este aviso foi lido.</p>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Localização</h2>
+    <p class="mt-1"><strong>Motorista:</strong> a posição do aparelho é enviada apenas enquanto há uma viagem em andamento e fica no histórico dela. A instituição vê a posição do ônibus, e a família vê só o trecho em que o aluno está a bordo ou espera o ônibus.</p>
+    <p class="mt-2"><strong>Família:</strong> pode compartilhar a própria localização, se quiser, para receber a previsão de chegada. Ela é usada só no cálculo e não é guardada.</p>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Como o rosto é protegido</h2>
+    <p class="mt-1">A imagem da captura não é guardada. Fica apenas uma sequência de números calculada a partir dela, cifrada no banco. A câmera do ônibus compara o rosto na hora e também não guarda a imagem.</p>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Com quem os dados são compartilhados</h2>
+    <p class="mt-1">Com o motorista da viagem e com os fornecedores Supabase (banco de dados e arquivos) e Hugging Face (hospedagem do sistema). Os mapas vêm da CARTO, da Esri e do OpenStreetMap, que recebem o endereço IP do aparelho, mas não o nome nem o rosto do aluno. Parte do tratamento pode ocorrer fora do Brasil. Nada é vendido nem usado em publicidade.</p>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Por quanto tempo</h2>
+    <ul class="mt-2 list-disc space-y-1 pl-5">
+        <li>Rosto e foto do aluno: até o fim do cadastro ou a revogação.</li>
+        <li>Histórico de viagens do aluno: até 1 ano depois disso.</li>
+        <li>Termo de consentimento: até 5 anos depois disso.</li>
+        <li>Cadastro iniciado e abandonado: 30 dias.</li>
+        <li>Conta de responsável, motorista ou equipe: até 1 ano depois de excluída. Quem assinou, enviou ou conferiu um termo tem o registro mantido até o termo ser eliminado, sem a foto.</li>
+    </ul>
+
+    <h2 class="mt-6 text-lg font-bold text-gray-900">Seus direitos</h2>
+    <p class="mt-1">Você pode confirmar o uso, acessar, corrigir, pedir cópia ou eliminação, saber com quem os dados foram compartilhados e revogar o consentimento, sem custo. Todos baixam os próprios dados e os corrigem em Meu perfil. O responsável cuida dos dados do aluno no menu Privacidade. Os outros pedidos são feitos pelo contato acima, inclusive para se opor a um uso baseado em interesse legítimo. Também é possível reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+    <p class="mt-6 border-t border-gray-100 pt-4 text-xs text-gray-500">Versão deste aviso: {{ versao_aviso }}. Versão do termo em uso: {{ versao }}.</p>
+    {% if not user.is_authenticated %}<a href="{% url 'login' %}" class="mt-4 inline-flex rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200">Voltar ao login</a>{% endif %}
+</article>
+{% endblock %}

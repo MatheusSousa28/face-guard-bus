@@ -1,0 +1,4 @@
+<nav class="abas-linha mb-6 mt-6" aria-label="Seções da instituição">
+    <a href="{% url 'instituicao' %}" {% if aba == 'dados' %}aria-current="page"{% endif %} class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-school"/></svg>Dados da instituição</a>
+    <a href="{% url 'termos_instituicao' %}" {% if aba == 'termos' %}aria-current="page"{% endif %} class="aba-sublinhada"><svg class="h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-shield"/></svg>Termos{% if aguardando %} <span class="aba-contagem">{{ aguardando }}<span class="sr-only"> para conferir</span></span>{% endif %}</a>
+</nav>

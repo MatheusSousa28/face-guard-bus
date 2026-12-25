@@ -7,7 +7,7 @@ from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_p
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from .models import Usuario, Instituicao, Responsavel, Motorista, RegistroAuditoria, CORES_AVATAR
+from .models import Usuario, Instituicao, Responsavel, Motorista, RegistroAuditoria, CORES_AVATAR, DadosInstituicao
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -20,10 +20,12 @@ import io
 import secrets
 from django.core.paginator import Paginator, EmptyPage
 from datetime import datetime, timedelta
-from . import notificacoes as servico
+from . import notificacoes as servico, privacidade as regras_privacidade
 from .context_processors import preparar
 from django.core.files.base import ContentFile
-from alunos.models import Aluno
+from alunos.models import Aluno, TermoConsentimento
+from alunos import termos as regras_termo
+from alunos.views_termos import etapas
 from transporte.pedidos import ler_vinculos, montar_opcoes
 from alunos.validators import parse_data_nascimento
 from transporte.models import (
@@ -68,6 +70,8 @@ def login_view(request):
         if usuario is not None:
             if usuario.is_aprovado or usuario.is_superuser:
                 auth_login(request, usuario) #inicia a sessão e cria o cookie de login
+                if regras_privacidade.precisa_confirmar(usuario):
+                    request.session[regras_privacidade.CHAVE_SESSAO] = True
                 messages.success(request, 'Logado com sucesso!')
                 return redirect('home')
             else:
@@ -157,6 +161,7 @@ def editar_perfil(request):
     return render(request, 'usuarios/editar_perfil.html', {
         'perfil': perfil,
         'tipo_perfil': tipo_perfil,
+        'contato_privacidade': DadosInstituicao.atual().privacidade_email,
         'cpf': request.POST.get('cpf', perfil.cpf if perfil and hasattr(perfil, 'cpf') else ''),
         'cor_avatar': request.POST.get('cor_avatar', getattr(perfil, 'cor_avatar', '#334155')),
     })
@@ -268,6 +273,11 @@ def painel_home(request):
             ),
             'linha_ativa': rota_ativa.viagem.programacao.rota if rota_ativa and rota_ativa.viagem_id else None,
             'alunos_a_bordo': contar_alunos_a_bordo(rota_ativa) if rota_ativa else 0,
+            # A câmera não reconhece mais quem teve a autorização revogada: a saída é registrada à mão.
+            'revogados_a_bordo': [
+                aluno for aluno in regras_termo.revogado_a_bordo().filter(eventos__rota=rota_ativa).distinct()
+                if regras_termo.esta_a_bordo(aluno)
+            ] if rota_ativa else [],
             'concluidas_hoje': Viagem.objects.filter(
                 Viagem.do_motorista(motorista), data=hoje, status=Viagem.STATUS_CONCLUIDA,
             ).count(),
@@ -275,6 +285,7 @@ def painel_home(request):
         return render(request, 'usuarios/home_motorista.html', contexto)
 
     elif hasattr(usuario, 'responsavel'):
+        regras_termo.concluir_revogacoes()
         return render(
             request,
             'usuarios/home_responsavel.html',
@@ -372,6 +383,10 @@ def cadastro_responsavel(request):
             messages.error(request, erro_foto(foto))
             return render(request, 'usuarios/cadastro.html')
 
+        if request.POST.get('ciencia') != 'on':
+            messages.error(request, 'Confirme que leu o aviso de privacidade.')
+            return render(request, 'usuarios/cadastro.html')
+
         cores_validas = {cor for cor, _ in Responsavel.CORES_AVATAR}
         if cor_avatar not in cores_validas:
             cor_avatar = '#1d4ed8'
@@ -386,6 +401,7 @@ def cadastro_responsavel(request):
                     first_name=nome,
                     last_name=sobrenome
                 )
+                regras_privacidade.registrar_ciencia(novo_usuario)
                 
                 #cria o perfil e amarra ao login
                 responsavel = Responsavel(usuario=novo_usuario, cpf=cpf_limpo, cor_avatar=cor_avatar)
@@ -432,12 +448,16 @@ def analisar_aluno_pendente(request, aluno_id):
         pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
     )
     Aluno.objects.filter(pk=aluno.pk).update(instituicao_notificacao_vista=True)
+    termo = regras_termo.termo_atual(aluno)
     hoje = timezone.localdate()
     nascimento = aluno.data_nascimento
     return render(request, 'usuarios/analisar_aluno.html', {
         'aluno': aluno,
         'idade': hoje.year - nascimento.year - ((hoje.month, hoje.day) < (nascimento.month, nascimento.day)),
         'pedido': aluno.pedido_transporte,
+        'termo': termo,
+        'divergencia': regras_termo.divergencia(termo, aluno) if termo else '',
+        'vinculos_familia': TermoConsentimento.VINCULOS,
         'opcoes': montar_opcoes(),
         'turnos_estudo': Aluno.TURNOS_ESTUDO,
         'carto_api_key': settings.CARTO_API_KEY,
@@ -472,6 +492,7 @@ def editar_aluno_pendente_instituicao(request, aluno_id):
         return JsonResponse({
             'nome': aluno.nome, 'data_nascimento': data_nascimento.strftime('%d/%m/%Y'),
             'data_iso': data_nascimento.isoformat(), 'idade': idade,
+            'divergencia': regras_termo.divergencia(termo, aluno) if (termo := regras_termo.termo_atual(aluno)) else '',
         })
     messages.success(request, 'Dados do cadastro atualizados. O aluno continua pendente de aprovação.')
     return redirect(f"{reverse('painel_aprovacoes')}?categoria=aluno&foco={aluno.pk}")
@@ -635,6 +656,10 @@ def aprovar_cadastro(request, tipo, obj_id):
             with transaction.atomic():
                 obj = Aluno.objects.select_for_update().get(pk=obj.pk, is_aprovado=False)
                 _vincular_transporte(obj, turno_estudo, request.POST.get('vinculos_transporte'))
+                # Sem o termo assinado pelas duas partes, ninguém é aprovado. Fica por último: um erro antes não deixa arquivo solto.
+                regras_termo.exigir_termo_para_aprovar(
+                    obj, request.FILES.get('termo_final'), request.POST.get('termo_conferido') == 'on', request.user,
+                )
         except (KeyError, TypeError, ValueError, ProgramacaoTransporte.DoesNotExist, ValidationError) as erro:
             messages.error(request, _erro_de_vinculo(erro))
             if request.POST.get('origem') == 'analise':
@@ -656,14 +681,16 @@ def reprovar_cadastro(request, tipo, obj_id):
     url_painel = f"{reverse('painel_aprovacoes')}?categoria={categoria}"
 
     if tipo == 'responsavel':
-        obj = get_object_or_404(Responsavel, id=obj_id)
-        obj.usuario.delete() 
+        # Só cadastro pendente é reprovado: apagar uma conta em uso levaria junto os alunos.
+        obj = get_object_or_404(Responsavel, id=obj_id, usuario__is_aprovado=False, deleted_at__isnull=True)
+        regras_privacidade.eliminar_conta(obj)
     elif tipo == 'motorista':
-        obj = get_object_or_404(Motorista, id=obj_id)
-        obj.usuario.delete()
+        obj = get_object_or_404(Motorista, id=obj_id, usuario__is_aprovado=False, deleted_at__isnull=True)
+        regras_privacidade.eliminar_conta(obj)
     elif tipo == 'aluno':
-        obj = get_object_or_404(Aluno, id=obj_id)
-        obj.delete()
+        # Só cadastro pendente é reprovado; aluno aprovado sai pela exclusão ou pela revogação.
+        obj = get_object_or_404(Aluno, id=obj_id, is_aprovado=False, deleted_at__isnull=True)
+        regras_termo.remover_cadastro(obj)
     else:
         return redirect(url_painel)
 
@@ -714,6 +741,17 @@ def _pagina_usuario(request, tipo, obj_id, modo):
         'titulo_pagina': titulo, 'subtitulo_pagina': subtitulo, 'url_lista': url_lista,
     }
     if tipo == 'aluno' and chave == 'novo':
+        # O rosto só é capturado com o termo assinado pelas duas partes.
+        termo = regras_termo.termo_para_cadastro(request.GET.get('termo'))
+        if termo is None:
+            return redirect('cadastro_aluno')
+        contexto['termo'] = termo
+        contexto['termo_dados'] = {
+            'id': termo.pk, 'codigo': termo.codigo, 'aluno': termo.aluno_nome,
+            'nascimento': f'{termo.aluno_nascimento:%d/%m/%Y}', 'responsavel': termo.responsavel_nome,
+            'url': reverse('termo_detalhe', args=(termo.pk,)),
+        }
+        contexto['etapas'] = etapas(3, instituicao=True)
         # Igual ao responsável: o aluno só é cadastrado com turno, dias e pontos definidos.
         contexto.update({
             'opcoes': montar_opcoes(),
@@ -783,6 +821,9 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
                 'capacidade': veiculo.capacidade,
                 'foto': url_miniatura(veiculo.foto),
             } for veiculo in veiculos]
+    if tipo != 'aluno':
+        lido = obj.usuario.ciencia_aviso_em
+        dados['aviso_lido_em'] = f'{timezone.localtime(lido):%d/%m/%Y %H:%M}' if lido else ''
     dados['deleted_at'] = obj.deleted_at.isoformat() if obj.deleted_at else None
     return dados
 
@@ -806,6 +847,9 @@ def api_usuarios(request, tipo, obj_id=None):
         )
     else:
         qs = qs.filter(usuario__is_aprovado=True, deleted_at__isnull=not excluidos).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name')
+
+    if tipo != 'aluno':
+        qs = qs.exclude(usuario__email__endswith=regras_privacidade.DOMINIO_REMOVIDO)
 
     if request.method == 'GET' and obj_id is None:
         termo = request.GET.get('q', '').strip()
@@ -855,8 +899,8 @@ def api_usuarios(request, tipo, obj_id=None):
             from transporte.models import Rota
             if Rota.objects.filter(ativa=True, veiculo__alunos_autorizados=item).exists():
                 return JsonResponse({'erro': 'Não é possível excluir um aluno vinculado a uma viagem ativa.'}, status=409)
-            item.vinculos_transporte.filter(ativo=True).update(ativo=False)
-            item.veiculos.clear()
+            regras_termo.encerrar_cadastro(item)
+            return JsonResponse({'mensagem': 'Aluno excluído. O rosto e as fotos foram apagados.'})
         item.deleted_at = timezone.now()
         item.save(update_fields=['deleted_at'])
         if tipo in {'motorista', 'responsavel', 'instituicao'}:
@@ -879,11 +923,17 @@ def api_usuarios(request, tipo, obj_id=None):
             if tipo == 'aluno':
                 nome_aluno = data.get('nome', '').strip()
                 data_nascimento = parse_data_nascimento(data.get('data_nascimento'))
+                termo = regras_termo.termo_para_cadastro(data.get('termo_id')) if criando else None
+                if criando:
+                    if termo is None:
+                        return JsonResponse({'erro': 'Conclua o termo de consentimento assinado antes de cadastrar o aluno.'}, status=400)
+                    # Nome, nascimento e responsável vêm do termo assinado, nunca do formulário.
+                    nome_aluno, data_nascimento = termo.aluno_nome, termo.aluno_nascimento
                 if len(nome_aluno) < 2 or len(nome_aluno) > 100 or data_nascimento is None:
                     return JsonResponse({'erro': 'Informe nome válido e uma data de nascimento válida anterior a hoje.'}, status=400)
                 if criando:
-                    if not data.get('termo_consentimento') or not foto or not data.get('foto_base64'):
-                        return JsonResponse({'erro': 'Consentimento, captura facial e foto de perfil são obrigatórios para cadastrar aluno.'}, status=400)
+                    if not foto or not data.get('foto_base64'):
+                        return JsonResponse({'erro': 'A captura facial e a foto de perfil são obrigatórias para cadastrar aluno.'}, status=400)
                     try:
                         formato, imagem_b64 = data['foto_base64'].split(';base64,', 1)
                         extensao = formato.split('/')[-1].lower()
@@ -899,9 +949,7 @@ def api_usuarios(request, tipo, obj_id=None):
                         dados_faciais = codificar_foto_aluno(ContentFile(bytes_faciais, name=f'captura_faciais.{extensao}'))
                     except ValueError as exc:
                         return JsonResponse({'erro': str(exc)}, status=400)
-                    responsavel = get_object_or_404(
-                        Responsavel, pk=data.get('responsavel_id'), usuario__is_aprovado=True, deleted_at__isnull=True,
-                    )
+                    responsavel = termo.responsavel
                     # Todo aluno tem transporte: o cadastro da instituição já sai com as reservas montadas.
                     turno_estudo = data.get('turno_estudo', '')
                     if turno_estudo not in dict(Aluno.TURNOS_ESTUDO):
@@ -917,9 +965,14 @@ def api_usuarios(request, tipo, obj_id=None):
                 item.save()
                 if criando:
                     try:
+                        regras_termo.vincular_ao_aluno(termo, item)
                         _vincular_transporte(item, turno_estudo, data.get('vinculos_transporte'))
                     except (KeyError, TypeError, ValueError, ProgramacaoTransporte.DoesNotExist, ValidationError) as erro:
                         transaction.set_rollback(True)
+                        # O banco desfaz o cadastro, mas as fotos já foram gravadas.
+                        for arquivo in (item.foto_perfil, item.foto_perfil_mini):
+                            if arquivo:
+                                arquivo.storage.delete(arquivo.name)
                         return JsonResponse({'erro': _erro_de_vinculo(erro)}, status=400)
             else:
                 email = data.get('email', '').strip().lower()
@@ -1004,6 +1057,12 @@ def api_restaurar_usuario(request, tipo, obj_id):
     if model is None:
         return JsonResponse({'erro': 'Categoria inválida.'}, status=404)
     item = get_object_or_404(model, pk=obj_id, deleted_at__isnull=False)
+    if tipo == 'aluno':
+        return JsonResponse({
+            'erro': 'O rosto e as fotos deste aluno foram apagados. Para voltar, faça um novo cadastro com um novo termo.',
+        }, status=409)
+    if regras_privacidade.foi_eliminado(item):
+        return JsonResponse({'erro': 'Os dados desta conta já foram eliminados. Faça um novo cadastro.'}, status=409)
     with transaction.atomic():
         item.deleted_at = None
         item.save(update_fields=['deleted_at'])
@@ -1142,8 +1201,9 @@ def deletar_usuario(request, tipo, obj_id):
         if Rota.objects.filter(ativa=True, veiculo__alunos_autorizados=perfil).exists():
             messages.error(request, 'Não é possível excluir um aluno vinculado a uma viagem em andamento.')
             return redirect('painel_usuarios')
-        perfil.vinculos_transporte.filter(ativo=True).update(ativo=False)
-        perfil.veiculos.clear()
+        regras_termo.encerrar_cadastro(perfil)
+        messages.success(request, 'Aluno excluído. O rosto e as fotos foram apagados.')
+        return redirect('painel_usuarios')
     perfil.deleted_at = timezone.now()
     perfil.save(update_fields=['deleted_at'])
     if tipo != 'aluno':

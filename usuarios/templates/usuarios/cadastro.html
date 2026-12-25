@@ -160,6 +160,10 @@
                     
             <p id="form-missing" class="hidden rounded-lg bg-amber-50 p-3 text-sm text-amber-900" aria-live="polite"></p>
 
+            <label class="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
+                <input type="checkbox" name="ciencia" required data-no-validation-message {% if request.POST.ciencia == 'on' %}checked{% endif %} class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500">
+                <span>Li o <a href="{% url 'privacidade' %}" target="_blank" rel="noopener" class="font-semibold text-blue-700 hover:underline">aviso de privacidade</a> e sei como meus dados são usados.</span>
+            </label>
             <button type="submit" disabled
                     class="submit-button w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-2 px-4 rounded transition duration-200 mt-4 disabled:cursor-not-allowed disabled:opacity-50">
                 <span class="button-label">Cadastrar</span>
@@ -169,6 +173,7 @@
 
         <div class="mt-6 text-center">
             <p class="text-sm text-gray-600">Já tem uma conta? <a href="{% url 'login' %}" class="text-blue-600 hover:underline font-medium">Faça Login</a></p>
+            <p class="mt-2 text-sm text-gray-600"><a href="{% url 'privacidade' %}" class="text-blue-600 hover:underline font-medium">Aviso de privacidade</a></p>
         </div>
         </div>
     </div>
@@ -282,14 +287,14 @@
             registrationPassword.setCustomValidity(registrationPassword.value && !passwordValid ? 'A senha ainda não atende aos requisitos.' : '');
             registrationConfirm.setCustomValidity(mismatch ? 'As senhas não coincidem.' : '');
             [registrationPassword, registrationConfirm].forEach(input => { if (input.value) input._faceguardValidate?.(true); });
-            const labels = {first_name: 'nome', last_name: 'sobrenome', cpf: 'CPF', email: 'e-mail válido', senha: 'senha completa', confirmar_senha: 'confirmação igual à senha', foto_perfil: 'foto de perfil'};
+            const labels = {first_name: 'nome', last_name: 'sobrenome', cpf: 'CPF', email: 'e-mail válido', senha: 'senha completa', confirmar_senha: 'confirmação igual à senha', foto_perfil: 'foto de perfil', ciencia: 'leitura do aviso de privacidade'};
             const missing = registrationInputs
                 .filter(input => input.type === 'file' ? !input.files.length : !input.value.trim() || !input.validity.valid)
                 .map(input => labels[input.name] || input.name);
             const note = document.getElementById('form-missing');
             note.textContent = `Falta: ${missing.join(', ')}.`;
             // Só aparece depois que a pessoa começa a preencher.
-            note.classList.toggle('hidden', !missing.length || !registrationInputs.some(input => input.value));
+            note.classList.toggle('hidden', !missing.length || !registrationInputs.some(input => input.type === 'checkbox' ? input.checked : input.value));
             registrationButton.disabled = !registrationInputs.every(input => input.type === 'file' ? input.files.length > 0 : input.value.trim() && input.validity.valid) || !passwordValid || !passwordsMatch;
         };
         updateAvatarPreview();

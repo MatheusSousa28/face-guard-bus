@@ -30,6 +30,15 @@ DEBUG = os.environ.get('AMBIENTE_PRODUCAO') != 'True'
 
 ALLOWED_HOSTS = []
 
+# Chave que cifra os dados faciais no banco. Fica fora do banco, nos segredos do servidor.
+CHAVE_BIOMETRIA = os.environ.get('CHAVE_BIOMETRIA', '').strip()
+
+# Faixa "sem validade jurídica" nos termos. Defina TERMOS_DEMONSTRACAO=0 no uso real.
+TERMOS_DEMONSTRACAO = os.environ.get('TERMOS_DEMONSTRACAO', '1').strip() != '0'
+
+# No ar, os cookies de acesso só trafegam por HTTPS.
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
+
 
 # Application definition
 
@@ -57,6 +66,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'usuarios.middleware.AuditoriaMiddleware',
     'core.atividade.AtividadeMiddleware',
+    'usuarios.middleware.CienciaAvisoMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

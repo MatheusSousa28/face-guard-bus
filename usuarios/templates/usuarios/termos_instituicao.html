@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="mx-auto max-w-7xl">
+    <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Instituição</h1>
+    <p class="mt-1 text-sm text-gray-600">Termos de consentimento dos alunos e a situação de cada um.</p>
+    {% include 'usuarios/_abas_instituicao.html' %}
+
+    <form method="get" role="search" data-sem-aviso class="mb-4 flex flex-col gap-3 sm:flex-row">
+        <label class="min-w-0 flex-1"><span class="sr-only">Pesquisar termos</span><input type="search" name="q" value="{{ busca }}" maxlength="100" data-no-counter autocomplete="off" placeholder="Pesquisar por aluno, responsável ou código" class="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-900 shadow-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600"></label>
+        <label class="sm:w-72"><span class="sr-only">Situação</span><select name="situacao" onchange="this.form.submit()" class="w-full rounded-xl border border-gray-300 bg-white px-4 py-3">{% for valor, rotulo, total in filtros %}<option value="{{ valor }}" {% if valor == filtro %}selected{% endif %}>{{ rotulo }} ({{ total }})</option>{% endfor %}</select></label>
+        <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 font-bold text-white hover:bg-blue-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-search"/></svg>Pesquisar</button>
+    </form>
+
+    <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-label="Lista de termos">
+        <ul class="divide-y divide-gray-100">
+            {% for termo in pagina %}
+            <li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ termo.aluno_nome }}</p><p class="text-sm text-gray-500">{{ termo.responsavel_nome }} · {{ termo.codigo }} · {{ termo.criado_em|date:'d/m/Y' }}{% if termo.demonstracao %} · Fictício{% endif %}</p></div>
+                <div class="flex shrink-0 items-center justify-between gap-3">{% include 'alunos/_situacao_termo.html' %}<a href="{% url 'termo_detalhe' termo.pk %}" class="rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Abrir</a></div>
+            </li>
+            {% empty %}<li class="p-10 text-center font-semibold text-gray-600">{% if busca or filtro %}Nenhum termo encontrado para essa pesquisa.{% else %}Nenhum termo ainda. Eles aparecem aqui ao cadastrar alunos.{% endif %}</li>{% endfor %}
+        </ul>
+        <footer class="flex items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4 text-sm">
+            {% if pagina.has_previous %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.previous_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Anterior</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Anterior</span>{% endif %}
+            <span class="text-gray-600">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+            {% if pagina.has_next %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.next_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Próxima</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Próxima</span>{% endif %}
+        </footer>
+    </section>
+</div>
+{% endblock %}
