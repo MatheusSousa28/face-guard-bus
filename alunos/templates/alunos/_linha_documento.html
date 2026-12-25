@@ -1,0 +1,9 @@
+{# Uma linha da lista de documentos do termo. Recebe: termo, qual, rotulo, ajuda. #}
+{% url 'termo_arquivo' termo.pk qual as endereco %}
+<li class="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0"><p class="text-sm font-semibold text-gray-900">{{ rotulo }}</p><p class="text-xs text-gray-500">{{ ajuda }}</p></div>
+    <div class="flex shrink-0 gap-2">
+        <a href="{{ endereco }}" target="_blank" rel="noopener" aria-label="Visualizar: {{ rotulo }}" class="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar</a>
+        <a href="{{ endereco }}?baixar=1" data-baixar aria-label="Baixar: {{ rotulo }}" class="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar</a>
+    </div>
+</li>

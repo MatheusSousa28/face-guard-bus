@@ -125,6 +125,10 @@ def _ler_dados_do_aluno(request, instituicao):
     return {'responsavel': responsavel, 'nome': nome, 'nascimento': nascimento, 'vinculo': request.POST.get('vinculo', '')}
 
 
+# Os mais recentes ficam à mão no cadastro; a lista completa está em Instituição, Termos.
+LIMITE_ANDAMENTO = 50
+
+
 @login_required(login_url='login')
 @sem_recarregar
 def cadastro_aluno(request):
@@ -175,11 +179,13 @@ def cadastro_aluno(request):
         em_andamento = em_andamento.filter(criado_por__instituicao__isnull=False)
     else:
         em_andamento = em_andamento.filter(responsavel=request.user.responsavel)
+    total_andamento = em_andamento.count() if termo is None else 0
     return render(request, 'alunos/cadastro_aluno.html', {
         'termo': termo, 'da_instituicao': instituicao,
         'etapas': list(enumerate(ETAPAS_INSTITUICAO if instituicao else ETAPAS_FAMILIA, 1)),
         'estado': _estado_do_cadastro(request, termo, instituicao) if termo else None,
-        'vinculos': TermoConsentimento.VINCULOS, 'em_andamento': em_andamento if termo is None else [],
+        'vinculos': TermoConsentimento.VINCULOS, 'total_andamento': total_andamento,
+        'em_andamento': em_andamento.order_by('-criado_em', '-pk')[:LIMITE_ANDAMENTO] if total_andamento else [],
         'pendencias': DadosInstituicao.atual().pendencias() if termo is None else [],
         'responsaveis': Responsavel.objects.filter(
             usuario__is_aprovado=True, deleted_at__isnull=True,

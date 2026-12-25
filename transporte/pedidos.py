@@ -5,6 +5,7 @@ A escola não é cadastrada: é a última parada da ida e a primeira da volta.
 
 import json
 from collections import Counter, defaultdict
+from datetime import time
 from math import cos, hypot, radians
 
 from django.core.exceptions import ValidationError
@@ -20,6 +21,19 @@ TURNOS_POR_ESTUDO = {
     'integral_manha_tarde': {'ida': 'manha', 'volta': 'tarde'},
     'integral_tarde_noite': {'ida': 'tarde', 'volta': 'noite'},
 }
+# Quem estuda de manhã volta para casa no começo da tarde: essas linhas também o atendem.
+VOLTA_DA_MANHA_ATE = time(14, 0)
+
+
+def atende_turno(programacao, estudo, sentido=None):
+    """A linha serve a quem estuda nesse turno?"""
+    sentido = sentido or programacao.rota.sentido
+    if sentido == 'volta' and programacao.turno == 'tarde' and programacao.horario_saida <= VOLTA_DA_MANHA_ATE:
+        # Para quem só estuda à tarde, esse ônibus sai antes de a aula começar.
+        return estudo in ('manha', 'integral_manha_tarde')
+    return programacao.turno == TURNOS_POR_ESTUDO[estudo][sentido]
+
+
 NOMES_DIAS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
 # Paradas de trajetos diferentes a esta distância são o mesmo ponto para a família.
 MESMO_PONTO_METROS = 150
@@ -96,6 +110,8 @@ def montar_opcoes(com_vagas=True, ignorar_aluno=None):
         })
         item = {
             'id': programacao.pk, 'sentido': sentido, 'turno': programacao.turno,
+            # Turnos de estudo que a linha atende. A regra fica só no servidor.
+            'estudos': [estudo for estudo in TURNOS_POR_ESTUDO if atende_turno(programacao, estudo, sentido)],
             'dias': programacao.dias_semana, 'paradas': itens, 'trajeto': programacao.rota.pk,
         }
         # Nome, horário e duração ajudam a família a escolher; ônibus e lotação ficam com a escola.
@@ -217,9 +233,9 @@ def ler_pedido(dados):
     if not dias or any(dia not in range(7) for dia in dias):
         raise ValidationError('Marque os dias em que o aluno vai usar o transporte.')
     linhas = {
-        sentido: list(programacoes_disponiveis().filter(
-            turno=TURNOS_POR_ESTUDO[turno][sentido], rota__sentido=sentido,
-        ))
+        sentido: [
+            p for p in programacoes_disponiveis().filter(rota__sentido=sentido) if atende_turno(p, turno, sentido)
+        ]
         for sentido in ('ida', 'volta')
     }
 
@@ -326,7 +342,7 @@ def ler_vinculos(texto, turno):
             raise ValidationError('O sentido da linha selecionada é inválido.')
         if dia not in programacao.dias_semana:
             raise ValidationError('Uma linha selecionada não roda no dia informado.')
-        if programacao.turno != TURNOS_POR_ESTUDO[turno][sentido]:
+        if not atende_turno(programacao, turno, sentido):
             raise ValidationError(f'A linha de {sentido} não corresponde ao turno de estudo do aluno.')
         if (dia, sentido) in escolhas:
             raise ValidationError('Escolha apenas uma linha por sentido em cada dia.')

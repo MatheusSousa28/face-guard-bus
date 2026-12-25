@@ -27,18 +27,40 @@
     </ol>
 
     {% if em_andamento %}
-    <section id="em-andamento" class="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="andamento-titulo">
-        <h2 id="andamento-titulo" class="border-b border-gray-100 px-5 py-4 font-bold text-gray-900">Cadastros em andamento</h2>
-        <ul class="divide-y divide-gray-100">
+    {# Recolhida: com muitos cadastros, a lista empurraria o formulário para baixo. #}
+    <details id="em-andamento" class="group mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 hover:bg-gray-50 [&::-webkit-details-marker]:hidden">
+            <span class="flex min-w-0 flex-wrap items-center gap-x-2 font-bold text-gray-900">Cadastros em andamento <span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-800">{{ total_andamento }}</span></span>
+            <span class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700"><span class="group-open:hidden">Mostrar</span><span class="hidden group-open:inline">Ocultar</span></span>
+        </summary>
+        {% if em_andamento|length > 5 %}
+        <div class="border-t border-gray-100 px-5 py-3"><input type="search" id="andamento-busca" maxlength="100" data-no-counter autocomplete="off" aria-label="Pesquisar cadastros em andamento" placeholder="Pesquisar por {% if da_instituicao %}aluno ou responsável{% else %}aluno{% endif %}" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></div>
+        {% endif %}
+        <ul id="andamento-lista" class="max-h-80 divide-y divide-gray-100 overflow-y-auto border-t border-gray-100">
             {% for termo in em_andamento %}
-            <li class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+            <li data-nome="{{ termo.aluno_nome }} {% if da_instituicao %}{{ termo.responsavel_nome }}{% endif %}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div class="min-w-0"><p class="truncate font-semibold text-gray-900">{{ termo.aluno_nome }}</p><p class="text-xs text-gray-500">{% if da_instituicao %}{{ termo.responsavel_nome }} · {% endif %}Iniciado em {{ termo.criado_em|date:'d/m/Y' }}</p></div>
                 <div class="flex items-center gap-3">{% include 'alunos/_situacao_termo.html' %}
-                    <a href="{% url 'cadastro_aluno' %}?termo={{ termo.pk }}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Continuar</a></div>
+                    <a href="{% url 'cadastro_aluno' %}?termo={{ termo.pk }}" aria-label="Continuar o cadastro de {{ termo.aluno_nome }}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Continuar</a></div>
             </li>
             {% endfor %}
+            <li id="andamento-vazio" hidden class="px-5 py-6 text-center text-sm font-semibold text-gray-600">Nenhum cadastro encontrado.</li>
         </ul>
-    </section>
+        {% if total_andamento > em_andamento|length or da_instituicao %}<p class="border-t border-gray-100 bg-gray-50 px-5 py-3 text-xs text-gray-600">{% if total_andamento > em_andamento|length %}Mostrando os {{ em_andamento|length }} mais recentes. {% endif %}{% if da_instituicao %}<a href="{% url 'termos_instituicao' %}" class="font-semibold text-blue-700 hover:underline">Ver todos os termos</a>{% endif %}</p>{% endif %}
+    </details>
+    <script>
+        document.getElementById('andamento-busca')?.addEventListener('input', event => {
+            const limpo = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            const termos = limpo(event.target.value).split(/\s+/).filter(Boolean);
+            let achados = 0;
+            document.querySelectorAll('#andamento-lista [data-nome]').forEach(item => {
+                const mostrar = termos.every(t => limpo(item.dataset.nome).includes(t));
+                item.style.display = mostrar ? '' : 'none';
+                achados += mostrar;
+            });
+            document.getElementById('andamento-vazio').hidden = achados > 0;
+        });
+    </script>
     {% endif %}
 
     {% if pendencias %}

@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from core.atividade import segundos_sem_atividade
-from transporte import simulacao
+from transporte import simulacao, turnos
 
 
 # Menor que o prazo em que uma rota sem GPS é dada como interrompida (15 minutos).
@@ -26,6 +26,12 @@ class Command(BaseCommand):
         responsavel = os.environ.get('SIMULACAO_RESPONSAVEL', '')
         if simulacao.preparar_cenario(responsavel_email=responsavel):
             self.stdout.write('Cenário de demonstração preparado.')
+        try:
+            criadas = turnos.povoar()
+            if criadas:
+                self.stdout.write(f'{criadas} linhas da tarde e da noite criadas.')
+        except Exception as erro:  # a manutenção, dentro do laço, tenta de novo
+            self.stderr.write(f'Falha ao criar as linhas dos outros turnos: {erro}')
         # Os ônibus deixados pela execução anterior são recolhidos dentro do laço: durante
         # uma publicação o servidor antigo ainda grava posições e a primeira tentativa falha.
         recolhido = False

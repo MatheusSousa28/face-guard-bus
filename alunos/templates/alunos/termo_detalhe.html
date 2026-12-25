@@ -1,81 +1,77 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<div class="mx-auto max-w-4xl">
-    <header class="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-            <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Termo de consentimento</h1>
-            <p class="mt-1 text-sm text-gray-600">{{ termo.aluno_nome }} · {{ termo.codigo }} · versão {{ termo.versao }}</p>
-        </div>
-        {% include 'alunos/_situacao_termo.html' %}
+<div class="mx-auto max-w-3xl">
+    <header class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Termo de consentimento</h1>
+        <p class="mt-1 text-sm text-gray-600">{{ termo.codigo }} · versão {{ termo.versao }}</p>
     </header>
 
-    {% if termo.situacao == 'enviado' and not da_instituicao %}
-    <p class="mb-5 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">A instituição vai conferir o documento e assinar. Você recebe um aviso se precisar corrigir algo.</p>
-    {% elif termo.situacao == 'revogado' %}
-    <p class="mb-5 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-800">Autorização revogada em {{ termo.revogado_em|date:'d/m/Y H:i' }}{% if termo.canal_revogacao %}, a pedido do responsável ({{ termo.get_canal_revogacao_display|lower }}, {{ termo.pedido_revogacao_em|date:'d/m/Y' }}){% endif %}. O rosto e as fotos foram apagados.{% if termo.motivo_revogacao %} Motivo: {{ termo.motivo_revogacao }}{% endif %}</p>
+    {# Um cartão só, na ordem de leitura: situação, o que fazer, dados, documentos e encerramento. #}
+    <article class="divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white shadow-sm [&>section]:p-5 sm:[&>section]:px-8 sm:[&>section]:py-6">
+        <section aria-label="Situação">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <h2 class="min-w-0 break-words text-xl font-bold text-gray-900">{{ termo.aluno_nome }}</h2>
+                {% include 'alunos/_situacao_termo.html' %}
+            </div>
+            <p class="mt-2 text-sm text-gray-600">
+                {% if termo.situacao == 'assinado' %}Em vigor. Assinado pelas duas partes e guardado como prova do consentimento.
+                {% elif termo.situacao == 'revogado' %}Autorização revogada em {{ termo.revogado_em|date:'d/m/Y H:i' }}{% if termo.canal_revogacao %}, a pedido do responsável ({{ termo.get_canal_revogacao_display|lower }}, {{ termo.pedido_revogacao_em|date:'d/m/Y' }}){% endif %}. O rosto e as fotos foram apagados.{% if termo.motivo_revogacao %} Motivo: {{ termo.motivo_revogacao }}{% endif %}
+                {% elif termo.situacao == 'substituido' %}Um termo mais novo deste aluno está em vigor.
+                {% elif termo.situacao == 'encerrado' %}Este termo não está mais em vigor. Fica guardado pelo prazo informado nele.
+                {% elif termo.situacao == 'devolvido' %}{% if da_instituicao %}Devolvido. Falta o responsável corrigir e enviar de novo.{% else %}Falta corrigir e enviar de novo.{% endif %}
+                {% elif analise %}Este aluno aguarda aprovação. O termo é conferido junto com a análise do cadastro.
+                {% elif termo.situacao == 'enviado' and not da_instituicao %}A instituição vai conferir o documento e assinar. Você recebe um aviso se precisar corrigir algo.
+                {% elif termo.situacao == 'enviado' %}O responsável já assinou. Falta conferir e assinar pela instituição.
+                {% elif termo.situacao == 'rascunho' %}Falta enviar o documento assinado.{% endif %}
+                {% if termo.demonstracao %}Documento fictício, criado para a apresentação.{% endif %}
+            </p>
+            {% if analise %}<a href="{{ analise }}" class="mt-4 inline-flex rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">Abrir análise</a>{% endif %}
+        </section>
+
+        {% if pode_enviar and not analise or pode_enviar and termo.situacao != 'enviado' %}
+        <section aria-labelledby="assinar-titulo">
+            <h2 id="assinar-titulo" class="font-bold text-gray-900">{% if termo.situacao == 'enviado' %}Conferir e assinar{% else %}Assinar o termo{% endif %}</h2>
+            <div class="mt-4">{% include 'alunos/_assinar_termo.html' with ja_enviado=False %}</div>
+        </section>
+        {% endif %}
+
+        <section aria-labelledby="dados-titulo">
+            <h2 id="dados-titulo" class="font-bold text-gray-900">Dados do termo</h2>
+            <dl class="mt-4 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 [&_dd]:mt-0.5 [&_dd]:break-words [&_dd]:font-semibold [&_dd]:text-gray-900 [&_dt]:text-xs [&_dt]:text-gray-500">
+                <div><dt>Responsável</dt><dd>{{ termo.responsavel_nome }}</dd></div>
+                <div><dt>CPF do responsável</dt><dd>{{ termo.cpf_formatado }}</dd></div>
+                <div><dt>Vínculo com o aluno</dt><dd>{{ termo.get_vinculo_display }}</dd></div>
+                <div><dt>Nascimento do aluno</dt><dd>{{ termo.aluno_nascimento|date:'d/m/Y' }}</dd></div>
+                <div><dt>Quem assina</dt><dd>{% if termo.titular_adulto %}O aluno, maior de 18 anos,{% else %}O responsável{% endif %} e a instituição</dd></div>
+                {% if termo.conferido_em %}<div><dt>Conferido pela instituição</dt><dd>{{ termo.conferido_em|date:'d/m/Y H:i' }}</dd></div>{% endif %}
+            </dl>
+        </section>
+
+        {% if termo.documento or termo.arquivo_responsavel or termo.documento_vinculo or termo.comprovante_revogacao and da_instituicao %}
+        <section aria-labelledby="documentos-titulo">
+            <h2 id="documentos-titulo" class="font-bold text-gray-900">Documentos</h2>
+            <ul class="mt-1 divide-y divide-gray-100">
+                {% if termo.documento == 'final' %}{% include 'alunos/_linha_documento.html' with qual='final' rotulo='Termo final' ajuda='Com as duas assinaturas' %}{% endif %}
+                {% if termo.arquivo_responsavel or termo.documento == 'responsavel' %}{% include 'alunos/_linha_documento.html' with qual='responsavel' rotulo='Termo enviado pelo responsável' ajuda='Antes da assinatura da instituição' %}{% endif %}
+                {% if termo.documento_vinculo %}{% include 'alunos/_linha_documento.html' with qual='vinculo' rotulo='Tutela ou guarda' ajuda='Comprova o vínculo do responsável' %}{% endif %}
+                {% if termo.comprovante_revogacao and da_instituicao %}{% include 'alunos/_linha_documento.html' with qual='comprovante' rotulo='Comprovante do pedido' ajuda='Pedido de revogação recebido' %}{% endif %}
+            </ul>
+            {% if termo.hash_final and da_instituicao %}<details class="mt-2 text-xs text-gray-600"><summary class="cursor-pointer font-semibold">Código de integridade</summary><p class="mt-1 break-all font-mono">SHA-256: {{ termo.hash_final }}</p></details>{% endif %}
+        </section>
+        {% endif %}
+
+        {% if pode_revogar %}
+        <section class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="revogacao-titulo">
+            <div class="min-w-0"><h2 id="revogacao-titulo" class="font-bold text-gray-900">{% if da_instituicao %}Pedido de revogação{% else %}Revogar autorização{% endif %}</h2>
+            <p class="mt-1 text-sm text-gray-600">{% if da_instituicao %}Use quando o responsável pedir fora do sistema. Para desligar um aluno por decisão da escola, use a exclusão em Usuários.{% else %}Você pode retirar o consentimento quando quiser, sem custo.{% endif %}</p></div>
+            <button type="button" data-abrir="revogar" class="shrink-0 rounded-lg border border-red-200 px-5 py-2.5 font-semibold text-red-700 hover:bg-red-50">{% if da_instituicao %}Registrar pedido{% else %}Revogar{% endif %}</button>
+        </section>
+        {% endif %}
+    </article>
+    {% if pode_descartar %}
+    <form method="post" action="{% url 'termo_descartar' termo.pk %}" data-sem-aviso class="mt-4 text-right" id="form-descartar">{% csrf_token %}<button type="button" data-abrir="descartar" class="text-sm font-semibold text-red-700 hover:underline">Descartar este cadastro</button></form>
     {% endif %}
-
-    <div class="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside class="space-y-5">
-            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                <h2 class="font-bold text-gray-900">Dados do termo</h2>
-                <dl class="mt-3 space-y-3 text-sm">
-                    <div><dt class="text-xs text-gray-500">Aluno</dt><dd class="font-semibold text-gray-900">{{ termo.aluno_nome }}</dd><dd class="text-gray-600">{{ termo.aluno_nascimento|date:'d/m/Y' }}</dd></div>
-                    <div><dt class="text-xs text-gray-500">Responsável</dt><dd class="font-semibold text-gray-900">{{ termo.responsavel_nome }}</dd><dd class="text-gray-600">{{ termo.get_vinculo_display }} · CPF {{ termo.cpf_formatado }}</dd></div>
-                    <div><dt class="text-xs text-gray-500">Quem assina</dt><dd class="font-semibold text-gray-900">{% if termo.titular_adulto %}O aluno, maior de 18 anos,{% else %}O responsável{% endif %} e a instituição</dd></div>
-                    {% if termo.conferido_em %}<div><dt class="text-xs text-gray-500">Conferido pela instituição</dt><dd class="font-semibold text-gray-900">{{ termo.conferido_em|date:'d/m/Y H:i' }}</dd></div>{% endif %}
-                </dl>
-            </section>
-            {% if termo.documento or termo.arquivo_responsavel or termo.documento_vinculo or termo.comprovante_revogacao %}
-            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                <h2 class="font-bold text-gray-900">Documentos</h2>
-                <ul class="mt-3 space-y-3 text-sm font-semibold">
-                    {% if termo.documento == 'final' %}<li><p class="text-gray-900">Termo final</p><p class="mt-1 flex gap-4"><a href="{% url 'termo_arquivo' termo.pk 'final' %}" target="_blank" rel="noopener" aria-label="Visualizar: Termo final" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar</a><a href="{% url 'termo_arquivo' termo.pk 'final' %}?baixar=1" data-baixar aria-label="Baixar: Termo final" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar</a></p></li>{% endif %}
-                    {% if termo.arquivo_responsavel or termo.documento == 'responsavel' %}<li><p class="text-gray-900">Assinado pelo responsável</p><p class="mt-1 flex gap-4"><a href="{% url 'termo_arquivo' termo.pk 'responsavel' %}" target="_blank" rel="noopener" aria-label="Visualizar: Assinado pelo responsável" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar</a><a href="{% url 'termo_arquivo' termo.pk 'responsavel' %}?baixar=1" data-baixar aria-label="Baixar: Assinado pelo responsável" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar</a></p></li>{% endif %}
-                    {% if termo.documento_vinculo %}<li><p class="text-gray-900">Tutela ou guarda</p><p class="mt-1 flex gap-4"><a href="{% url 'termo_arquivo' termo.pk 'vinculo' %}" target="_blank" rel="noopener" aria-label="Visualizar: Tutela ou guarda" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar</a><a href="{% url 'termo_arquivo' termo.pk 'vinculo' %}?baixar=1" data-baixar aria-label="Baixar: Tutela ou guarda" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar</a></p></li>{% endif %}
-                    {% if termo.comprovante_revogacao and da_instituicao %}<li><p class="text-gray-900">Comprovante do pedido</p><p class="mt-1 flex gap-4"><a href="{% url 'termo_arquivo' termo.pk 'comprovante' %}" target="_blank" rel="noopener" aria-label="Visualizar: Comprovante do pedido" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar</a><a href="{% url 'termo_arquivo' termo.pk 'comprovante' %}?baixar=1" data-baixar aria-label="Baixar: Comprovante do pedido" class="inline-flex items-center gap-1.5 text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar</a></p></li>{% endif %}
-                </ul>
-                {% if termo.hash_final and da_instituicao %}<details class="mt-4 text-xs text-gray-600"><summary class="cursor-pointer font-semibold">Código de integridade</summary><p class="mt-1 break-all font-mono">SHA-256: {{ termo.hash_final }}</p></details>{% endif %}
-            </section>
-            {% endif %}
-        </aside>
-
-        <div class="space-y-5">
-            {% if analise %}
-            <section class="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
-                <p class="font-bold">Este aluno aguarda aprovação</p>
-                <p class="mt-1">A conferência do termo é feita junto com a análise do cadastro.</p>
-                <a href="{{ analise }}" class="mt-4 inline-flex rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">Abrir análise</a>
-            </section>
-            {% endif %}
-            {% if pode_enviar and not analise or pode_enviar and termo.situacao != 'enviado' %}
-            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-                <h2 class="text-lg font-bold text-gray-900">{% if termo.situacao == 'enviado' %}Conferir e assinar{% else %}Assinar o termo{% endif %}</h2>
-                <div class="mt-4">{% include 'alunos/_assinar_termo.html' with ja_enviado=False %}</div>
-            </section>
-            {% endif %}
-
-            {% if termo.situacao == 'assinado' %}
-            <section class="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700 shadow-sm">
-                <p class="flex items-center gap-2 font-bold text-gray-900"><svg class="h-5 w-5 text-green-600" aria-hidden="true"><use href="#i-check-circle"/></svg>Termo em vigor</p>
-                <p class="mt-1">Assinado pelas duas partes e guardado como prova do consentimento.</p>
-                {% if termo.demonstracao %}<p class="mt-2 text-gray-500">Documento fictício, criado para a apresentação.</p>{% endif %}
-            </section>
-            {% endif %}
-
-            {% if pode_revogar %}
-            <section class="rounded-2xl border border-red-200 bg-white p-5 shadow-sm">
-                <h2 class="font-bold text-gray-900">{% if da_instituicao %}Registrar pedido de revogação{% else %}Revogar autorização{% endif %}</h2>
-                <p class="mt-1 text-sm text-gray-600">{% if da_instituicao %}Use quando o responsável pedir fora do sistema. Para desligar um aluno por decisão da escola, use a exclusão em Usuários.{% else %}Você pode retirar o consentimento quando quiser, sem custo.{% endif %}</p>
-                <button type="button" data-abrir="revogar" class="mt-4 rounded-lg border border-red-200 px-5 py-2.5 font-semibold text-red-700 hover:bg-red-50">{% if da_instituicao %}Registrar pedido{% else %}Revogar autorização{% endif %}</button>
-            </section>
-            {% endif %}
-            {% if pode_descartar %}
-            <form method="post" action="{% url 'termo_descartar' termo.pk %}" data-sem-aviso class="text-right" id="form-descartar">{% csrf_token %}<button type="button" data-abrir="descartar" class="text-sm font-semibold text-red-700 hover:underline">Descartar este cadastro</button></form>
-            {% endif %}
-        </div>
-    </div>
 </div>
 
 {% if pode_descartar %}

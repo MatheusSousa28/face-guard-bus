@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
-from transporte import apresentacao
+from transporte import apresentacao, turnos
 from transporte.desvios_demo import consultar_osrm, desvio_da_rota, tentou_ha_pouco
 from transporte.models import (
     ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota,
@@ -355,6 +355,9 @@ def gerar_historico(dias=1, agora=None):
     hoje = timezone.localtime(agora).date()
     programacoes = list(programacoes_demo())
     datas = _dias_letivos(hoje, dias)
+    # As linhas da tarde e da noite não têm passado: antes delas, os alunos iam de manhã.
+    inicio_da_linha = dict(ProgramacaoTransporte.objects.filter(
+        pk__in=turnos.programacoes_novas()).values_list('pk', 'criada_em'))
 
     # Viagens já executadas, ou canceladas por alguém, não são reescritas.
     existentes = set(Viagem.objects.filter(
@@ -372,7 +375,8 @@ def gerar_historico(dias=1, agora=None):
                 sorteio = random.Random(f'viagem-{programacao.pk}-{data}')
                 duracao = programacao.duracao_minutos * 60 + sorteio.randint(-150, 240)
                 inicio = saida + timedelta(seconds=sorteio.randint(-60, 360))
-                if (len(trajeto) < 2 or data.weekday() not in programacao.dias_semana
+                if (programacao.pk in inicio_da_linha and saida < inicio_da_linha[programacao.pk]) or (
+                        len(trajeto) < 2 or data.weekday() not in programacao.dias_semana
                         or (programacao.pk, data) in existentes
                         or inicio + timedelta(seconds=duracao) > agora):
                     continue
@@ -842,6 +846,9 @@ def avancar(agora=None, sorteio=random, responsavel_email=''):
     soltar_motorista_da_apresentacao(agora)
     programacoes = list(programacoes_demo())
     _iniciar_programadas(programacoes, agora)
+    # As contínuas e a interrompida usam só as linhas da manhã, com mais alunos a bordo.
+    novas = set(turnos.programacoes_novas())
+    programacoes = [p for p in programacoes if p.pk not in novas]
     if not _revisao_pendente(agora):
         _iniciar_revisao(agora, programacoes, responsavel_email)
     vivas = 0
@@ -970,6 +977,7 @@ def justificar_ocorrencias_pendentes(agora=None):
 def manutencao(agora=None):
     """Mantém o histórico na janela atual: apaga o antigo e completa o que falta."""
     agora = agora or timezone.now()
+    turnos.povoar()
     podar(agora)
     completar_percursos(agora)
     gerar_historico(DIAS_HISTORICO, agora)

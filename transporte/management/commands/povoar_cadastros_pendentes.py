@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from alunos.models import Aluno
-from transporte.pedidos import TURNOS_POR_ESTUDO, montar_opcoes
+from transporte.pedidos import montar_opcoes
 from usuarios.models import Responsavel, Usuario
 
 from .povoar_cenario_transporte import _png_avatar
@@ -68,11 +68,10 @@ class Command(BaseCommand):
         opcoes = montar_opcoes(com_vagas=False)
         pedidos = []
         for turno in ('manha', 'tarde', 'noite'):
-            esperado = TURNOS_POR_ESTUDO[turno]
             por_sentido = {
                 sentido: [
                     parada['ponto'] for item in opcoes['programacoes']
-                    if item['sentido'] == sentido and item['turno'] == esperado[sentido]
+                    if item['sentido'] == sentido and turno in item['estudos']
                     for parada in item['paradas'] if parada['ponto'] is not None
                 ] for sentido in ('ida', 'volta')
             }

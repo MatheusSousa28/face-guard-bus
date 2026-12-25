@@ -200,3 +200,37 @@ class PedidoDeTransporteTests(TestCase):
         self.assertEqual(invalida.status_code, 400)
         self.aluno.refresh_from_db()
         self.assertEqual(self.aluno.nome, 'Aluno Corrigido')
+
+    def _volta(self, turno, saida):
+        rota = RotaPlanejada.objects.create(nome=f'Volta {saida}', sentido='volta')
+        escola = ParadaRota.objects.create(rota=rota, nome='Escola', ordem=1, latitude=-15.80, longitude=-47.90)
+        casa = ParadaRota.objects.create(rota=rota, nome='Praça', ordem=2, latitude=-15.70, longitude=-47.80)
+        linha = ProgramacaoTransporte.objects.create(
+            veiculo=self.programacao.veiculo, rota=rota, motorista=self.programacao.motorista, turno=turno,
+            horario_saida=saida, duracao_minutos=40, dias_semana=[0],
+        )
+        return linha, escola, casa
+
+    def test_quem_estuda_de_manha_volta_nas_linhas_do_comeco_da_tarde(self):
+        cedo, escola, casa = self._volta('tarde', time(12, 15))
+        tarde, _, casa_tarde = self._volta('tarde', time(17, 30))
+        estudos = {p['id']: p['estudos'] for p in montar_opcoes()['programacoes']}
+        self.assertIn('manha', estudos[cedo.pk])
+        self.assertNotIn('manha', estudos[tarde.pk])
+        self.assertNotIn('tarde', estudos[cedo.pk])
+        self.assertIn('tarde', estudos[tarde.pk])
+        self.assertEqual(estudos[self.programacao.pk], ['manha', 'integral_manha_tarde'])
+
+        _, pedido = self.pedido(ponto_volta=str(casa.pk), linha_volta=str(cedo.pk))
+        self.assertEqual(pedido['linhas']['volta'], cedo.pk)
+        with self.assertRaises(ValidationError):
+            self.pedido(ponto_volta=str(casa_tarde.pk))
+
+        def item(linha, sobe, desce):
+            return json.dumps([{'dia_semana': 0, 'programacao_id': linha.pk,
+                                'ponto_embarque_id': sobe.pk, 'ponto_desembarque_id': desce.pk}])
+        self.assertIn((0, 'volta'), ler_vinculos(item(cedo, escola, casa), 'manha'))
+        with self.assertRaises(ValidationError):
+            ler_vinculos(item(tarde, tarde.rota.paradas.get(ordem=1), casa_tarde), 'manha')
+        with self.assertRaises(ValidationError):
+            ler_vinculos(item(cedo, escola, casa), 'noite')

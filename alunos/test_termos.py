@@ -540,6 +540,17 @@ class EtapasTests(Base):
         with self.assertRaisesMessage(ValidationError, 'foi descartado'):
             regras.enviar_assinado(termo, arquivo, self.mae)
 
+    def test_cadastros_em_andamento_ficam_recolhidos_e_limitados(self):
+        for n in range(4):
+            criar_termo(self.responsavel, f'Aluno {n}', situacao=TermoConsentimento.RASCUNHO)
+        criar_termo(self.outro_responsavel, 'De Outra Família', situacao=TermoConsentimento.RASCUNHO)
+        with patch('alunos.views_termos.LIMITE_ANDAMENTO', 3):
+            resposta = self.client.get(self.url)
+        self.assertEqual((resposta.context['total_andamento'], len(resposta.context['em_andamento'])), (4, 3))
+        self.assertContains(resposta, '<details id="em-andamento" class=')
+        self.assertContains(resposta, 'Mostrando os 3 mais recentes')
+        self.assertNotContains(resposta, 'De Outra Família')
+
     def test_exemplo_assinado_so_existe_na_demonstracao(self):
         termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
         url = reverse('termo_arquivo', args=(termo.pk, 'exemplo'))

@@ -122,8 +122,6 @@
     const raiz = document.getElementById('montador'), form = raiz.closest('form');
     const vinculo = raiz.dataset.modo === 'vinculo';
     const {programacoes, pontos, trajetos = {}} = JSON.parse(document.getElementById('montador-opcoes').textContent);
-    const TURNOS = {manha:{ida:'manha',volta:'manha'}, tarde:{ida:'tarde',volta:'tarde'}, noite:{ida:'noite',volta:'noite'},
-        integral_manha_tarde:{ida:'manha',volta:'tarde'}, integral_tarde_noite:{ida:'tarde',volta:'noite'}};
     const NOMES = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
     const NOMES_LONGOS = ['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
     const SENTIDOS = ['ida','volta'];
@@ -135,7 +133,8 @@
     const ico = (nome, classe = '') => `<svg class="${classe}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
     let estado;
 
-    const linhasDoTurno = sentido => programacoes.filter(p => p.sentido === sentido && p.turno === TURNOS[estado.turno]?.[sentido]);
+    const linhasDoTurno = sentido => programacoes.filter(p => p.sentido === sentido && p.estudos.includes(estado.turno));
+    const nomeDoTurno = () => q(`[data-turno="${estado.turno}"]`)?.textContent.trim() || '';
     const pontosDe = sentido => [...new Set(linhasDoTurno(sentido).flatMap(p => p.paradas.map(x => x.ponto)).filter(x => x !== null))];
     const sentidosUsados = () => SENTIDOS.filter(s => estado.usa[s]);
     // O ponto escolhido fica guardado ao trocar o turno, mas só vale se alguma linha do turno passar nele.
@@ -338,7 +337,8 @@
     function desenharInfo(rotas) {
         const info = q('[data-info-ponto]');
         if (mapaUi.pendente === null) {
-            info.innerHTML = `<p class="flex items-center gap-2">${ico('info', 'h-4 w-4 shrink-0 text-blue-700')}<span>Toque em um ponto do mapa para ver os trajetos que passam por ele.</span></p>`;
+            info.innerHTML = `<p class="flex items-center gap-2">${ico('info', 'h-4 w-4 shrink-0 text-blue-700')}<span>Toque em um ponto do mapa para ver os trajetos que passam por ele.</span></p>
+                <p class="mt-2 border-t border-slate-200 pt-2 text-xs" data-linhas-do-turno>O mapa mostra só o turno escolhido. <strong>${seguro(nomeDoTurno())}</strong>: ${mapaUi.alvo.map(s => { const n = linhasDoTurno(s).filter(p => mapaUi.dia === null || p.dias.includes(mapaUi.dia)).length; return `${n} ${n === 1 ? 'linha' : 'linhas'} de ${s}`; }).join(' e ')}.</p>`;
             return;
         }
         const ponto = pontos[mapaUi.pendente], tipo = papel(mapaUi.pendente, efetivoPendente());
