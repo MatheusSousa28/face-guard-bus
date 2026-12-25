@@ -259,6 +259,23 @@
                 const n = texto.replace(/\D/g, '').slice(0, 8);
                 return n.length > 4 ? `${n.slice(0, 2)}/${n.slice(2, 4)}/${n.slice(4)}` : n.length > 2 ? `${n.slice(0, 2)}/${n.slice(2)}` : n;
             };
+            // O CPF ganha pontos e traço ao digitar ou colar. O servidor guarda só os números.
+            const mascararCpf = texto => {
+                const n = texto.replace(/\D/g, '').slice(0, 11);
+                return n.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3}\.\d{3})(\d)/, '$1.$2').replace(/^(\d{3}\.\d{3}\.\d{3})(\d)/, '$1-$2');
+            };
+            document.addEventListener('input', event => {
+                const campo = event.target;
+                if (!event.isTrusted || !/cpf/i.test(campo.name || '') || campo.maxLength !== 14) return;
+                // Letras continuam visíveis, com o aviso de que só números valem.
+                if (/[^\d.\-\s]/.test(campo.value)) return;
+                const antes = campo.value.slice(0, campo.selectionStart).replace(/\D/g, '').length, texto = mascararCpf(campo.value);
+                if (texto === campo.value) return;
+                campo.value = texto;
+                let posicao = 0;
+                for (let vistos = 0; posicao < texto.length && vistos < antes; posicao++) if (/\d/.test(texto[posicao])) vistos++;
+                campo.setSelectionRange(posicao, posicao);
+            }, true);
             document.addEventListener('input', event => {
                 const campo = event.target;
                 if (!event.isTrusted || campo.dataset?.datePicker !== 'true') return;

@@ -87,7 +87,7 @@
            nenhum mapa fica por cima dos pop-ups de confirmação, que usam camadas bem menores. */
         .leaflet-container { isolation:isolate; }
         /* Abas padrão do sistema: alinhadas à esquerda, sublinhadas em azul na escolhida. */
-        .abas-linha { display:flex; align-items:flex-end; gap:.25rem; overflow-x:auto; border-bottom:1px solid #e5e7eb; }
+        .abas-linha { display:flex; align-items:flex-end; gap:.25rem; overflow-x:auto; overflow-y:hidden; border-bottom:1px solid #e5e7eb; }
         .aba-sublinhada { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; padding:.625rem .75rem; font-size:.875rem; font-weight:600; color:#6b7280; transition:color .15s, border-color .15s; }
         @media (min-width:640px) { .aba-sublinhada { padding-left:1rem; padding-right:1rem; } }
         .aba-sublinhada:hover { color:#1f2937; border-bottom-color:#d1d5db; }
