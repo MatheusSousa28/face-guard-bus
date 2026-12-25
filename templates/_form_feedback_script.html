@@ -119,6 +119,15 @@
             animation: faceguard-toast-progress linear forwards;
         }
         .faceguard-fallback-toast:hover .faceguard-fallback-toast-progress { animation-play-state: paused; }
+        .campo-data { position: relative; display: block; }
+        .campo-data > input { padding-right: 2.75rem !important; }
+        .campo-data-botao {
+            position: absolute; top: 0; bottom: 0; right: .25rem; margin: auto 0; display: flex; width: 2.25rem; height: 2.25rem;
+            align-items: center; justify-content: center; border-radius: .5rem; color: #1d4ed8;
+        }
+        .campo-data-botao svg { width: 1.15rem; height: 1.15rem; }
+        .campo-data-botao:hover { background: #eff6ff; }
+        .campo-data-botao:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
         @keyframes faceguard-toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 </style>
 <script>
@@ -216,6 +225,68 @@
                 return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
             };
 
+            const botaoDoCalendario = control => {
+                const caixa = document.createElement('span');
+                caixa.className = 'campo-data';
+                // A caixa herda as margens do campo, para o botão ficar centralizado nele.
+                [...control.classList].filter(c => /^(?:[a-z0-9]+:)*-?m[trblxy]?-/.test(c)).forEach(c => { control.classList.remove(c); caixa.classList.add(c); });
+                control.before(caixa);
+                const botao = document.createElement('button');
+                botao.type = 'button';
+                botao.className = 'campo-data-botao';
+                botao.setAttribute('aria-label', 'Abrir calendário');
+                botao.title = 'Abrir calendário';
+                botao.innerHTML = '<svg aria-hidden="true"><use href="#i-calendar"/></svg>';
+                caixa.append(control, botao);
+                return botao;
+            };
+            // Abaixo do campo ou, sem espaço, acima dele. Nunca por cima.
+            const posicionarCalendario = instance => {
+                const calendario = instance.calendarContainer, campo = instance.input.getBoundingClientRect();
+                const altura = calendario.offsetHeight, largura = calendario.offsetWidth, folga = 6;
+                const abaixo = window.innerHeight - campo.bottom, noDialogo = Boolean(instance.input.closest('dialog'));
+                const paraCima = abaixo < altura + folga && campo.top > abaixo && (noDialogo || campo.top > altura + folga);
+                const topo = paraCima ? campo.top - altura - folga : campo.bottom + folga;
+                const esquerda = Math.max(8, Math.min(campo.left, document.documentElement.clientWidth - largura - 8));
+                Object.assign(calendario.style, {
+                    position: noDialogo ? 'fixed' : 'absolute', right: 'auto',
+                    top: `${topo + (noDialogo ? 0 : window.scrollY)}px`, left: `${esquerda + (noDialogo ? 0 : window.scrollX)}px`,
+                });
+            };
+            // Os números ganham as barras ao digitar, e o calendário sai da frente.
+            const mascararData = texto => {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(texto.trim())) return texto.trim().split('-').reverse().join('/');
+                const n = texto.replace(/\D/g, '').slice(0, 8);
+                return n.length > 4 ? `${n.slice(0, 2)}/${n.slice(2, 4)}/${n.slice(4)}` : n.length > 2 ? `${n.slice(0, 2)}/${n.slice(2)}` : n;
+            };
+            document.addEventListener('input', event => {
+                const campo = event.target;
+                if (!event.isTrusted || campo.dataset?.datePicker !== 'true') return;
+                const apagando = String(event.inputType || '').startsWith('delete');
+                const antes = campo.value.slice(0, campo.selectionStart).replace(/\D/g, '').length;
+                let texto = mascararData(campo.value);
+                if (!apagando && (texto.length === 2 || texto.length === 5) && campo.selectionStart === campo.value.length) texto += '/';
+                if (texto !== campo.value) {
+                    campo.value = texto;
+                    let posicao = 0;
+                    for (let vistos = 0; posicao < texto.length && vistos < antes; posicao++) if (/\d/.test(texto[posicao])) vistos++;
+                    if (!apagando) while (texto[posicao] === '/') posicao++;
+                    campo.setSelectionRange(posicao, posicao);
+                }
+                const fp = campo._flatpickr;
+                if (!fp) return;
+                fp.close();
+                const data = isoToLocalDate(texto);
+                const {minDate, maxDate} = fp.config;
+                if (!texto) { delete campo.dataset.digitado; fp.clear(); }
+                else if (data && !(minDate && data < minDate) && !(maxDate && data > maxDate)) { delete campo.dataset.digitado; fp.setDate(data, true); }
+                else campo.dataset.digitado = texto;
+            }, true);
+            document.addEventListener('scroll', event => {
+                if (event.target.closest?.('.flatpickr-calendar')) return;
+                document.querySelectorAll('input[data-date-picker="true"].active').forEach(campo => campo._flatpickr?.isOpen && posicionarCalendario(campo._flatpickr));
+            }, true);
+
             const initDatePickers = root => {
                 const scope = root || document;
                 scope.querySelectorAll?.('input[type="date"]').forEach(control => {
@@ -243,16 +314,23 @@
                         ? dateToIso(initialValue).split('-').reverse().join('/')
                         : initialValue) : '';
                     control.maxLength = 10;
+                    control.dataset.noCounter = 'true';
                     control.inputMode = 'numeric';
                     control.autocomplete = 'off';
                     control.placeholder = 'DD/MM/AAAA';
                     control.classList.add('cursor-text');
+                    const abrirCalendario = botaoDoCalendario(control);
                     if (window.flatpickr) {
                         const rangeStart=control.id==='data-inicio', rangeEnd=control.id==='data-fim';
                         const startControl=rangeStart?control:rangeEnd?document.getElementById('data-inicio'):null;
                         const endControl=rangeEnd?control:rangeStart?document.getElementById('data-fim'):null;
                         const fp=window.flatpickr(control, {
                             allowInput: true,
+                            // Nascimento é digitado: o calendário abre só pelo ícone. Datas recentes abrem direto.
+                            clickOpens: !birthDate,
+                            position: posicionarCalendario,
+                            // Dentro de um <dialog> aberto, o calendário precisa ficar na mesma camada.
+                            appendTo: control.closest('dialog') || undefined,
                             disableMobile: true,
                             dateFormat: 'd/m/Y',
                             monthSelectorType: 'static',
@@ -260,7 +338,8 @@
                             maxDate: maxDate || undefined,
                             minDate: minDate || undefined,
                             onReady: (_,__,instance) => installCalendarPickers(instance),
-                            onChange: selectedDates => {
+                            onChange: (selectedDates, _, instance) => {
+                                delete control.dataset.digitado;
                                 if (!startControl || !endControl) return;
                                 const start=startControl._flatpickr?.selectedDates[0]||null;
                                 const end=endControl._flatpickr?.selectedDates[0]||null;
@@ -275,6 +354,27 @@
                                     if (rangeEnd && start && selected<=start) instance.clear();
                                 }
                             },
+                        });
+                        abrirCalendario.addEventListener('mousedown', event => event.preventDefault());
+                        // Com digitação liberada, o flatpickr ignora o Esc no campo.
+                        control.addEventListener('keydown', event => {
+                            if (event.key !== 'Escape' || !fp.isOpen) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            fp.close();
+                        });
+                        abrirCalendario.addEventListener('click', () => {
+                            if (fp.isOpen) return fp.close();
+                            // O foco volta ao campo, onde o Esc fecha o calendário.
+                            control.focus();
+                            if (!fp.isOpen) fp.open();
+                        });
+                        // Ao sair do campo, o calendário apagaria uma data incompleta ou inválida; ela fica para corrigir.
+                        control.addEventListener('blur', () => {
+                            const digitado = control.dataset.digitado;
+                            if (!digitado || control.value === digitado) return;
+                            control.value = digitado;
+                            control.dispatchEvent(new Event('input', {bubbles: true}));
                         });
                         if (rangeStart || rangeEnd) {
                             control.addEventListener('change',()=>{
@@ -387,7 +487,7 @@
             const fieldHost = (control, label) => {
                 if (label?.contains(control)) return label;
                 const parent = control.parentElement;
-                return parent?.querySelector(':scope > .campo-limpar') ? parent.parentElement : parent;
+                return parent?.querySelector(':scope > .campo-limpar') || parent?.matches('.campo-data') ? parent.parentElement : parent;
             };
 
             const addCounter = control => {
@@ -440,6 +540,9 @@
             };
 
             // Preenchimentos feitos por scripts ao abrir a página não contam como edição do usuário.
+            let ponteiroApertado = false;
+            window.addEventListener('pointerdown', () => { ponteiroApertado = true; }, true);
+            ['pointerup', 'pointercancel'].forEach(tipo => window.addEventListener(tipo, () => { ponteiroApertado = false; }, true));
             let paginaPronta = document.readyState === 'complete';
             if (!paginaPronta) window.addEventListener('load', () => setTimeout(() => { paginaPronta = true; }, 300), {once: true});
             const initControl = control => {
@@ -486,6 +589,8 @@
                         const dateValue = isoDate ? isoToLocalDate(isoDate) : null;
                         if (!dateValue) message = 'Informe uma data válida no formato dia/mês/ano.';
                         else if (kind === 'birth-date' && dateValue >= today) message = 'A data deve ser anterior a hoje, não pode ser hoje ou futura.';
+                        else if (isoDate < (dateToIso(control.getAttribute('min')) || '')) message = `Informe uma data a partir de ${control.getAttribute('min').split('-').reverse().join('/')}.`;
+                        else if (kind === 'date' && dateToIso(control.getAttribute('max')) && isoDate > control.getAttribute('max')) message = `Informe uma data até ${control.getAttribute('max').split('-').reverse().join('/')}.`;
                     }
                     if (!message && kind === 'cpf' && value && value.replace(/\D/g, '').length !== 11) {
                         message = 'Informe um CPF com exatamente 11 números.';
@@ -526,10 +631,11 @@
                     validate(true);
                 });
                 control.addEventListener('blur', () => {
-                    if (control.dataset.validationTouched === 'true' || control.value) {
-                        control.dataset.validationTouched = 'true';
-                        validate(true);
-                    }
+                    if (control.dataset.validationTouched !== 'true' && !control.value) return;
+                    control.dataset.validationTouched = 'true';
+                    // Um aviso novo empurra a página: no meio de um clique, o botão ou link fugiria do cursor.
+                    if (ponteiroApertado) window.addEventListener('pointerup', () => setTimeout(() => validate(true), 60), {once: true, capture: true});
+                    else validate(true);
                 });
                 control.form?.addEventListener('reset', () => {
                     delete control.dataset.validationEdited;
@@ -703,6 +809,107 @@
                     close.addEventListener('click', dismiss, {once: true});
                 });
             };
+
+            /* Envio sem recarregar: um erro do servidor aparece no formulário e nada se perde. */
+            window.faceguardEnviar = async (url, dados, limite = 90000) => {
+                const controle = new AbortController();
+                const relogio = setTimeout(() => controle.abort(), limite);
+                try {
+                    let resposta;
+                    try {
+                        resposta = await fetch(url, {method: 'POST', body: dados, signal: controle.signal, headers: {'X-Requested-With': 'fetch', Accept: 'application/json'}});
+                    } catch (_) {
+                        throw new Error(controle.signal.aborted ? 'O servidor demorou demais para responder. Tente de novo.' : 'Sem conexão com o servidor. Confira a internet e tente de novo.');
+                    }
+                    const corpo = await resposta.json().catch(() => null);
+                    if (!corpo) throw new Error(resposta.redirected || resposta.status === 403
+                        ? 'Sua sessão pode ter expirado. Entre de novo em outra aba, recarregue esta página e continue.'
+                        : 'Não foi possível concluir agora. O que você preencheu continua na tela. Tente de novo em instantes.');
+                    if (!resposta.ok && !corpo.confirmar) throw new Error(corpo.erro || 'Não foi possível concluir. Confira os dados e tente de novo.');
+                    return corpo;
+                } finally { clearTimeout(relogio); }
+            };
+            const caixaDeErro = form => {
+                let caixa = form.querySelector('[data-erro-envio]');
+                if (!caixa) {
+                    caixa = document.createElement('p');
+                    caixa.dataset.erroEnvio = '';
+                    caixa.setAttribute('role', 'alert');
+                    caixa.className = 'rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800';
+                    caixa.hidden = true;
+                    const botao = form.querySelector('[type="submit"]');
+                    (botao?.parentElement === form ? botao : botao?.parentElement || form.lastElementChild).before(caixa);
+                }
+                return caixa;
+            };
+            window.faceguardErroNoForm = (form, texto) => {
+                const caixa = caixaDeErro(form);
+                caixa.textContent = texto;
+                caixa.hidden = !texto;
+                if (texto) caixa.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+            };
+            // Mostra a espera no botão e devolve a função que o deixa como estava.
+            window.faceguardOcupar = (botao, texto) => {
+                if (!botao) return () => {};
+                const original = botao.innerHTML;
+                botao.disabled = true;
+                botao.setAttribute('aria-busy', 'true');
+                botao.innerHTML = `<span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true"></span>${texto}</span>`;
+                return () => { botao.innerHTML = original; botao.disabled = false; botao.removeAttribute('aria-busy'); };
+            };
+            document.addEventListener('submit', async event => {
+                const form = event.target;
+                if (event.defaultPrevented || !form.matches?.('form[data-envio]')) return;
+                event.preventDefault();
+                window.faceguardErroNoForm(form, '');
+                const liberar = window.faceguardOcupar(event.submitter || form.querySelector('[type="submit"]'), form.dataset.envio || 'Enviando…');
+                try {
+                    const corpo = await window.faceguardEnviar(form.action, new FormData(form));
+                    window.faceguardLiberarSaida?.();
+                    window.location.assign(corpo.ir || window.location.href);
+                } catch (erro) {
+                    liberar();
+                    window.faceguardErroNoForm(form, erro.message);
+                }
+            });
+
+            /* Documentos: mostra a espera e tenta de novo sozinho se o primeiro pedido travar. */
+            document.addEventListener('click', async event => {
+                const link = event.target.closest?.('a[data-baixar]');
+                if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();
+                if (link.getAttribute('aria-busy') === 'true') return;
+                const original = link.innerHTML;
+                link.setAttribute('aria-busy', 'true');
+                link.innerHTML = '<span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true"></span>Baixando…';
+                let arquivo = null, nome = 'termo.pdf', definitivo = false;
+                for (let tentativa = 0; tentativa < 3 && !arquivo && !definitivo; tentativa++) {
+                    const controle = new AbortController();
+                    const relogio = setTimeout(() => controle.abort(), 15000);
+                    try {
+                        const resposta = await fetch(link.href, {signal: controle.signal, cache: 'no-store'});
+                        definitivo = resposta.status === 404 || resposta.redirected;
+                        if (resposta.ok && !resposta.redirected) {
+                            nome = /filename="([^"]+)"/.exec(resposta.headers.get('Content-Disposition') || '')?.[1] || nome;
+                            arquivo = await resposta.blob();
+                        }
+                    } catch (_) { /* tenta de novo */ } finally { clearTimeout(relogio); }
+                }
+                link.innerHTML = original;
+                link.removeAttribute('aria-busy');
+                if (!arquivo) {
+                    window.showActionToast?.(definitivo ? 'Este documento não está mais disponível. Recarregue a página.' : 'Não foi possível baixar agora. Tente de novo em instantes.', 'error');
+                    return;
+                }
+                const destino = document.createElement('a');
+                destino.href = URL.createObjectURL(arquivo);
+                destino.download = nome;
+                destino.dataset.semAviso = '';
+                document.body.append(destino);
+                destino.click();
+                destino.remove();
+                setTimeout(() => URL.revokeObjectURL(destino.href), 60000);
+            });
 
             document.addEventListener('DOMContentLoaded', () => window.initFaceguardFormFeedback(document));
             const observer = new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {

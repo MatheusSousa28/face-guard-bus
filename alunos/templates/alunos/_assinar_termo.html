@@ -1,0 +1,43 @@
+{# Baixar, assinar e enviar o termo. Usado na etapa 2 do cadastro e na tela do termo. Recebe o contexto de views_termos._contexto_assinatura. #}
+{% if termo.situacao == 'devolvido' and termo.motivo_devolucao %}
+<p class="mb-4 flex items-start gap-2 rounded-xl bg-red-50 p-4 text-sm text-red-900" role="alert"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg><span><strong>A instituição devolveu este termo.</strong> {{ termo.motivo_devolucao }}</span></p>
+{% endif %}
+{% if ja_enviado %}
+<div class="rounded-xl border border-green-200 bg-green-50 p-4" data-termo-recebido>
+    <p class="flex items-center gap-2 font-bold text-green-900"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-check-circle"/></svg>Termo recebido</p>
+    <div class="mt-3">{% include 'alunos/_leitura_termo.html' %}</div>
+    <div class="mt-4 flex flex-wrap gap-2 [&>a]:bg-white">{% include 'alunos/_links_termo.html' %}</div>
+</div>
+<details class="mt-4 rounded-xl border border-gray-200" data-trocar-termo><summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-blue-700">Trocar o arquivo enviado</summary><div class="border-t border-gray-100 p-4">
+{% elif termo.situacao == 'enviado' %}
+<p class="text-sm text-gray-600">Abra o documento assinado pelo responsável, assine o mesmo arquivo pela instituição e envie a versão final.</p>
+<div class="mt-3">{% include 'alunos/_leitura_termo.html' %}</div>
+{% endif %}
+{% if termo.situacao != 'enviado' or ja_enviado %}
+<ol class="list-decimal space-y-2 pl-5 text-sm text-gray-700">
+    <li>Baixe o termo e leia com atenção.</li>
+    <li><strong>À mão:</strong> imprima, {% if da_instituicao %}colha as duas assinaturas{% else %}assine{% endif %} e escaneie ou fotografe todas as páginas em um só arquivo.<br><strong>Pelo gov.br:</strong> assine o PDF em <a href="https://assinador.iti.br" target="_blank" rel="noopener noreferrer" class="font-semibold text-blue-700 hover:underline">assinador.iti.br</a>. É gratuito e não precisa imprimir.</li>
+    <li>Envie o arquivo assinado abaixo. O sistema confere se é este termo.</li>
+</ol>
+{% endif %}
+<div class="mt-4 flex flex-wrap items-center gap-2">
+    {% if termo.em_preparo and ja_enviado or termo.em_preparo and termo.situacao != 'enviado' %}<a href="{% url 'termo_arquivo' termo.pk 'modelo' %}" data-baixar class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar termo em PDF</a>{% endif %}
+    {% if demonstracao and termo.em_preparo %}<a href="{% url 'termo_arquivo' termo.pk 'exemplo' %}" data-baixar class="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar já assinado (demonstração)</a>{% endif %}
+</div>
+<form method="post" action="{% url 'termo_detalhe' termo.pk %}" enctype="multipart/form-data" data-envio="Conferindo o arquivo…" data-form-termo class="mt-5 space-y-5 border-t border-gray-100 pt-5">
+    {% if da_instituicao %}{% include 'alunos/_campo_documento.html' with nome='arquivo' rotulo='Termo com as duas assinaturas' %}
+    {% else %}{% include 'alunos/_campo_documento.html' with nome='arquivo' rotulo='Termo assinado' %}{% endif %}
+    {% if termo.exige_documento %}
+        {% if termo.documento_vinculo %}{% include 'alunos/_campo_documento.html' with nome='documento_vinculo' rotulo='Trocar documento de tutela ou guarda' ajuda='O documento já enviado é mantido se nenhum for escolhido.' opcional=True %}
+        {% else %}{% include 'alunos/_campo_documento.html' with nome='documento_vinculo' rotulo='Documento de tutela ou guarda' %}{% endif %}
+    {% endif %}
+    {% if da_instituicao %}
+    <label class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700"><input type="checkbox" name="conferido" required data-no-validation-message class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500"><span>Conferi o nome, o CPF e a assinatura com um documento oficial com foto de quem assinou.</span></label>
+    {% endif %}
+    <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        {% csrf_token %}
+        {% if pode_devolver %}<button type="button" data-abrir="devolver" class="rounded-lg border border-red-200 px-5 py-2.5 font-semibold text-red-700 hover:bg-red-50">Devolver para correção</button>{% endif %}
+        <button type="submit" class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{% if da_instituicao %}Guardar termo final{% else %}Enviar termo assinado{% endif %}</button>
+    </div>
+</form>
+{% if ja_enviado %}</div></details>{% endif %}

@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from alunos.models import Aluno, TermoConsentimento
@@ -40,6 +41,15 @@ class Command(BaseCommand):
             self.stdout.write('Termos não gerados. Falta: ' + ', '.join(dados.pendencias()) + '.')
             return
         gerados = total_bytes = 0
+        self.sem_armazenamento = False
+        # Termos gerados quando o armazenamento recusava PDF: guarda o arquivo agora.
+        for termo in TermoConsentimento.objects.filter(
+            demonstracao=True, hash_final='', hash_responsavel='', aluno__deleted_at__isnull=True,
+            situacao__in=(TermoConsentimento.ENVIADO, TermoConsentimento.DEVOLVIDO, TermoConsentimento.ASSINADO),
+        ).select_related('aluno__responsavel__usuario'):
+            if self.sem_armazenamento:
+                break
+            total_bytes += self._preencher(termo, termo.aluno, dados, termo.situacao)
         # O cenário pode passar um aluno para outra conta: o termo fictício acompanha.
         for termo in TermoConsentimento.objects.filter(
             demonstracao=True, situacao=TermoConsentimento.ASSINADO, aluno__deleted_at__isnull=True,
@@ -60,6 +70,8 @@ class Command(BaseCommand):
             total_bytes += self._preencher(TermoConsentimento(), aluno, dados, situacao)
             gerados += 1
         self.stdout.write(f'Termos fictícios gerados: {gerados} ({total_bytes / 1024:.0f} KB).')
+        if self.sem_armazenamento:
+            self.stdout.write('O armazenamento não aceitou os PDFs: por enquanto eles são montados na hora em que alguém abre.')
 
     @staticmethod
     def _instituicao():
@@ -74,8 +86,7 @@ class Command(BaseCommand):
             dados.save()
         return dados
 
-    @staticmethod
-    def _preencher(termo, aluno, dados, situacao):
+    def _preencher(self, termo, aluno, dados, situacao):
         agora, responsavel = timezone.now(), aluno.responsavel
         antigos = [getattr(termo, campo).name for campo in TermoConsentimento.ARQUIVOS if getattr(termo, campo)]
         termo.versao, termo.demonstracao, termo.situacao = VERSAO_TERMO, True, situacao
@@ -83,16 +94,29 @@ class Command(BaseCommand):
         termo.aluno_nome, termo.aluno_nascimento = aluno.nome, aluno.data_nascimento
         termo.responsavel_nome, termo.responsavel_cpf = responsavel.usuario.get_full_name(), responsavel.cpf
         termo.vinculo, termo.titular_adulto = 'mae' if responsavel.usuario.first_name.strip().lower().endswith('a') else 'pai', idade_em(aluno.data_nascimento) >= 18
-        termo.enviado_em = agora
+        termo.enviado_em, termo.leitura_confere = agora, True
         final = situacao == termo.ASSINADO
         conteudo = gerar_termo(termo, dados, ficticias=('responsavel', 'instituicao') if final else ('responsavel',), demonstracao=True)
-        campo, resumo = ('arquivo_final', 'hash_final') if final else ('arquivo_responsavel', 'hash_responsavel')
-        setattr(termo, campo, ContentFile(conteudo, name='termo.pdf'))
-        setattr(termo, resumo, hashlib.sha256(conteudo).hexdigest())
         if final:
             termo.conferido_em = agora
         elif situacao == termo.DEVOLVIDO:
             termo.motivo_devolucao, termo.devolvido_em = MOTIVO_EXEMPLO, agora
+        campo, resumo = ('arquivo_final', 'hash_final') if final else ('arquivo_responsavel', 'hash_responsavel')
+        if not self.sem_armazenamento:
+            try:
+                setattr(termo, campo, ContentFile(conteudo, name='termo.pdf'))
+                setattr(termo, resumo, hashlib.sha256(conteudo).hexdigest())
+                with transaction.atomic():
+                    termo.save()
+                apagar_arquivos(antigos)
+                return len(conteudo)
+            except DatabaseError:
+                raise
+            except Exception as erro:
+                # Sem o arquivo, a tela monta o PDF fictício na hora. A próxima execução tenta guardar.
+                self.sem_armazenamento = True
+                self.stderr.write(f'Armazenamento: {erro}')
+        setattr(termo, campo, None)
+        setattr(termo, resumo, '')
         termo.save()
-        apagar_arquivos(antigos)
-        return len(conteudo)
+        return 0

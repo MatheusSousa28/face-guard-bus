@@ -1,35 +1,28 @@
 """Telas do termo de consentimento: criar, assinar, devolver, revogar e a privacidade da família."""
 
 import mimetypes
-from datetime import date
-
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotAllowed
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
 from alunos import termos as regras
 from alunos.models import Aluno, TermoConsentimento
 from alunos.termo_pdf import gerar_relatorio, gerar_termo
-from alunos.validators import erro_documento, parse_data_nascimento
+from alunos.validators import erro_documento, ler_data, parse_data_nascimento
+from core.envio import por_fetch, sem_recarregar
 from monitoramento.models import Evento
+from transporte.pedidos import montar_opcoes
 from usuarios.models import DadosInstituicao, RegistroAuditoria, Responsavel
 from usuarios.privacidade import VERSAO_AVISO
 
 ETAPAS_FAMILIA = ('Dados do aluno', 'Termo assinado', 'Foto e rosto', 'Análise da instituição')
-ETAPAS_INSTITUICAO = ('Dados do aluno', 'Termo assinado', 'Foto, rosto e transporte')
-
-
-def etapas(atual, instituicao=False):
-    """Passos do cadastro para o indicador no topo das telas (``atual`` começa em 1)."""
-    return [
-        {'numero': n, 'nome': nome, 'estado': 'feita' if n < atual else 'atual' if n == atual else 'futura'}
-        for n, nome in enumerate(ETAPAS_INSTITUICAO if instituicao else ETAPAS_FAMILIA, 1)
-    ]
+ETAPAS_INSTITUICAO = ('Dados do aluno', 'Termo assinado', 'Foto, rosto e transporte', 'Cadastro concluído')
 
 
 def _da_instituicao(usuario):
@@ -75,40 +68,105 @@ def _resposta_pdf(conteudo, nome):
     return resposta
 
 
+def _no_assistente(termo, instituicao):
+    """Cadastro ainda sem aluno, de quem está pedindo: continua no passo a passo."""
+    if termo.aluno_id or not termo.em_preparo:
+        return False
+    return not instituicao or bool(termo.criado_por_id and hasattr(termo.criado_por, 'instituicao'))
+
+
+def _etapa_liberada(termo, instituicao):
+    """Até onde o cadastro já chegou: 1 dados, 2 termo, 3 foto e rosto."""
+    if termo is None:
+        return 1
+    prontas = (termo.ASSINADO,) if instituicao else (termo.ENVIADO, termo.ASSINADO)
+    return 3 if termo.situacao in prontas else 2
+
+
+def _contexto_assinatura(termo, instituicao):
+    """O que a parte de baixar, assinar e enviar precisa, no passo a passo e na tela do termo."""
+    return {
+        'termo': termo, 'da_instituicao': instituicao, 'demonstracao': settings.TERMOS_DEMONSTRACAO,
+        'ja_enviado': _etapa_liberada(termo, instituicao) == 3,
+    }
+
+
+def _estado_do_cadastro(request, termo, instituicao):
+    """Situação do cadastro para o passo a passo, que muda de etapa sem recarregar a página."""
+    return {
+        'termo': termo.pk, 'liberada': _etapa_liberada(termo, instituicao),
+        'codigo': termo.codigo, 'aluno': termo.aluno_nome, 'nascimento': f'{termo.aluno_nascimento:%d/%m/%Y}', 'responsavel': termo.responsavel_nome,
+        'assinatura': render_to_string('alunos/_assinar_termo.html', _contexto_assinatura(termo, instituicao), request=request),
+        'urls': {
+            'pagina': f"{reverse('cadastro_aluno')}?termo={termo.pk}",
+            'concluir': reverse('api_usuarios', args=('aluno',)) if instituicao else reverse('cadastro_aluno_dados', args=(termo.pk,)),
+            'descartar': reverse('termo_descartar', args=(termo.pk,)),
+        },
+    }
+
+
+def _ler_dados_do_aluno(request, instituicao):
+    """Primeira etapa: o que vai escrito no termo."""
+    nome = ' '.join(request.POST.get('nome', '').split())
+    nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
+    if not 2 <= len(nome) <= 100:
+        raise ValidationError('O nome deve ter entre 2 e 100 caracteres.')
+    if nascimento is None:
+        raise ValidationError('Informe uma data de nascimento válida, anterior a hoje.')
+    if instituicao:
+        escolhido = request.POST.get('responsavel_id', '')
+        responsavel = Responsavel.objects.filter(
+            pk=int(escolhido) if escolhido.isdecimal() else 0, usuario__is_aprovado=True, deleted_at__isnull=True,
+        ).select_related('usuario').first()
+        if responsavel is None:
+            raise ValidationError('Selecione um responsável com cadastro aprovado.')
+    else:
+        responsavel = request.user.responsavel
+    return {'responsavel': responsavel, 'nome': nome, 'nascimento': nascimento, 'vinculo': request.POST.get('vinculo', '')}
+
+
 @login_required(login_url='login')
+@sem_recarregar
 def cadastro_aluno(request):
-    """Primeiro passo do cadastro, igual para os pais e a instituição: os dados que vão no termo."""
+    """Cadastro do aluno em etapas, na mesma página, igual para os pais e a instituição.
+
+    O POST é o da primeira etapa. O do termo vai para ``termo_detalhe`` e o da foto e do rosto,
+    para ``cadastro_aluno_dados`` (pais) ou para a API de usuários (instituição).
+    """
     instituicao = _da_instituicao(request.user)
     if not instituicao and not hasattr(request.user, 'responsavel'):
         messages.error(request, 'Apenas responsáveis e a instituição podem cadastrar alunos.')
         return redirect('home')
     if instituicao:
         _trilha(request, ('Usuários', f"{reverse('painel_usuarios')}?categoria=aluno"), ('Cadastrar aluno', ''))
+
+    termo = None
+    escolhido = request.POST.get('termo') or request.GET.get('termo') or ''
+    if escolhido.isdecimal():
+        termo = _termo_visivel(request.user, int(escolhido))
+        if not _no_assistente(termo, instituicao):
+            if por_fetch(request):
+                messages.error(request, 'Este cadastro já foi concluído ou descartado. Comece um novo.')
+                return redirect('cadastro_aluno')
+            return redirect('termo_detalhe', termo_id=termo.pk)
+
     if request.method == 'POST':
-        nome = ' '.join(request.POST.get('nome', '').split())
-        nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
         try:
-            if not 2 <= len(nome) <= 100:
-                raise ValidationError('O nome deve ter entre 2 e 100 caracteres.')
-            if nascimento is None:
-                raise ValidationError('Informe uma data de nascimento válida, anterior a hoje.')
-            if instituicao:
-                escolhido = request.POST.get('responsavel_id', '')
-                responsavel = Responsavel.objects.filter(
-                    pk=int(escolhido) if escolhido.isdigit() else 0, usuario__is_aprovado=True, deleted_at__isnull=True,
-                ).select_related('usuario').first()
-                if responsavel is None:
-                    raise ValidationError('Selecione um responsável com cadastro aprovado.')
-            else:
-                responsavel = request.user.responsavel
-            termo = regras.criar_termo(
-                responsavel=responsavel, nome=nome, nascimento=nascimento,
-                vinculo=request.POST.get('vinculo', ''), usuario=request.user,
-            )
+            dados = _ler_dados_do_aluno(request, instituicao)
+            if termo is None:
+                termo = regras.criar_termo(usuario=request.user, **dados)
+            elif not regras.atualizar_dados(termo, confirmado=request.POST.get('confirmar') == '1', **dados):
+                aviso = 'O termo já enviado tem os dados antigos. Se continuar, ele será apagado e você vai assinar um novo.'
+                if por_fetch(request):
+                    return JsonResponse({'confirmar': aviso}, status=409)
+                raise ValidationError(aviso)
         except ValidationError as erro:
             _avisar_erro(request, erro)
             return redirect('cadastro_aluno')
-        return redirect('termo_detalhe', termo_id=termo.pk)
+        if por_fetch(request):
+            termo.refresh_from_db()
+            return JsonResponse(_estado_do_cadastro(request, termo, instituicao))
+        return redirect(f"{reverse('cadastro_aluno')}?termo={termo.pk}")
 
     em_andamento = TermoConsentimento.objects.filter(aluno__isnull=True).exclude(
         situacao__in=(TermoConsentimento.REVOGADO, TermoConsentimento.ENCERRADO),
@@ -117,45 +175,45 @@ def cadastro_aluno(request):
         em_andamento = em_andamento.filter(criado_por__instituicao__isnull=False)
     else:
         em_andamento = em_andamento.filter(responsavel=request.user.responsavel)
-    return render(request, 'alunos/cadastro_inicio.html', {
-        'etapas': etapas(1, instituicao), 'da_instituicao': instituicao,
-        'vinculos': TermoConsentimento.VINCULOS, 'em_andamento': em_andamento,
-        'pendencias': DadosInstituicao.atual().pendencias(),
+    return render(request, 'alunos/cadastro_aluno.html', {
+        'termo': termo, 'da_instituicao': instituicao,
+        'etapas': list(enumerate(ETAPAS_INSTITUICAO if instituicao else ETAPAS_FAMILIA, 1)),
+        'estado': _estado_do_cadastro(request, termo, instituicao) if termo else None,
+        'vinculos': TermoConsentimento.VINCULOS, 'em_andamento': em_andamento if termo is None else [],
+        'pendencias': DadosInstituicao.atual().pendencias() if termo is None else [],
         'responsaveis': Responsavel.objects.filter(
             usuario__is_aprovado=True, deleted_at__isnull=True,
         ).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name') if instituicao else [],
+        # A instituição reserva a vaga na hora; a família faz o pedido.
+        'opcoes': montar_opcoes() if instituicao else montar_opcoes(com_vagas=False),
+        'modo_transporte': 'vinculo' if instituicao else 'pedido',
+        'turnos_estudo': Aluno.TURNOS_ESTUDO, 'carto_api_key': settings.CARTO_API_KEY,
     })
 
 
-def _proximo_passo(termo, instituicao):
-    """Para onde seguir depois do termo pronto, ou vazio quando não há o que fazer agora."""
-    if termo.aluno_id:
-        return ''
-    if instituicao:
-        return f"{reverse('usuario_novo', args=('aluno',))}?termo={termo.pk}" if termo.situacao == termo.ASSINADO else ''
-    if termo.situacao in (termo.ENVIADO, termo.ASSINADO):
-        return reverse('cadastro_aluno_dados', args=(termo.pk,))
-    return ''
-
-
 @login_required(login_url='login')
+@sem_recarregar
 def termo_detalhe(request, termo_id):
     """Baixar o modelo, enviar o documento assinado e acompanhar a situação do termo."""
     termo = _termo_visivel(request.user, termo_id)
     instituicao = _da_instituicao(request.user)
+    no_assistente = _no_assistente(termo, instituicao)
     if request.method == 'POST':
         arquivo, documento = request.FILES.get('arquivo'), request.FILES.get('documento_vinculo')
         try:
             if instituicao:
                 termo = regras.concluir(termo, arquivo, request.user, request.POST.get('conferido') == 'on', documento)
-                messages.success(request, 'Termo assinado e guardado.')
             else:
                 termo = regras.enviar_assinado(termo, arquivo, request.user, documento)
-                messages.success(request, 'Termo enviado. A instituição vai conferir e assinar.')
         except ValidationError as erro:
             _avisar_erro(request, erro)
             return redirect('termo_detalhe', termo_id=termo.pk)
-        return redirect(_proximo_passo(termo, instituicao) or reverse('termo_detalhe', args=(termo.pk,)))
+        if no_assistente and por_fetch(request):
+            return JsonResponse(_estado_do_cadastro(request, termo, instituicao))
+        messages.success(request, 'Termo assinado e guardado.' if instituicao else 'Termo enviado. A instituição vai conferir e assinar.')
+        return redirect('termo_detalhe', termo_id=termo.pk)
+    if no_assistente:
+        return redirect(f"{reverse('cadastro_aluno')}?termo={termo.pk}")
 
     if instituicao:
         _trilha(request, ('Instituição', reverse('instituicao')), ('Termos', reverse('termos_instituicao')), (termo.codigo, ''))
@@ -164,14 +222,13 @@ def termo_detalhe(request, termo_id):
     aluno = termo.aluno
     vigente = bool(aluno and not aluno.deleted_at and termo.situacao == termo.ASSINADO)
     return render(request, 'alunos/termo_detalhe.html', {
-        'termo': termo, 'da_instituicao': instituicao, 'proximo': _proximo_passo(termo, instituicao),
+        **_contexto_assinatura(termo, instituicao),
         'pode_enviar': termo.situacao in (termo.ABERTAS if instituicao else (termo.RASCUNHO, termo.DEVOLVIDO)),
         'pode_devolver': instituicao and termo.situacao == termo.ENVIADO,
         'pode_descartar': not termo.aluno_id and termo.situacao in (*termo.ABERTAS, termo.ASSINADO),
         'pode_revogar': vigente, 'a_bordo': vigente and regras.esta_a_bordo(aluno),
         # Aluno pendente é aprovado (e o termo concluído) na tela de análise, junto com o transporte.
         'analise': reverse('analisar_aluno_pendente', args=(aluno.pk,)) if instituicao and aluno and not aluno.is_aprovado and not aluno.deleted_at else '',
-        'etapas': etapas(2, instituicao) if not aluno else None,
         'canais': TermoConsentimento.CANAIS, 'hoje': timezone.localdate(),
         'dados': DadosInstituicao.atual(),
     })
@@ -189,30 +246,48 @@ def termo_arquivo(request, termo_id, qual):
     termo = _termo_visivel(request.user, termo_id)
     if qual == 'modelo':
         dados = DadosInstituicao.atual()
-        if termo.situacao not in termo.ABERTAS or dados.pendencias():
+        if not termo.em_preparo or dados.pendencias():
             raise Http404()
         _auditar(request, f'Baixou o modelo do termo {termo.codigo}')
         return _resposta_pdf(gerar_termo(termo, dados), f'{termo.codigo}.pdf')
+    if qual == 'exemplo':
+        # Só na demonstração: o mesmo termo, já com assinaturas fictícias, para mostrar o envio.
+        dados = DadosInstituicao.atual()
+        if not settings.TERMOS_DEMONSTRACAO or not termo.em_preparo or dados.pendencias():
+            raise Http404()
+        quem = ('responsavel', 'instituicao') if _da_instituicao(request.user) else ('responsavel',)
+        return _resposta_pdf(gerar_termo(termo, dados, ficticias=quem, demonstracao=True), f'{termo.codigo}-assinatura-ficticia.pdf')
     if qual not in ARQUIVOS:
         raise Http404()
     campo, sufixo = ARQUIVOS[qual]
     arquivo = getattr(termo, campo)
-    if not arquivo:
+    ficticio = termo.demonstracao and campo == termo.campo_do_documento and not arquivo
+    if not arquivo and not ficticio:
         raise Http404()
+    baixar = request.GET.get('baixar') == '1'
+    if ficticio:
+        # Termo fictício sem arquivo guardado: o PDF é montado na hora.
+        quem = ('responsavel', 'instituicao') if campo == 'arquivo_final' else ('responsavel',)
+        _auditar(request, f'Abriu um documento do termo {termo.codigo}')
+        resposta = _resposta_pdf(gerar_termo(termo, DadosInstituicao.atual(), ficticias=quem, demonstracao=True), f'{termo.codigo}-{sufixo}.pdf')
+        if not baixar:
+            resposta['Content-Disposition'] = f'inline; filename="{termo.codigo}-{sufixo}.pdf"'
+        return resposta
     try:
         aberto = arquivo.open('rb')
-    except OSError as erro:
+    except Exception as erro:  # o S3 tem os próprios erros
         raise Http404() from erro
     _auditar(request, f'Abriu um documento do termo {termo.codigo}')
     extensao = arquivo.name.rsplit('.', 1)[-1].lower()
     resposta = FileResponse(aberto, content_type=mimetypes.types_map.get(f'.{extensao}', 'application/octet-stream'))
-    resposta['Content-Disposition'] = f'inline; filename="{termo.codigo}-{sufixo}.{extensao}"'
+    resposta['Content-Disposition'] = f'{"attachment" if baixar else "inline"}; filename="{termo.codigo}-{sufixo}.{extensao}"'
     resposta['Cache-Control'] = 'private, no-store'
     resposta['X-Content-Type-Options'] = 'nosniff'
     return resposta
 
 
 @login_required(login_url='login')
+@sem_recarregar
 def termo_devolver(request, termo_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
@@ -228,6 +303,7 @@ def termo_devolver(request, termo_id):
 
 
 @login_required(login_url='login')
+@sem_recarregar
 def termo_descartar(request, termo_id):
     """Desiste de um cadastro que ainda não virou aluno: apaga o termo e os documentos enviados."""
     if request.method != 'POST':
@@ -275,6 +351,7 @@ def termo_renovar(request, aluno_id):
 
 
 @login_required(login_url='login')
+@sem_recarregar
 def termo_revogar(request, termo_id):
     """O responsável revoga com a senha; a instituição só registra um pedido recebido dele."""
     if request.method != 'POST':
@@ -287,10 +364,7 @@ def termo_revogar(request, termo_id):
     motivo, extras = request.POST.get('motivo', ''), {}
     if _da_instituicao(request.user):
         canal, comprovante = request.POST.get('canal', ''), request.FILES.get('comprovante')
-        try:
-            pedido_em = date.fromisoformat(request.POST.get('pedido_em', ''))
-        except ValueError:
-            pedido_em = None
+        pedido_em = ler_data(request.POST.get('pedido_em'))
         erro = (
             'Informe como o responsável fez o pedido.' if canal not in dict(TermoConsentimento.CANAIS)
             else 'Informe a data do pedido, que não pode ser futura nem anterior ao termo.'

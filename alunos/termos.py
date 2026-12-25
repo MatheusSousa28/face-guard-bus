@@ -6,15 +6,17 @@ termo assinado pelas duas partes.
 """
 
 import hashlib
+import logging
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from alunos.models import Aluno, TermoConsentimento
+from alunos.leitura_termo import ler
+from alunos.models import Aluno, TermoConsentimento, novo_codigo_termo
 from alunos.termo_pdf import gerar_termo
 from alunos.validators import erro_documento, idade_em
 from usuarios.models import DadosInstituicao
@@ -22,6 +24,8 @@ from usuarios.models import DadosInstituicao
 # Mudou finalidade, dado coletado ou compartilhamento: suba a versão. Os termos antigos passam
 # a pedir nova assinatura (LGPD, art. 8º, § 6º, e art. 9º, § 2º).
 VERSAO_TERMO = '1.0'
+
+logger = logging.getLogger(__name__)
 
 GUARDA_TERMO = timedelta(days=5 * 365)
 GUARDA_HISTORICO = timedelta(days=365)
@@ -37,12 +41,22 @@ def _resumo(arquivo):
     return resumo.hexdigest()
 
 
-def _tem_assinatura_digital(arquivo):
-    """Indício de assinatura digital no PDF (como a do gov.br). A validade é conferida no site do ITI."""
-    arquivo.seek(0)
-    conteudo = arquivo.read()
-    arquivo.seek(0)
-    return conteudo[:1024].find(b'%PDF-') >= 0 and b'/ByteRange' in conteudo
+class ArmazenamentoIndisponivel(ValidationError):
+    """O arquivo é válido, mas o armazenamento não o aceitou. Nada foi gravado."""
+
+    def __init__(self):
+        super().__init__('Não foi possível guardar o arquivo agora. O que você preencheu continua na tela. Tente de novo em instantes.')
+
+
+def _salvar(termo):
+    """Grava o termo e os arquivos. Uma falha do armazenamento vira aviso, não página de erro."""
+    try:
+        termo.save()
+    except (DatabaseError, ValidationError):
+        raise
+    except Exception as erro:
+        logger.exception('Falha ao guardar documento do termo %s', termo.codigo)
+        raise ArmazenamentoIndisponivel() from erro
 
 
 def apagar_arquivos(nomes):
@@ -73,6 +87,39 @@ def criar_termo(*, responsavel, nome, nascimento, vinculo, usuario, aluno=None):
     )
 
 
+@transaction.atomic
+def atualizar_dados(termo, *, responsavel, nome, nascimento, vinculo, confirmado=False):
+    """Volta à primeira etapa de um cadastro que ainda não virou aluno.
+
+    Mudou algo que está no papel: o termo ganha outro código e precisa ser assinado de novo.
+    Devolve False, sem gravar, quando isso descartaria um documento e ninguém confirmou.
+    """
+    termo = _travar(termo)
+    if termo.aluno_id or termo.situacao not in (*termo.ABERTAS, termo.ASSINADO):
+        raise ValidationError('Este cadastro não pode mais ser alterado por aqui.')
+    if vinculo not in dict(TermoConsentimento.VINCULOS):
+        raise ValidationError('Informe o vínculo do responsável com o aluno.')
+    atuais = (termo.responsavel_id, termo.aluno_nome, termo.aluno_nascimento, termo.vinculo)
+    if atuais == (responsavel.pk, nome, nascimento, vinculo):
+        return True
+    arquivos = [getattr(termo, campo).name for campo in termo.ARQUIVOS if getattr(termo, campo)]
+    if arquivos and not confirmado:
+        return False
+    apagar_arquivos(arquivos)
+    for campo in termo.ARQUIVOS:
+        setattr(termo, campo, None)
+    termo.codigo, termo.versao, termo.situacao = novo_codigo_termo(), VERSAO_TERMO, termo.RASCUNHO
+    termo.responsavel, termo.vinculo = responsavel, vinculo
+    termo.aluno_nome, termo.aluno_nascimento = nome, nascimento
+    termo.responsavel_nome, termo.responsavel_cpf = responsavel.usuario.get_full_name(), responsavel.cpf
+    termo.titular_adulto = idade_em(nascimento) >= 18
+    termo.hash_responsavel = termo.hash_final = termo.motivo_devolucao = termo.assinantes = ''
+    termo.assinatura_digital = termo.leitura_confere = False
+    termo.enviado_em = termo.enviado_por = termo.conferido_em = termo.conferido_por = termo.devolvido_em = None
+    termo.save()
+    return True
+
+
 def _conferir_arquivo(termo, arquivo):
     erro = erro_documento(arquivo)
     if erro:
@@ -80,6 +127,11 @@ def _conferir_arquivo(termo, arquivo):
     resumo = _resumo(arquivo)
     if resumo == hashlib.sha256(gerar_termo(termo, DadosInstituicao.atual())).hexdigest():
         raise ValidationError('Este é o modelo sem assinatura. Assine o documento e envie a versão assinada.')
+    leitura = ler(arquivo, termo)
+    if leitura.erro:
+        raise ValidationError(leitura.erro)
+    termo.assinatura_digital, termo.leitura_confere = leitura.assinado, bool(leitura.confere)
+    termo.assinantes = ', '.join(leitura.assinantes)[:300]
     return resumo
 
 
@@ -95,23 +147,26 @@ def _guardar_documento(termo, documento):
 
 
 def _travar(termo):
-    return TermoConsentimento.objects.select_for_update().get(pk=termo.pk)
+    atual = TermoConsentimento.objects.select_for_update().filter(pk=termo.pk).first()
+    if atual is None:  # descartado em outra aba, ou enquanto este pedido esperava
+        raise ValidationError('Este termo foi descartado. Comece o cadastro de novo.')
+    return atual
 
 
 @transaction.atomic
 def enviar_assinado(termo, arquivo, usuario, documento=None):
     """O responsável envia o termo que assinou."""
     termo = _travar(termo)
-    if termo.situacao not in (termo.RASCUNHO, termo.DEVOLVIDO):
+    # Antes de virar aluno, a família ainda pode trocar o arquivo que enviou.
+    if termo.situacao not in (termo.RASCUNHO, termo.DEVOLVIDO) and not (termo.situacao == termo.ENVIADO and not termo.aluno_id):
         raise ValidationError('Este termo já foi enviado.')
     resumo = _conferir_arquivo(termo, arquivo)
     _guardar_documento(termo, documento)
     apagar_arquivos([termo.arquivo_responsavel.name if termo.arquivo_responsavel else ''])
-    termo.assinatura_digital = _tem_assinatura_digital(arquivo)
     termo.arquivo_responsavel, termo.hash_responsavel = arquivo, resumo
     termo.enviado_em, termo.enviado_por = timezone.now(), usuario
     termo.situacao, termo.motivo_devolucao = termo.ENVIADO, ''
-    termo.save()
+    _salvar(termo)
     return termo
 
 
@@ -119,7 +174,7 @@ def enviar_assinado(termo, arquivo, usuario, documento=None):
 def concluir(termo, arquivo, usuario, conferido, documento=None):
     """A instituição confere, assina e envia a versão final, com as duas assinaturas."""
     termo = _travar(termo)
-    if termo.situacao not in termo.ABERTAS:
+    if termo.situacao not in termo.ABERTAS and not (termo.situacao == termo.ASSINADO and not termo.aluno_id):
         raise ValidationError('Este termo não está aguardando conferência.')
     if not conferido:
         raise ValidationError('Confirme que conferiu a identidade e a assinatura de quem assinou.')
@@ -129,11 +184,10 @@ def concluir(termo, arquivo, usuario, conferido, documento=None):
     _guardar_documento(termo, documento)
     apagar_arquivos([termo.arquivo_final.name if termo.arquivo_final else ''])
     agora = timezone.now()
-    termo.assinatura_digital = _tem_assinatura_digital(arquivo)
     termo.arquivo_final, termo.hash_final = arquivo, resumo
     termo.conferido_em, termo.conferido_por = agora, usuario
     termo.situacao, termo.motivo_devolucao = termo.ASSINADO, ''
-    termo.save()
+    _salvar(termo)
     if termo.aluno_id:
         _substituir_anteriores(termo, agora)
     return termo
@@ -299,7 +353,7 @@ def revogar(aluno, usuario, motivo='', canal='', pedido_em=None, comprovante=Non
     if comprovante:
         termo.comprovante_revogacao = comprovante
     termo.encerrado_em = agora
-    termo.save()
+    _salvar(termo)
     if esta_a_bordo(aluno):
         apagar_biometria(aluno)
         return False

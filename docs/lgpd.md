@@ -146,7 +146,7 @@ O rosto e as fotos são apagados, as reservas são encerradas e o aluno sai do s
 1. **Biometria obrigatória.** Sem ela o sistema perde o propósito. O termo avisa isso em destaque. É o ponto mais discutível: consentimento precisa ser livre, então num uso real a escola deveria oferecer outra forma de transporte a quem recusar.
 2. **Sem brasão, logo ou nome de governo.** O termo é entre a escola e a família. O uso indevido de símbolos públicos é crime (Código Penal, art. 296, §1º, III).
 3. **Papel ou gov.br.** O sistema não exige assinatura digital, para não excluir famílias.
-4. **Alunos fictícios que já existiam.** Receberam termos com "Assinatura fictícia" e a faixa "Documento de demonstração, sem validade jurídica".
+4. **Alunos fictícios que já existiam.** Receberam termos com "Assinatura fictícia" e a faixa "Documento de demonstração, sem validade jurídica". Se o armazenamento recusar o arquivo, o termo é criado mesmo assim e o PDF é montado na hora de abrir.
 5. **Ciência, e não consentimento, para os outros perfis.** O motivo está na seção 5.
 
 ## 10. Limites e o que falta para uso real
@@ -164,6 +164,10 @@ O sistema não garante sozinho a conformidade. Falta, fora do código:
 Limites técnicos conhecidos:
 
 - o sistema não julga se uma assinatura à mão é verdadeira: quem confere é uma pessoa;
+- o sistema lê o PDF enviado e só aceita se for o termo daquele cadastro: confere o código, o nome e o nascimento do aluno, o nome e o CPF do responsável. Outro documento é recusado, mesmo assinado pelo gov.br;
+- foto e documento escaneado não têm texto para ler. Eles são aceitos e marcados para a instituição conferir a olho;
+- a leitura não prova que o texto do termo ficou intacto nem quem assinou. Por isso a conferência da instituição continua obrigatória;
+- na demonstração, um botão baixa o termo já com assinaturas fictícias. Ele some com `TERMOS_DEMONSTRACAO=0`;
 - a assinatura digital é só detectada no arquivo; a validade é conferida em <https://validar.iti.gov.br>;
 - os registros de auditoria de contas ativas não têm prazo de eliminação. Vale fixar um: o Marco Civil da Internet (Lei nº 12.965/2014, art. 15) fala em 6 meses, no mínimo, para certos provedores de aplicações;
 - o histórico de viagens do motorista, com o GPS, fica guardado enquanto a conta existir;
@@ -178,6 +182,7 @@ Limites técnicos conhecidos:
 | Texto do termo e relatório | `alunos/termo_pdf.py` |
 | Cifra do rosto | `alunos/cifra.py` |
 | Validação de arquivos | `alunos/validators.py` |
+| Leitura automática do termo enviado | `alunos/leitura_termo.py` |
 | Telas do termo e privacidade | `alunos/views_termos.py` |
 | Módulo Instituição | `usuarios/views_instituicao.py` |
 | Ciência e prazos dos outros perfis | `usuarios/privacidade.py` |

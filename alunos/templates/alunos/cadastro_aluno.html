@@ -1,17 +1,113 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<div class="mx-auto max-w-3xl">
-    {% include 'alunos/_etapas.html' %}
-    <form method="post" id="form-aluno" enctype="multipart/form-data" data-custom-submit-validation="true" class="space-y-6 rounded-2xl border border-gray-200 bg-white p-6 shadow sm:p-8">
-        {% csrf_token %}
-        <header class="border-b border-gray-200 pb-5">
-            <h1 class="font-display text-2xl font-bold text-gray-900">Cadastrar aluno</h1>
-            <p class="mt-2 text-sm text-gray-600">Falta a foto de perfil, a captura facial e o transporte.</p>
-            <p class="mt-3 flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-900"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-check-circle"/></svg><span><strong>{{ termo.aluno_nome }}</strong>, {{ termo.aluno_nascimento|date:'d/m/Y' }}. Termo assinado enviado: <a href="{% url 'termo_detalhe' termo.pk %}" class="font-semibold underline">{{ termo.codigo }}</a></span></p>
-        </header>
+<style>
+    .etapa-botao { width:100%; min-width:0; border-top:4px solid #e5e7eb; padding-top:.5rem; text-align:left; color:#6b7280; border-radius:0; }
+    .etapa-botao:disabled { cursor:not-allowed; }
+    .etapa-botao .etapa-feita { display:none; }
+    .etapa-botao[data-estado="feita"] { border-color:#22c55e; color:#15803d; }
+    .etapa-botao[data-estado="feita"] .etapa-feita { display:inline; }
+    .etapa-botao[data-estado="atual"] { border-color:#2563eb; color:#1d4ed8; }
+    .etapa-botao[data-estado="liberada"] { border-color:#93c5fd; color:#1d4ed8; }
+    .etapa-botao:not(:disabled):not([data-estado="atual"]):hover .etapa-nome { text-decoration:underline; }
+    .etapa-botao:not([data-estado="futura"]) .etapa-nome { font-weight:600; color:#111827; }
+    .etapa-botao:focus-visible { outline:2px solid #2563eb; outline-offset:3px; }
+</style>
+<div id="cadastro" class="mx-auto max-w-3xl">
+    <header class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Cadastrar aluno</h1>
+        <p class="mt-1 text-sm text-gray-600">O rosto só é capturado depois do termo assinado. Você pode voltar a uma etapa já feita.</p>
+    </header>
+    <ol class="mb-6 grid grid-cols-4 gap-2" aria-label="Etapas do cadastro">
+        {% for numero, nome in etapas %}
+        <li class="min-w-0"><button type="button" class="etapa-botao" data-ir-etapa="{{ numero }}" data-estado="{% if numero == 1 %}atual{% else %}futura{% endif %}" {% if numero == 1 %}aria-current="step"{% else %}disabled{% endif %}>
+            <span class="flex items-center gap-1.5 text-xs font-bold"><svg class="etapa-feita h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-check-circle"/></svg>Etapa {{ numero }}</span>
+            <span class="etapa-nome mt-0.5 block text-xs leading-tight sm:text-sm">{{ nome }}</span></button></li>
+        {% endfor %}
+    </ol>
 
-        <section class="mb-6 flex flex-col items-center gap-3 text-center">
+    {% if em_andamento %}
+    <section id="em-andamento" class="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="andamento-titulo">
+        <h2 id="andamento-titulo" class="border-b border-gray-100 px-5 py-4 font-bold text-gray-900">Cadastros em andamento</h2>
+        <ul class="divide-y divide-gray-100">
+            {% for termo in em_andamento %}
+            <li class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div class="min-w-0"><p class="truncate font-semibold text-gray-900">{{ termo.aluno_nome }}</p><p class="text-xs text-gray-500">{% if da_instituicao %}{{ termo.responsavel_nome }} · {% endif %}Iniciado em {{ termo.criado_em|date:'d/m/Y' }}</p></div>
+                <div class="flex items-center gap-3">{% include 'alunos/_situacao_termo.html' %}
+                    <a href="{% url 'cadastro_aluno' %}?termo={{ termo.pk }}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Continuar</a></div>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if pendencias %}
+    <section class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950" role="status">
+        <p class="flex items-center gap-2 font-bold"><svg class="h-5 w-5 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>O cadastro ainda não pode começar</p>
+        {% if da_instituicao %}
+        <p class="mt-2">Complete os dados que aparecem no termo: {{ pendencias|join:', ' }}.</p>
+        <a href="{% url 'instituicao' %}" class="mt-4 inline-flex rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">Completar dados da instituição</a>
+        {% else %}<p class="mt-2">A instituição precisa completar os dados que aparecem no termo de consentimento. Entre em contato com a escola.</p>{% endif %}
+    </section>
+    {% else %}
+
+    {# Etapa 1: o que vai escrito no termo #}
+    <section data-etapa="1" aria-labelledby="etapa1-titulo">
+    <form method="post" id="form-dados" class="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+        <div class="border-b border-gray-100 pb-4"><h2 id="etapa1-titulo" tabindex="-1" class="text-lg font-bold text-gray-900 focus:outline-none">Dados do aluno</h2><p class="text-sm text-gray-600">Estes dados vão no termo de consentimento.</p></div>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block min-w-0 text-sm font-semibold text-gray-700">Nome completo do aluno <span class="text-red-600" aria-hidden="true">*</span>
+                <input type="text" name="nome" required minlength="2" maxlength="100" autocomplete="off" value="{{ termo.aluno_nome|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </label>
+            <label class="block min-w-0 text-sm font-semibold text-gray-700">Data de nascimento <span class="text-red-600" aria-hidden="true">*</span>
+                <input type="date" name="data_nascimento" required value="{{ termo.aluno_nascimento|date:'Y-m-d' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </label>
+            {% if da_instituicao %}
+            <label class="block min-w-0 text-sm font-semibold text-gray-700">Responsável <span class="text-red-600" aria-hidden="true">*</span>
+                <select name="responsavel_id" required data-pesquisavel="Pesquisar por nome ou e-mail" class="mt-1 w-full">
+                    <option value=""></option>
+                    {% for responsavel in responsaveis %}<option value="{{ responsavel.pk }}" {% if responsavel.pk == termo.responsavel_id %}selected{% endif %}>{{ responsavel.usuario.get_full_name }} ({{ responsavel.usuario.email }})</option>{% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            <label class="block min-w-0 text-sm font-semibold text-gray-700">{% if da_instituicao %}Vínculo com o aluno{% else %}Você é{% endif %} <span class="text-red-600" aria-hidden="true">*</span>
+                <select name="vinculo" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal">
+                    <option value="">Selecione</option>
+                    {% for valor, rotulo in vinculos %}<option value="{{ valor }}" {% if valor == termo.vinculo %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
+        <ul class="space-y-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
+            <li class="flex gap-2"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Escreva o nome como está no documento do aluno.</li>
+            <li class="flex gap-2"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Tutor e guardião anexam o documento de tutela ou guarda na próxima etapa.</li>
+            <li class="flex gap-2"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-info"/></svg>Aluno com 18 anos ou mais assina o próprio termo.</li>
+        </ul>
+        <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
+            <a href="{% if da_instituicao %}{% url 'painel_usuarios' %}?categoria=aluno{% else %}{% url 'home' %}{% endif %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+            {% csrf_token %}
+            <button type="submit" class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><span data-rotulo-dados>Gerar termo</span></button>
+        </div>
+    </form>
+    </section>
+
+    {# Etapa 2: o conteúdo vem pronto do servidor a cada mudança do termo #}
+    <section data-etapa="2" hidden aria-labelledby="etapa2-titulo">
+        <div class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+            <div class="mb-5 border-b border-gray-100 pb-4"><h2 id="etapa2-titulo" tabindex="-1" class="text-lg font-bold text-gray-900 focus:outline-none">Termo de consentimento</h2><p class="text-sm text-gray-600"><span data-resumo-aluno></span></p></div>
+            <div id="assinatura"></div>
+            <div class="mt-6 flex flex-col-reverse justify-between gap-3 border-t border-gray-200 pt-5 sm:flex-row">
+                <button type="button" data-ir-etapa="1" class="rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200">Voltar aos dados</button>
+                <button type="button" data-ir-etapa="3" data-so-liberada class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">Continuar</button>
+            </div>
+        </div>
+    </section>
+
+    {# Etapa 3: foto, rosto e transporte #}
+    <section data-etapa="3" hidden aria-labelledby="etapa3-titulo">
+    <form method="post" id="form-aluno" enctype="multipart/form-data" data-custom-submit-validation="true" class="space-y-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+        <div class="border-b border-gray-100 pb-4"><h2 id="etapa3-titulo" tabindex="-1" class="text-lg font-bold text-gray-900 focus:outline-none">Foto, rosto e transporte</h2><p class="text-sm text-gray-600"><span data-resumo-aluno></span></p></div>
+
+        <section class="flex flex-col items-center gap-3 text-center">
             <p class="text-sm font-semibold text-gray-700">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></p>
             <div id="profile-photo-preview" class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-blue-100 bg-gray-100 text-2xl font-bold text-gray-500">
                 <img id="profile-photo-image" src="" alt="Pré-visualização da foto do aluno" class="hidden h-full w-full object-cover">
@@ -47,23 +143,54 @@
 
         {% if opcoes.programacoes %}
         <div class="border-t border-gray-200 pt-6">
-            {% include 'transporte/_montador_transporte.html' with modo='pedido' pedido=None turno_inicial='' %}
+            {% include 'transporte/_montador_transporte.html' with modo=modo_transporte pedido=None turno_inicial='' %}
         </div>
+        {% elif da_instituicao %}
+        <p data-sem-programacoes class="flex items-start gap-2 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>Cadastre um trajeto e uma programação em Transporte antes de cadastrar alunos.</p>
         {% endif %}
 
-        <p id="cadastro-pendencia" class="-mb-3 text-right text-sm text-gray-500" aria-live="polite" hidden></p>
-        <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
-            <a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+        <p id="cadastro-pendencia" class="text-right text-sm text-gray-500" aria-live="polite" hidden></p>
+        <p data-erro-envio role="alert" hidden class="rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800"></p>
+        <div class="flex flex-col-reverse justify-between gap-3 border-t border-gray-200 pt-5 sm:flex-row">
+            <button type="button" data-ir-etapa="2" class="rounded-lg bg-gray-100 px-5 py-2.5 font-semibold text-gray-700 hover:bg-gray-200">Voltar ao termo</button>
             <button type="submit" id="btn-salvar" disabled class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Cadastrar aluno</button>
         </div>
+        {% csrf_token %}<input type="hidden" name="termo_id" value="">
     </form>
+    </section>
+
+    {# Etapa 4: pronto #}
+    <section data-etapa="4" hidden aria-labelledby="etapa4-titulo" class="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+        <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-green-700"><svg class="h-8 w-8" aria-hidden="true"><use href="#i-check-circle"/></svg></span>
+        <h2 id="etapa4-titulo" tabindex="-1" class="mt-4 text-xl font-bold text-gray-900 focus:outline-none">{% if da_instituicao %}Aluno cadastrado{% else %}Cadastro enviado{% endif %}</h2>
+        <p class="mx-auto mt-2 max-w-md text-sm text-gray-600">{% if da_instituicao %}O termo foi guardado e as reservas de transporte foram criadas.{% else %}A instituição vai conferir o termo e o transporte. Você recebe um aviso quando o cadastro for aprovado ou se precisar corrigir algo.{% endif %}</p>
+        <div class="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+            <a href="{% url 'cadastro_aluno' %}" class="rounded-lg border border-blue-200 px-5 py-2.5 font-semibold text-blue-700 hover:bg-blue-50">Cadastrar outro aluno</a>
+            <a href="{% if da_instituicao %}{% url 'painel_usuarios' %}?categoria=aluno{% else %}{% url 'home' %}{% endif %}" class="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">{% if da_instituicao %}Ver alunos{% else %}Ir para o início{% endif %}</a>
+        </div>
+    </section>
+
+    <form method="post" id="form-descartar" data-envio="Descartando…" data-sem-aviso hidden class="mt-4 text-right">{% csrf_token %}<button type="button" id="abrir-descartar" class="text-sm font-semibold text-red-700 hover:underline">Descartar este cadastro</button></form>
+    {% endif %}
 </div>
 
+<dialog id="descartar" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="descartar-titulo">
+    <h2 id="descartar-titulo" class="text-lg font-bold text-gray-900">Descartar cadastro?</h2>
+    <p class="mt-2 text-sm text-gray-600">O termo e os documentos enviados serão apagados. Não dá para desfazer.</p>
+    <div class="mt-5 flex justify-end gap-3"><button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button><button type="submit" form="form-descartar" class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700">Sim, descartar</button></div>
+</dialog>
+<dialog id="refazer" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="refazer-titulo">
+    <h2 id="refazer-titulo" class="text-lg font-bold text-gray-900">Refazer o termo?</h2>
+    <p data-texto class="mt-2 text-sm text-gray-600"></p>
+    <div class="mt-5 flex justify-end gap-3"><button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Manter como estava</button><button type="button" data-confirmar class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white hover:bg-blue-700">Refazer o termo</button></div>
+</dialog>
+{% if not pendencias %}
 <div id="profile-photo-viewer" class="fixed inset-0 z-[70] hidden items-center justify-center bg-gray-950/90 p-4" role="dialog" aria-modal="true" aria-label="Foto do aluno ampliada">
     <button id="close-profile-photo-viewer" type="button" aria-label="Fechar imagem" class="absolute right-5 top-4 text-4xl leading-none text-white hover:text-gray-300">&times;</button>
     <img id="profile-photo-viewer-image" src="" alt="Foto do aluno ampliada" class="max-h-[90vh] max-w-[95vw] rounded-lg object-contain shadow-2xl">
 </div>
 
+{% if estado %}{{ estado|json_script:'estado-cadastro' }}{% endif %}
 <script>
 (() => {
     const form = document.getElementById('form-aluno');
@@ -90,6 +217,7 @@
     const updateSubmitButton = () => {
         const pending = !photoInput.files.length ? 'Adicione a foto de perfil.'
             : !faceData.value ? 'Faça a captura facial.'
+            : form.querySelector('[data-sem-programacoes]') ? 'Cadastre um trajeto e uma programação antes.'
             : window.montadorTransporte?.pendencia() || '';
         submitButton.disabled = Boolean(pending);
         pendingHint.textContent = pending;
@@ -190,20 +318,110 @@
     window.addEventListener('pagehide', stopFaceCamera);
 
     updateSubmitButton();
-    form.addEventListener('submit', event => {
-        if (!photoInput.files.length || !faceData.value) {
-            event.preventDefault();
-            if (!photoInput.files.length) {
-                photoError.textContent = 'Adicione uma foto de perfil antes de cadastrar.';
-                photoError.classList.remove('hidden');
-            }
-            if (!faceData.value) {
-                faceError.textContent = 'Ative a câmera e capture os dados faciais do aluno.';
-                faceError.classList.remove('hidden');
-            }
+
+    /* ---------- Etapas ---------- */
+    const formDados = document.getElementById('form-dados'), formDescartar = document.getElementById('form-descartar');
+    const assinatura = document.getElementById('assinatura');
+    let estado = JSON.parse(document.getElementById('estado-cadastro')?.textContent || 'null');
+    let etapa = 1, concluido = false;
+    const liberada = () => estado?.liberada || 1;
+
+    function mostrar(numero, focar = true) {
+        if (numero > liberada() && !concluido) return;
+        etapa = numero;
+        if (numero !== 3) stopFaceCamera();
+        document.querySelectorAll('[data-etapa]').forEach(painel => { painel.hidden = Number(painel.dataset.etapa) !== numero; });
+        document.querySelectorAll('ol [data-ir-etapa]').forEach(botao => {
+            const n = Number(botao.dataset.irEtapa), aberta = !concluido && n <= liberada();
+            botao.dataset.estado = concluido || n < liberada() && n !== numero ? 'feita' : n === numero ? 'atual' : n <= liberada() ? 'liberada' : 'futura';
+            botao.disabled = !aberta;
+            n === numero ? botao.setAttribute('aria-current', 'step') : botao.removeAttribute('aria-current');
+        });
+        document.querySelectorAll('[data-so-liberada]').forEach(botao => { botao.hidden = Number(botao.dataset.irEtapa) > liberada(); });
+        formDescartar.hidden = !estado || concluido;
+        // O mapa mede o próprio espaço, que só existe com a etapa aberta.
+        if (numero === 3) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        if (focar) {
+            document.getElementById('cadastro').scrollIntoView({block: 'start'});
+            document.getElementById(`etapa${numero}-titulo`)?.focus({preventScroll: true});
         }
+    }
+    function aplicar(novo) {
+        estado = novo;
+        document.getElementById('em-andamento')?.remove();
+        document.querySelectorAll('[data-resumo-aluno]').forEach(texto => {
+            texto.textContent = {% if da_instituicao %}`${estado.aluno}, ${estado.nascimento}. Responsável: ${estado.responsavel}. Termo ${estado.codigo}.`{% else %}`${estado.aluno}, ${estado.nascimento}. Termo ${estado.codigo}.`{% endif %};
+        });
+        assinatura.innerHTML = estado.assinatura;
+        window.initFaceguardFormFeedback?.(assinatura);
+        form.elements.termo_id.value = estado.termo;
+        formDescartar.action = estado.urls.descartar;
+        document.querySelector('[data-rotulo-dados]').textContent = 'Continuar';
+        // Recarregar a página volta para este mesmo cadastro.
+        history.replaceState(history.state, '', estado.urls.pagina);
+    }
+    document.getElementById('cadastro').addEventListener('click', event => {
+        const botao = event.target.closest('[data-ir-etapa]');
+        if (botao && !botao.disabled) mostrar(Number(botao.dataset.irEtapa));
     });
+
+    // Etapa 1. Mudar os dados de um termo já enviado pede confirmação, porque ele precisa ser refeito.
+    const refazer = document.getElementById('refazer');
+    async function enviarDados(confirmar = false) {
+        window.faceguardErroNoForm(formDados, '');
+        const liberar = window.faceguardOcupar(formDados.querySelector('[type="submit"]'), 'Preparando o termo…');
+        try {
+            const dados = new FormData(formDados);
+            if (estado) dados.append('termo', estado.termo);
+            if (confirmar) dados.append('confirmar', '1');
+            const corpo = await window.faceguardEnviar('{% url "cadastro_aluno" %}', dados);
+            liberar();
+            if (corpo.confirmar) { refazer.querySelector('[data-texto]').textContent = corpo.confirmar; refazer.showModal(); return; }
+            formDados.dispatchEvent(new Event('faceguard:salvo'));
+            aplicar(corpo);
+            mostrar(2);
+        } catch (erro) { liberar(); window.faceguardErroNoForm(formDados, erro.message); }
+    }
+    formDados.addEventListener('submit', event => { event.preventDefault(); enviarDados(); });
+    refazer.querySelector('[data-confirmar]').addEventListener('click', () => { refazer.close(); enviarDados(true); });
+
+    // Etapa 2. O formulário é trocado a cada resposta, então o envio é tratado aqui.
+    assinatura.addEventListener('submit', async event => {
+        event.preventDefault();
+        const atual = event.target;
+        window.faceguardErroNoForm(atual, '');
+        const liberar = window.faceguardOcupar(atual.querySelector('[type="submit"]'), 'Conferindo o arquivo…');
+        try {
+            const corpo = await window.faceguardEnviar(atual.action, new FormData(atual));
+            aplicar(corpo);
+            mostrar(3);
+            window.showActionToast?.('Termo recebido.', 'success');
+        } catch (erro) { liberar(); window.faceguardErroNoForm(atual, erro.message); }
+    });
+
+    // Etapa 3. Os campos do transporte são montados antes, pelo próprio montador.
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (submitButton.disabled) return;
+        window.faceguardErroNoForm(form, '');
+        const liberar = window.faceguardOcupar(submitButton, 'Cadastrando…');
+        try {
+            await window.faceguardEnviar(estado.urls.concluir, new FormData(form));
+            window.faceguardLiberarSaida?.();
+            concluido = true;
+            history.replaceState(history.state, '', '{% url "cadastro_aluno" %}');
+            mostrar(4);
+        } catch (erro) { liberar(); window.faceguardErroNoForm(form, erro.message); }
+    });
+
+    const descartar = document.getElementById('descartar');
+    document.getElementById('abrir-descartar').addEventListener('click', () => descartar.showModal());
+    [descartar, refazer].forEach(dialogo => dialogo.querySelector('[data-fechar]').addEventListener('click', () => dialogo.close()));
+
+    if (estado) aplicar(estado);
+    // Quem volta a um cadastro em andamento abre na etapa em que parou.
+    document.addEventListener('DOMContentLoaded', () => mostrar(liberada(), false));
 })();
 </script>
-{% include "_form_feedback_script.html" %}
+{% endif %}
 {% endblock %}

@@ -22,6 +22,16 @@
     .seletor-opcao[aria-disabled="true"] { color:#94a3b8; cursor:default; background:#fff; }
     .seletor-grupo { padding:.5rem .75rem .25rem; font-size:.6875rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#64748b; }
 
+    .seletor-pesquisa { width:100%; min-height:2.75rem; border:1px solid #cbd5e1; border-radius:.75rem; background:#fff; padding:.625rem 2.5rem .625rem .75rem; font-size:.875rem; font-weight:400; line-height:1.25rem; color:#334155; outline:none; }
+    .seletor-pesquisa:focus { border-color:#2563eb; box-shadow:0 0 0 2px #bfdbfe; }
+    .seletor-pesquisa[aria-invalid="true"] { border-color:#dc2626; }
+    .seletor-lupa { pointer-events:none; position:absolute; right:.75rem; top:1.375rem; width:1rem; height:1rem; transform:translateY(-50%); color:#94a3b8; }
+    .seletor-resultados { position:absolute; left:0; right:0; top:calc(100% + .25rem); z-index:30; max-height:13rem; overflow-y:auto; border:1px solid #e2e8f0; border-radius:.75rem; background:#fff; padding:.25rem 0; box-shadow:0 20px 25px -5px rgba(15,23,42,.15); }
+    .seletor-resultados > button { display:block; width:100%; padding:.625rem .75rem; text-align:left; font-size:.875rem; font-weight:400; color:#1e293b; }
+    .seletor-resultados > button:hover, .seletor-resultados > button[data-foco] { background:#f1f5f9; }
+    .seletor-resultados > button[aria-selected="true"] { font-weight:700; color:#1d4ed8; }
+    .seletor-resultados > p { padding:.5rem .75rem; font-size:.875rem; font-weight:400; color:#64748b; }
+
     .hora-campo { position:relative; display:block; }
     .hora-campo > input { padding-right:3rem !important; }
     .hora-botao { position:absolute; right:.25rem; bottom:0; top:0; margin:auto 0; display:flex; height:2.25rem; width:2.25rem; align-items:center; justify-content:center; border-radius:.5rem; color:#475569; transition:background-color .15s, color .15s; }
@@ -64,10 +74,109 @@
     let aberto = null;
     const fecharAberto = (focar = false) => { if (aberto) aberto.fechar(focar); };
 
+    /* Listas longas de pessoas: digita e escolhe, como nos filtros do monitoramento (data-pesquisavel). */
+    let contador = 0;
+    const semAcento = texto => (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    function prepararPesquisa(select) {
+        const caixa = document.createElement('div');
+        caixa.className = 'seletor';
+        caixa.classList.add(...[...select.classList].filter(c => /^-?(?:w-|m[trblxy]?-)/.test(c)));
+        select.before(caixa);
+        const busca = document.createElement('input'), lista = document.createElement('div');
+        lista.id = `seletor-resultados-${++contador}`;
+        lista.className = 'seletor-resultados';
+        lista.setAttribute('role', 'listbox');
+        lista.hidden = true;
+        busca.type = 'text';
+        busca.inputMode = 'search';
+        busca.className = 'seletor-pesquisa';
+        busca.maxLength = 100;
+        busca.autocomplete = 'off';
+        busca.placeholder = select.dataset.pesquisavel || 'Digite para pesquisar';
+        busca.setAttribute('role', 'combobox');
+        busca.setAttribute('aria-autocomplete', 'list');
+        busca.setAttribute('aria-expanded', 'false');
+        busca.setAttribute('aria-controls', lista.id);
+        busca.setAttribute('aria-label', (select.closest('label')?.textContent || '').replace(select.textContent, '').replace(/\s*\*\s*$/, '').trim() || 'Pesquisar');
+        busca.toggleAttribute('data-no-counter', true);
+        busca.toggleAttribute('data-no-capitalize', true);
+        busca.toggleAttribute('data-option-picker', true);
+        select.classList.add('seletor-nativo');
+        select.tabIndex = -1;
+        select.setAttribute('aria-hidden', 'true');
+        caixa.insertAdjacentHTML('beforeend', '<svg class="seletor-lupa" aria-hidden="true"><use href="#i-search"/></svg>');
+        caixa.append(select, busca, lista);
+        const opcoes = () => [...select.options].filter(o => o.value);
+        const rotulo = () => (select.value ? select.options[select.selectedIndex].textContent.trim() : '');
+        const mostrarEscolha = () => {
+            busca.value = rotulo();
+            busca.disabled = select.disabled;
+            busca.setAttribute('aria-invalid', select.getAttribute('aria-invalid') || 'false');
+        };
+        const fechar = () => { lista.hidden = true; busca.setAttribute('aria-expanded', 'false'); };
+        const abrir = tudo => {
+            const termos = tudo ? [] : semAcento(busca.value).split(/\s+/).filter(Boolean);
+            const achadas = opcoes().filter(o => termos.every(t => semAcento(o.textContent).includes(t)));
+            lista.replaceChildren(...achadas.map(o => {
+                const botao = document.createElement('button');
+                botao.type = 'button';
+                botao.tabIndex = -1;
+                botao.textContent = o.textContent.trim();
+                botao.dataset.valor = o.value;
+                botao.setAttribute('role', 'option');
+                botao.setAttribute('aria-selected', String(o.value === select.value));
+                return botao;
+            }));
+            if (!achadas.length) lista.innerHTML = '<p>Nenhum resultado encontrado.</p>';
+            lista.hidden = false;
+            busca.setAttribute('aria-expanded', 'true');
+        };
+        const escolher = valor => {
+            const mudou = select.value !== valor;
+            select.value = valor;
+            mostrarEscolha();
+            fechar();
+            if (mudou) ['input', 'change'].forEach(tipo => select.dispatchEvent(new Event(tipo, {bubbles: true})));
+        };
+        busca.addEventListener('focus', () => { busca.select(); abrir(true); });
+        busca.addEventListener('click', () => { if (lista.hidden) abrir(true); });
+        busca.addEventListener('input', event => { event.stopPropagation(); abrir(false); });
+        busca.addEventListener('change', event => event.stopPropagation());
+        busca.addEventListener('keydown', event => {
+            const itens = [...lista.querySelectorAll('button')], atual = itens.findIndex(b => b.hasAttribute('data-foco'));
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (lista.hidden) return abrir(true);
+                itens[atual]?.removeAttribute('data-foco');
+                const novo = itens[(atual + (event.key === 'ArrowDown' ? 1 : -1) + itens.length) % itens.length];
+                novo?.setAttribute('data-foco', '');
+                novo?.scrollIntoView({block: 'nearest'});
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                const alvo = itens[atual] || (itens.length === 1 ? itens[0] : null);
+                if (alvo && !lista.hidden) escolher(alvo.dataset.valor);
+            } else if (event.key === 'Escape' && !lista.hidden) { event.preventDefault(); mostrarEscolha(); fechar(); }
+        });
+        // Mantém o foco no campo ao tocar numa opção.
+        lista.addEventListener('mousedown', event => event.preventDefault());
+        lista.addEventListener('click', event => {
+            const botao = event.target.closest('button');
+            event.preventDefault();
+            if (botao) escolher(botao.dataset.valor);
+        });
+        // Apagar tudo limpa a escolha; texto solto, sem escolher ninguém, volta ao que estava.
+        busca.addEventListener('blur', () => { if (!busca.value.trim() && select.value) escolher(''); else mostrarEscolha(); fechar(); });
+        select.addEventListener('change', mostrarEscolha);
+        select.form?.addEventListener('reset', () => setTimeout(mostrarEscolha));
+        new MutationObserver(mostrarEscolha).observe(select, {childList: true, attributes: true, attributeFilter: ['aria-invalid', 'disabled']});
+        mostrarEscolha();
+    }
+
     function prepararSelect(select) {
         if (select.dataset.seletorPronto || select.multiple || select.size > 1 || select.hasAttribute('data-nativo')
             || select.classList.contains('hidden') || select.closest('.swal2-container, .seletor')) return;
         select.dataset.seletorPronto = 'true';
+        if (select.hasAttribute('data-pesquisavel')) return prepararPesquisa(select);
         const caixa = document.createElement('div');
         caixa.className = 'seletor';
         // A caixa ocupa o lugar do select: herda largura, margens e posição no grid/flex.

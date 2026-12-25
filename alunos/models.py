@@ -105,6 +105,9 @@ class TermoConsentimento(models.Model):
     arquivo_final = models.FileField(upload_to=_caminho_termo, null=True, blank=True)
     hash_final = models.CharField(max_length=64, blank=True)
     assinatura_digital = models.BooleanField(default=False)
+    # Leitura automática do último arquivo enviado: o texto é deste termo, e quem assinou digitalmente.
+    leitura_confere = models.BooleanField(default=False)
+    assinantes = models.CharField(max_length=300, blank=True)
     conferido_em = models.DateTimeField(null=True, blank=True)
     conferido_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
 
@@ -138,6 +141,26 @@ class TermoConsentimento(models.Model):
     def cpf_formatado(self):
         c = self.responsavel_cpf
         return f'{c[:3]}.{c[3:6]}.{c[6:9]}-{c[9:]}' if len(c) == 11 else c
+
+    @property
+    def em_preparo(self):
+        """Ainda pode ser baixado, assinado e enviado."""
+        return self.situacao in self.ABERTAS or (self.situacao == self.ASSINADO and not self.aluno_id)
+
+    @property
+    def campo_do_documento(self):
+        """Onde fica o documento principal: a versão final ou, antes dela, a do responsável."""
+        if self.arquivo_final or self.conferido_em:
+            return 'arquivo_final'
+        return 'arquivo_responsavel'
+
+    @property
+    def documento(self):
+        """Endereço do documento a mostrar ('final' ou 'responsavel'), ou vazio."""
+        campo = self.campo_do_documento
+        if getattr(self, campo) or (self.demonstracao and self.enviado_em):
+            return 'final' if campo == 'arquivo_final' else 'responsavel'
+        return ''
 
     @property
     def exige_documento(self):

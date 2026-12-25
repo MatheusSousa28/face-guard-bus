@@ -67,8 +67,8 @@ class FluxosCadastroTests(TestCase):
         for regra in ('length', 'lowercase', 'uppercase', 'number', 'symbol'):
             self.assertContains(response, f'data-password-rule="{regra}"')
         self.assertContains(response, 'updatePasswordRules')
-        self.assertContains(response, 'Crie uma senha forte:')
-        self.assertContains(response, 'Uma letra maiúscula.')
+        self.assertContains(response, 'A senha precisa ter:')
+        self.assertContains(response, 'Uma letra maiúscula')
         self.assertContains(response, 'i-check-circle')
 
     def test_responsavel_cadastrado_fica_pendente_e_senha_tem_hash(self):
@@ -149,7 +149,7 @@ class FluxosCadastroTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, '<button type="submit" disabled')
-        self.assertContains(response, 'returningFromLogout')
+        self.assertContains(response, 'voltouDoSair')
 
     def test_login_nao_diferencia_maiusculas_no_email(self):
         response = self.client.post(reverse('login'), {
@@ -769,7 +769,7 @@ class FluxosCadastroTests(TestCase):
         self.client.force_login(self.responsavel_usuario)
         termo = criar_termo(self.responsavel, situacao=TermoConsentimento.ENVIADO)
 
-        response = self.client.get(reverse('cadastro_aluno_dados', args=(termo.pk,)))
+        response = self.client.get(reverse('cadastro_aluno_dados', args=(termo.pk,)), follow=True)
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'name="foto_perfil"')
@@ -785,7 +785,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(url, {'foto_base64': 'data:image/jpeg;base64,ZmFrZQ=='})
 
-        self.assertRedirects(response, url)
+        self.assertRedirects(response, url, target_status_code=302)
         self.assertFalse(Aluno.objects.filter(nome='Criança Teste').exists())
 
     def test_responsavel_nao_pode_aprovar_cadastros(self):
@@ -1054,10 +1054,10 @@ class GerenciamentoUsuariosTests(TestCase):
         response = self.client.get(reverse('cadastro'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Crie uma senha forte:')
-        self.assertContains(response, 'Pelo menos 8 caracteres.')
+        self.assertContains(response, 'Pelo menos 8 caracteres')
         self.assertContains(response, 'i-check-circle')
-        self.assertContains(response, 'class="hidden rounded-lg border border-red-200 bg-red-50')
+        # Fica sempre visível: ao sumir, a página subia e o clique no aviso de privacidade se perdia.
+        self.assertContains(response, 'id="password-rules" class="mt-4 rounded-xl')
 
     def test_api_exige_foto_no_cadastro_apenas_de_responsavel(self):
         self.client.force_login(self.instituicao_usuario)
@@ -1352,7 +1352,7 @@ class GerenciamentoUsuariosTests(TestCase):
         self._programacao_de_teste()
         url = reverse('usuario_novo', args=('aluno',))
         self.assertRedirects(self.client.get(url), reverse('cadastro_aluno'))
-        pagina = self.client.get(url, {'termo': criar_termo(self.responsavel).pk})
+        pagina = self.client.get(url, {'termo': criar_termo(self.responsavel, criado_por=self.instituicao_usuario).pk}, follow=True)
         self.assertContains(pagina, 'id="montador"')
         self.assertContains(pagina, 'data-modo="vinculo"')
 

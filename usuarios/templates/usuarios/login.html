@@ -1,129 +1,58 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <title>FaceGuard Bus - Login</title>
-    <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
-    
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% extends 'base_acesso.html' %}
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        display: ['Poppins', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-</head>
-<body class="min-h-screen flex items-center justify-center font-sans py-8 px-4 relative overflow-x-hidden bg-gradient-to-br from-sky-300 via-blue-500 to-blue-900">
-    <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden opacity-[.16]">
-        <img src="{% static 'img/icone_onibus.png' %}" class="absolute left-[5%] top-[9%] w-20 rotate-[-9deg]" alt="">
-        <img src="{% static 'img/icone_familia.png' %}" class="absolute right-[9%] top-[12%] w-24 rotate-[8deg]" alt="">
-        <img src="{% static 'img/icone_rota.png' %}" class="absolute left-[13%] top-[57%] w-16 rotate-[12deg]" alt="">
-        <img src="{% static 'img/icone_reconhecimento.png' %}" class="absolute right-[12%] top-[58%] w-16 rotate-[-8deg]" alt="">
-        <img src="{% static 'img/icone_escola.png' %}" class="absolute left-[25%] bottom-[5%] w-14 rotate-[-6deg]" alt="">
-        <img src="{% static 'img/icone_onibus.png' %}" class="absolute right-[30%] bottom-[4%] w-20 rotate-[7deg]" alt="">
-        <img src="{% static 'img/icone_familia.png' %}" class="absolute left-[34%] top-[4%] w-16 rotate-[4deg]" alt="">
-        <svg class="absolute right-0 top-[28%] h-36 w-36" viewBox="0 0 150 150" fill="none" stroke="black" stroke-width="1.2"><path d="M42 4 4 42M88 4 4 88M134 4 4 134"/></svg>
-        <svg class="absolute -left-8 top-[20%] h-40 w-40" viewBox="0 0 160 160" fill="none" stroke="black" stroke-width="1.2"><path d="M-10 55 55-10M-10 85 85-10M-10 115 115-10M-10 145 145-10"/></svg>
-        <svg class="absolute -left-6 bottom-[8%] h-28 w-28 rotate-180" viewBox="0 0 120 120" fill="none" stroke="black" stroke-width="1.1"><path d="M-10 45 45-10M-10 70 70-10M-10 95 95-10"/></svg>
-    </div>
-
-    <div class="relative z-10 bg-white/95 backdrop-blur p-8 rounded-2xl shadow-2xl ring-1 ring-white/50 w-full max-w-md">
-        <img src="{% static 'img/logo_azul.png' %}" alt="FaceGuard Bus" class="mx-auto mb-4 h-auto w-32 sm:w-36 object-contain">
-        <h2 class="font-display text-4xl font-bold text-blue-800 mb-6 text-center">Bem vindo!</h2>
-        <h2 class= "text-sm font-semibold mt-8 text-center pb-10">Preencha os campos para entrar na sua conta</h2>
-        
-        <form method="POST" data-custom-submit-validation="true" data-sem-aviso class="space-y-4">
-            {% csrf_token %}
-            <div>
-            <label for="login-email" class="block text-sm font-medium text-gray-700 mb-1">Email</label>
-            <input id="login-email" type="email" name="email" placeholder="Seu email" required maxlength="254" value="{{ request.POST.email|default:'' }}"
-                data-count aria-label="Seu email"
-                class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-700 focus:ring-1 focus:ring-blue-500">
-            </div>
-            
-            <div>
-                <label for="senha" class="block text-sm font-medium text-gray-700 mb-1">Senha</label>
-                
-                <div class="relative">
-                    <input type="password" id="senha" name="senha" placeholder="Sua senha" required maxlength="128"
-                        class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 pr-10">
-                    
-                    <button type="button" onclick="toggleSenha('senha', 'eye-senha', 'eye-slash-senha')" 
-                            class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center">
-                        
-                        <svg id="eye-senha" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                        
-                        <svg id="eye-slash-senha" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="hidden w-5 h-5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                        </svg>
-                    </button>
-                </div>
-            </div>
-
-            <button type="submit" {% if request.GET.logout != '1' %}disabled{% endif %}
-                    class="submit-button font-display w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2 px-4 rounded transition duration-200 disabled:cursor-not-allowed disabled:opacity-50">
-                <span class="button-label">Entrar</span>
-            </button>
-        </form>
-        <div class="mt-6 text-center">
-            <p class="text-sm text-gray-600">Não tem uma conta? <a href="{% url 'cadastro' %}" class="text-blue-600 hover:underline font-medium">Cadastre-se</a></p>
-            <p class="mt-2 text-sm text-gray-600"><a href="{% url 'privacidade' %}" class="text-blue-600 hover:underline font-medium">Aviso de privacidade</a></p>
-        </div>
-    </div>
-    <script>
-        const loginForm = document.querySelector('form');
-        const loginButton = loginForm.querySelector('[type="submit"]');
-        const loginInputs = [...loginForm.querySelectorAll('input[required]')];
-        const returningFromLogout = new URLSearchParams(window.location.search).get('logout') === '1';
-        const updateLoginButton = () => {
-            loginButton.disabled = !returningFromLogout
-                && !loginInputs.every(input => input.value.trim() && input.validity.valid);
+{% block content %}
+<div class="mx-auto flex w-full max-w-md flex-col justify-center py-6 lg:min-h-[calc(100vh-9rem)]">
+    <header class="mb-6">
+        <h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Entrar</h1>
+        <p class="mt-1 text-sm text-gray-600">Use o e-mail e a senha da sua conta.</p>
+    </header>
+    <form method="POST" id="form-login" data-custom-submit-validation="true" data-sem-aviso class="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+        <label class="block text-sm font-semibold text-gray-700">E-mail <span class="text-red-600" aria-hidden="true">*</span>
+            <input id="login-email" type="email" name="email" required maxlength="254" autocomplete="username" data-no-counter value="{{ request.POST.email|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></label>
+        <label class="block text-sm font-semibold text-gray-700">Senha <span class="text-red-600" aria-hidden="true">*</span>
+                    <span class="relative mt-1 block"><input type="password" id="senha" name="senha" required maxlength="128" data-no-counter autocomplete="current-password" class="w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 pr-12"><button type="button" data-ver-senha aria-label="Mostrar senha" title="Mostrar senha" class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"><svg data-eye-visible class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg><svg data-eye-hidden class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.1 4.1M6.2 6.2C3.4 8.1 2 12 2 12s3.5 7 10 7c1 0 1.9-.2 2.8-.5"/></svg></button></span></label>
+        <button type="submit" {% if request.GET.logout != '1' %}disabled{% endif %} class="submit-button w-full rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><span class="button-label">Entrar</span></button>
+        {% csrf_token %}
+    </form>
+    <p class="mt-6 text-center text-sm text-gray-600">Não tem uma conta? <a href="{% url 'cadastro' %}" class="font-semibold text-blue-700 hover:underline">Cadastre-se</a></p>
+</div>
+<script>
+    (() => {
+        const form = document.getElementById('form-login'), botao = form.querySelector('[type="submit"]');
+        const campos = [...form.querySelectorAll('input[required]')];
+        const voltouDoSair = new URLSearchParams(window.location.search).get('logout') === '1';
+        // O navegador só revela a senha salva depois do primeiro toque na página: até lá o valor
+        // parece vazio, mas o campo já está marcado como preenchido por ele.
+        const preenchidoPeloNavegador = campo => ['autofill', '-webkit-autofill'].some(nome => {
+            try { return campo.matches(`:${nome}`); } catch (_) { return false; }
+        });
+        const atualizar = () => {
+            if (botao.getAttribute('aria-busy') === 'true') return;
+            botao.disabled = !voltouDoSair && !campos.every(campo => (campo.value.trim() && campo.validity.valid) || preenchidoPeloNavegador(campo));
         };
-        loginInputs.forEach(input => {
-            input.addEventListener('input', updateLoginButton);
-            input.addEventListener('change', updateLoginButton);
+        campos.forEach(campo => ['input', 'change', 'animationstart'].forEach(tipo => campo.addEventListener(tipo, atualizar)));
+        // O preenchimento automático não avisa a página: confere algumas vezes logo ao abrir.
+        [50, 200, 500, 1000, 2000, 4000].forEach(espera => setTimeout(atualizar, espera));
+        window.addEventListener('pageshow', atualizar);
+        atualizar();
+        form.addEventListener('submit', event => {
+            if (!form.checkValidity()) { event.preventDefault(); return; }
+            window.faceguardOcupar(botao, 'Entrando…');
         });
-        updateLoginButton();
-        loginForm.addEventListener('submit', event => {
-            if (!loginForm.checkValidity()) { event.preventDefault(); return; }
-            loginButton.disabled = true;
-            loginButton.querySelector('.button-label').innerHTML = '<span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>Entrando...</span>';
-        });
-        function toggleSenha(inputId, eyeId, eyeSlashId) {
-            const input = document.getElementById(inputId);
-            const eyeIcon = document.getElementById(eyeId);
-            const eyeSlashIcon = document.getElementById(eyeSlashId);
-
-            if (input.type === "password") {
-                input.type = "text";
-                eyeIcon.classList.add("hidden"); // Esconde o olho aberto
-                eyeSlashIcon.classList.remove("hidden"); // Mostra o olho com risco
-            } else {
-                input.type = "password";
-                eyeIcon.classList.remove("hidden");
-                eyeSlashIcon.classList.add("hidden");
-            }
-        }
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    {% include "_form_feedback_script.html" %}
-    {% include "_messages_toast.html" %}
-</body>
-</html>
+        document.querySelectorAll('[data-ver-senha]').forEach(botao => botao.addEventListener('click', () => {
+            const campo = botao.parentElement.querySelector('input'), mostrar = campo.type === 'password';
+            campo.type = mostrar ? 'text' : 'password';
+            const rotulo = mostrar ? 'Ocultar senha' : 'Mostrar senha';
+            botao.setAttribute('aria-label', rotulo);
+            botao.title = rotulo;
+            botao.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
+            botao.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
+        }));
+    })();
+</script>
+<style>
+    /* Só para a página perceber o preenchimento automático (evento animationstart). */
+    @keyframes preenchido { from { outline-color:transparent; } to { outline-color:transparent; } }
+    #form-login input:-webkit-autofill { animation:preenchido 1ms; }
+</style>
+{% endblock %}

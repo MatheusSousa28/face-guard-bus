@@ -3,6 +3,7 @@ import tempfile
 from datetime import date, timedelta
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -17,7 +18,7 @@ from alunos import termos as regras
 from alunos.cifra import PREFIXO, cifrar, decifrar
 from alunos.models import Aluno, TermoConsentimento
 from alunos.termo_pdf import gerar_termo
-from alunos.testes_apoio import DADOS, criar_termo, preencher_instituicao
+from alunos.testes_apoio import DADOS, assinar_pdf, criar_termo, preencher_instituicao
 from alunos.validators import cnpj_valido, erro_documento, idade_em
 from monitoramento.models import Evento
 from transporte.models import LocalEscola, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada, Veiculo
@@ -25,10 +26,20 @@ from usuarios import notificacoes
 from usuarios.models import DadosInstituicao, Instituicao, Motorista, Notificacao, RegistroAuditoria, Responsavel, Usuario
 
 SENHA = 'SenhaForte123!'
+FETCH = {'X-Requested-With': 'fetch'}
 
 
 def pdf(marca=b'assinado', nome='termo.pdf'):
     return SimpleUploadedFile(nome, b'%PDF-1.4\n' + marca + b'\n%%EOF', content_type='application/pdf')
+
+
+def assinado(termo, nome='termo.pdf', quem=('responsavel',), **extras):
+    """O termo certo, com assinaturas fictícias no texto."""
+    termo.refresh_from_db()
+    return SimpleUploadedFile(nome, gerar_termo(termo, DadosInstituicao.atual(), ficticias=quem, **extras), content_type='application/pdf')
+
+
+DUAS = ('responsavel', 'instituicao')
 
 
 def png(nome='logo.png', formato='PNG'):
@@ -121,7 +132,7 @@ class CadastroTests(Base):
 
     def test_familia_gera_baixa_e_envia_o_termo(self):
         self.client.force_login(self.mae)
-        self.assertRedirects(self.iniciar(data_nascimento='10/05/2018'), reverse('termo_detalhe', args=(TermoConsentimento.objects.get().pk,)))
+        self.assertRedirects(self.iniciar(data_nascimento='10/05/2018'), f"{reverse('cadastro_aluno')}?termo={TermoConsentimento.objects.get().pk}")
         termo = TermoConsentimento.objects.get()
         self.assertEqual((termo.situacao, termo.responsavel_cpf, termo.titular_adulto), ('rascunho', '11122233344', False))
         modelo = self.client.get(reverse('termo_arquivo', args=(termo.pk, 'modelo')))
@@ -133,12 +144,15 @@ class CadastroTests(Base):
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'rascunho')
 
-        resposta = self.client.post(reverse('termo_detalhe', args=(termo.pk,)), {'arquivo': pdf(b'/ByteRange [0 1]')})
-        self.assertRedirects(resposta, reverse('cadastro_aluno_dados', args=(termo.pk,)))
+        resposta = self.client.post(reverse('termo_detalhe', args=(termo.pk,)), {
+            'arquivo': SimpleUploadedFile('t.pdf', assinar_pdf(modelo.content)),
+        }, headers=FETCH)
+        self.assertEqual((resposta.status_code, resposta.json()['liberada']), (200, 3))
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'enviado')
         self.assertEqual(len(termo.hash_responsavel), 64)
-        self.assertTrue(termo.assinatura_digital)
+        self.assertTrue(termo.assinatura_digital and termo.leitura_confere)
+        self.assertEqual(termo.assinantes, 'Mae Teste')
         self.assertNotIn('Ana', termo.arquivo_responsavel.name)
 
     def test_dados_invalidos_nao_geram_termo(self):
@@ -164,10 +178,10 @@ class CadastroTests(Base):
         self.iniciar(vinculo='tutor')
         termo = TermoConsentimento.objects.get()
         url = reverse('termo_detalhe', args=(termo.pk,))
-        self.client.post(url, {'arquivo': pdf()})
+        self.client.post(url, {'arquivo': assinado(termo)})
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'rascunho')
-        self.client.post(url, {'arquivo': pdf(), 'documento_vinculo': pdf(b'guarda')})
+        self.client.post(url, {'arquivo': assinado(termo), 'documento_vinculo': pdf(b'guarda')})
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'enviado')
 
@@ -181,16 +195,17 @@ class CadastroTests(Base):
         self.iniciar(responsavel_id=self.responsavel.pk)
         termo = TermoConsentimento.objects.get()
         url = reverse('termo_detalhe', args=(termo.pk,))
-        self.client.post(url, {'arquivo': pdf()})
+        self.client.post(url, {'arquivo': assinado(termo, quem=DUAS)})
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'rascunho')
-        resposta = self.client.post(url, {'arquivo': pdf(), 'conferido': 'on'})
-        self.assertRedirects(resposta, f"{reverse('usuario_novo', args=('aluno',))}?termo={termo.pk}")
+        resposta = self.client.post(url, {'arquivo': assinado(termo, quem=DUAS), 'conferido': 'on'}, headers=FETCH)
+        self.assertEqual(resposta.json()['liberada'], 3)
+        self.assertEqual(resposta.json()['urls']['concluir'], reverse('api_usuarios', args=('aluno',)))
         termo.refresh_from_db()
         self.assertEqual((termo.situacao, termo.conferido_por), ('assinado', self.escola))
 
     def test_so_a_familia_e_a_instituicao_veem_o_termo(self):
-        termo = criar_termo(self.responsavel, situacao=TermoConsentimento.ENVIADO)
+        _, termo = self.aluno(TermoConsentimento.ENVIADO)
         termo.arquivo_responsavel.save('t.pdf', ContentFile(b'%PDF-x'))
         rotas = [reverse('termo_detalhe', args=(termo.pk,)), reverse('termo_arquivo', args=(termo.pk, 'responsavel'))]
         for usuario, codigo in ((self.mae, 200), (self.escola, 200), (self.outro, 404), (self.motorista.usuario, 404)):
@@ -234,10 +249,10 @@ class AprovacaoTests(Base):
 
     def test_aprova_so_com_termo_final_e_conferencia(self):
         self.assertFalse(self.aprovar())
-        self.assertFalse(self.aprovar(termo_final=pdf()))
+        self.assertFalse(self.aprovar(termo_final=assinado(self.termo, quem=DUAS)))
         self.assertFalse(self.aprovar(termo_conferido='on'))
         self.assertFalse(self.pendente.vinculos_transporte.exists())
-        self.assertTrue(self.aprovar(termo_final=pdf(b'duas'), termo_conferido='on'))
+        self.assertTrue(self.aprovar(termo_final=assinado(self.termo, quem=DUAS), termo_conferido='on'))
         self.assertEqual(self.termo.situacao, 'assinado')
 
     def test_sem_termo_ou_com_nome_diferente_nao_aprova(self):
@@ -263,7 +278,7 @@ class AprovacaoTests(Base):
 
         self.client.force_login(self.mae)
         self.assertContains(self.client.get(reverse('home')), 'Assinatura ilegível.')
-        self.client.post(reverse('termo_detalhe', args=(self.termo.pk,)), {'arquivo': pdf(b'novo')})
+        self.client.post(reverse('termo_detalhe', args=(self.termo.pk,)), {'arquivo': assinado(self.termo)})
         self.termo.refresh_from_db()
         self.assertEqual(self.termo.situacao, 'enviado')
         notificacoes.sincronizar(self.mae)
@@ -361,9 +376,9 @@ class RenovacaoTests(Base):
             self.assertTrue(Notificacao.objects.filter(chave=f'termo-renovar:{termo.pk}').exists())
             self.client.post(reverse('termo_renovar', args=(aluno.pk,)))
         novo = aluno.termos.exclude(pk=termo.pk).get()
-        regras.enviar_assinado(novo, pdf(b'mae'), self.mae)
+        regras.enviar_assinado(novo, assinado(novo), self.mae)
         self.assertEqual(notificacoes.termos_para_conferir().get(), novo)
-        regras.concluir(novo, pdf(b'duas'), self.escola, True)
+        regras.concluir(novo, assinado(novo, quem=DUAS), self.escola, True)
         termo.refresh_from_db()
         self.assertEqual(termo.situacao, 'substituido')
 
@@ -419,6 +434,129 @@ class RetencaoTests(Base):
         termo = TermoConsentimento.objects.get()
         self.assertTrue(termo.demonstracao and termo.arquivo_final)
         self.assertEqual(termo.situacao, 'assinado')
+
+
+    def test_demonstracao_funciona_mesmo_se_o_armazenamento_recusar_pdf(self):
+        Aluno.objects.create(nome='Antigo', data_nascimento=date(2018, 1, 1), responsavel=self.responsavel, is_aprovado=True, foto_perfil='x.png')
+        with patch('django.core.files.storage.FileSystemStorage._save', side_effect=RuntimeError('InvalidMimeType')):
+            call_command('gerar_termos_demo', '--confirmar-dados-ficticios', stdout=io.StringIO(), stderr=io.StringIO())
+        termo = TermoConsentimento.objects.get()
+        self.assertFalse(termo.arquivo_final)
+        self.assertEqual((termo.situacao, termo.vinculo, termo.documento), ('assinado', 'pai', 'final'))
+        self.client.force_login(self.mae)
+        resposta = self.client.get(reverse('termo_arquivo', args=(termo.pk, 'final')), {'baixar': '1'})
+        self.assertTrue(resposta.content.startswith(b'%PDF-'))
+        self.assertIn('attachment', resposta['Content-Disposition'])
+        # Com o armazenamento de volta, o arquivo é guardado no mesmo termo.
+        call_command('gerar_termos_demo', '--confirmar-dados-ficticios', stdout=io.StringIO())
+        self.assertTrue(TermoConsentimento.objects.get().arquivo_final)
+
+
+class EtapasTests(Base):
+    """Cadastro sem trocar de tela: cada etapa responde em JSON e nada se perde num erro."""
+
+    DADOS_ALUNO = {'nome': 'Ana Souza', 'data_nascimento': '10/05/2018', 'vinculo': 'mae'}
+
+    def setUp(self):
+        self.client.force_login(self.mae)
+        self.url = reverse('cadastro_aluno')
+
+    def iniciar(self, **extras):
+        return self.client.post(self.url, {**self.DADOS_ALUNO, **extras}, headers=FETCH)
+
+    def enviar(self, termo, arquivo, **extras):
+        resposta = self.client.post(reverse('termo_detalhe', args=(termo.pk,)), {'arquivo': arquivo, **extras}, headers=FETCH)
+        termo.refresh_from_db()
+        return resposta
+
+    def test_erro_volta_em_json_sem_deixar_mensagem_para_depois(self):
+        resposta = self.iniciar(nome='A')
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn('2 e 100', resposta.json()['erro'])
+        self.assertNotContains(self.client.get(self.url), '2 e 100 caracteres')
+
+    def test_editar_a_primeira_etapa_refaz_o_termo_so_se_algo_mudou(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        codigo = termo.codigo
+        # Sem arquivo enviado, muda direto e continua sendo o mesmo cadastro.
+        self.assertEqual(self.iniciar(termo=termo.pk, nome='Ana Lima').status_code, 200)
+        termo.refresh_from_db()
+        self.assertEqual((termo.aluno_nome, TermoConsentimento.objects.count()), ('Ana Lima', 1))
+        self.assertNotEqual(termo.codigo, codigo)
+
+        self.assertEqual(self.enviar(termo, assinado(termo)).json()['liberada'], 3)
+        # Nada mudou: o documento continua valendo.
+        self.assertEqual(self.iniciar(termo=termo.pk, nome='Ana Lima').json()['liberada'], 3)
+        resposta = self.iniciar(termo=termo.pk, nome='Ana Costa')
+        self.assertEqual(resposta.status_code, 409)
+        self.assertIn('confirmar', resposta.json())
+        termo.refresh_from_db()
+        self.assertEqual((termo.aluno_nome, termo.situacao), ('Ana Lima', 'enviado'))
+        self.assertEqual(self.iniciar(termo=termo.pk, nome='Ana Costa', confirmar='1').json()['liberada'], 2)
+        termo.refresh_from_db()
+        self.assertEqual((termo.aluno_nome, termo.situacao, bool(termo.arquivo_responsavel)), ('Ana Costa', 'rascunho', False))
+
+    def test_ninguem_mexe_no_cadastro_de_outra_familia(self):
+        termo = criar_termo(self.outro_responsavel, situacao=TermoConsentimento.RASCUNHO)
+        self.assertEqual(self.iniciar(termo=termo.pk).status_code, 404)
+        self.assertEqual(self.client.get(self.url, {'termo': termo.pk}).status_code, 404)
+
+    def test_documento_que_nao_e_o_termo_e_recusado_mesmo_assinado(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        outro = criar_termo(self.responsavel, 'Outra Criança', situacao=TermoConsentimento.RASCUNHO)
+        for arquivo in (
+            SimpleUploadedFile('outro.pdf', assinar_pdf(gerar_termo(outro, self.dados))), assinado(outro), pdf(),
+            SimpleUploadedFile('a.exe', b'MZ'), png('foto.jpg'),
+        ):
+            resposta = self.enviar(termo, arquivo)
+            self.assertEqual((resposta.status_code, termo.situacao), (400, 'rascunho'), arquivo.name)
+        # Foto do papel não dá para ler: passa e fica marcada para a instituição conferir.
+        self.assertEqual(self.enviar(termo, png('foto.png')).status_code, 200)
+        self.assertFalse(termo.leitura_confere)
+        # A família ainda pode trocar o arquivo enviado.
+        self.assertEqual(self.enviar(termo, assinado(termo)).status_code, 200)
+        self.assertTrue(termo.leitura_confere)
+
+    def test_termo_com_dados_trocados_e_recusado(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        copia = TermoConsentimento.objects.get(pk=termo.pk)
+        copia.aluno_nome = 'Nome Trocado'
+        falso = SimpleUploadedFile('t.pdf', gerar_termo(copia, self.dados, ficticias=('responsavel',)))
+        resposta = self.enviar(termo, falso)
+        self.assertIn('diferentes do termo', resposta.json()['erro'])
+
+    def test_armazenamento_fora_do_ar_vira_aviso_e_nao_erro_500(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        arquivo = assinado(termo)
+        with patch('django.core.files.storage.FileSystemStorage._save', side_effect=RuntimeError('InvalidMimeType')), self.assertLogs('alunos.termos', 'ERROR'):
+            resposta = self.enviar(termo, arquivo)
+        self.assertEqual((resposta.status_code, termo.situacao), (400, 'rascunho'))
+        self.assertIn('Não foi possível guardar', resposta.json()['erro'])
+
+    def test_termo_descartado_no_meio_do_envio_vira_aviso(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        arquivo = assinado(termo)
+        TermoConsentimento.objects.all().delete()
+        with self.assertRaisesMessage(ValidationError, 'foi descartado'):
+            regras.enviar_assinado(termo, arquivo, self.mae)
+
+    def test_exemplo_assinado_so_existe_na_demonstracao(self):
+        termo = TermoConsentimento.objects.get(pk=self.iniciar().json()['termo'])
+        url = reverse('termo_arquivo', args=(termo.pk, 'exemplo'))
+        exemplo = self.client.get(url)
+        self.assertEqual(self.enviar(termo, SimpleUploadedFile('t.pdf', exemplo.content)).status_code, 200)
+        with override_settings(TERMOS_DEMONSTRACAO=False):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_termo_do_aluno_aparece_para_a_instituicao_e_a_familia(self):
+        aluno, termo = self.aluno()
+        termo.arquivo_final.save('t.pdf', ContentFile(b'%PDF-x'))
+        documento = reverse('termo_arquivo', args=(termo.pk, 'final'))
+        self.assertContains(self.client.get(reverse('editar_aluno_responsavel', args=(aluno.pk,))), documento)
+        self.assertContains(self.client.get(reverse('privacidade_familia')), documento)
+        self.client.force_login(self.escola)
+        dados = self.client.get(reverse('api_usuario_detalhe', args=('aluno', aluno.pk))).json()['termo']
+        self.assertEqual((dados['documento'], dados['vinculo']), (documento, 'Mãe'))
 
 
 class InstituicaoTests(Base):

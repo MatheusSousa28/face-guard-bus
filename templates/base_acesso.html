@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% load static %}
+{# Entrar e criar conta: o mesmo painel azul do menu à esquerda e a tela à direita. #}
+{% block topo_publico %}
+<style>@media (min-width:1024px) { #app { padding-left:24rem !important; } }</style>
+<aside class="relative overflow-hidden bg-gradient-to-b from-blue-900 via-blue-900 to-blue-950 text-blue-50 lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-96 lg:flex-col lg:justify-between" aria-label="Sobre o FaceGuard Bus">
+    <div class="flex justify-center p-4 lg:justify-start lg:p-10"><a href="{% url 'login' %}" aria-label="FaceGuard Bus, entrar"><img src="{% static 'img/logo_branco.png' %}" alt="FaceGuard Bus" class="h-14 w-auto object-contain lg:h-20"></a></div>
+    <div class="hidden px-10 lg:block">
+        <p class="font-display text-2xl font-semibold leading-snug text-white">Transporte escolar com embarque identificado.</p>
+        <ul class="mt-6 space-y-4 text-sm text-blue-100">
+            <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-bus"/></svg>Acompanhe as viagens dos seus filhos.</li>
+            <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-bell"/></svg>Receba avisos de embarque e desembarque.</li>
+            <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-shield"/></svg>O rosto do aluno só é usado com o termo assinado.</li>
+        </ul>
+    </div>
+    <img src="{% static 'img/icone_onibus.png' %}" alt="" class="pointer-events-none hidden w-48 self-end opacity-10 brightness-0 invert lg:block">
+</aside>
+{% endblock %}

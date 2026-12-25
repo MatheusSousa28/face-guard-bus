@@ -216,6 +216,12 @@ if AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY:
     
     AWS_S3_SIGNATURE_VERSION = 's3v4'
     AWS_S3_FILE_OVERWRITE = False
+    # Sem isto, uma recusa do armazenamento é repetida várias vezes e a tela parece travada.
+    from botocore.config import Config
+    AWS_S3_CLIENT_CONFIG = Config(
+        s3={'addressing_style': None}, signature_version=AWS_S3_SIGNATURE_VERSION,
+        connect_timeout=5, read_timeout=20, retries={'total_max_attempts': 2, 'mode': 'standard'},
+    )
 
     STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
 

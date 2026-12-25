@@ -30,6 +30,7 @@
             {% endif %}
             <div class="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
                 {% if aluno.termo %}<a href="{% url 'termo_detalhe' aluno.termo.pk %}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Ver termo{% if aluno.termo.situacao == 'assinado' %} e revogar{% endif %}</a>{% endif %}
+                {% if aluno.termo.documento %}<a href="{% url 'termo_arquivo' aluno.termo.pk aluno.termo.documento %}?baixar=1" data-baixar class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Baixar termo</a>{% endif %}
                 <a href="{% url 'dados_do_aluno' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Baixar dados em PDF</a>
                 {% if not aluno.revogado %}<a href="{% url 'editar_aluno_responsavel' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Corrigir dados</a>{% endif %}
             </div>

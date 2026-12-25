@@ -1,0 +1,4 @@
+{# Ver e baixar o documento principal do termo. Recebe: termo. #}
+{% if termo.documento %}{% url 'termo_arquivo' termo.pk termo.documento as endereco %}
+<a href="{{ endereco }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Visualizar documento</a>
+<a href="{{ endereco }}?baixar=1" data-baixar class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar documento</a>{% endif %}

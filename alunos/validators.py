@@ -1,21 +1,26 @@
 import os
-from datetime import date, datetime
+from datetime import datetime
 
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
 
+def ler_data(valor):
+    """Data em AAAA-MM-DD ou DD/MM/AAAA, ou None."""
+    valor = (valor or '').strip()
+    for formato in ('%Y-%m-%d', '%d/%m/%Y'):
+        try:
+            return datetime.strptime(valor, formato).date()
+        except ValueError:
+            continue
+    return None
+
+
 def parse_data_nascimento(valor):
     """Retorna a data de nascimento se for válida e anterior a hoje."""
-    try:
-        valor = (valor or '').strip()
-        try:
-            nascimento = date.fromisoformat(valor)
-        except ValueError:
-            nascimento = datetime.strptime(valor, '%d/%m/%Y').date()
-    except (TypeError, ValueError):
-        return None
-    if nascimento >= timezone.localdate():
+    nascimento = ler_data(valor)
+    # Ano com menos de quatro dígitos ou antigo demais é erro de digitação.
+    if nascimento is None or nascimento.year < 1900 or nascimento >= timezone.localdate():
         return None
     return nascimento
 

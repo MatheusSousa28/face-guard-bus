@@ -1,7 +1,7 @@
 <dialog id="devolver" class="m-auto w-[min(28rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="devolver-titulo">
     <h2 id="devolver-titulo" class="text-lg font-bold text-gray-900">Devolver para correção?</h2>
     <p class="mt-1 text-sm text-gray-600">O cadastro é mantido. O responsável recebe o motivo e envia outro termo.</p>
-    <form method="post" action="{% url 'termo_devolver' termo.pk %}" class="mt-4 space-y-4">
+    <form method="post" action="{% url 'termo_devolver' termo.pk %}" data-envio="Devolvendo…" class="mt-4 space-y-4">
         <label class="block text-sm font-semibold text-gray-700">Motivo <span class="text-red-600" aria-hidden="true">*</span>
             <textarea name="motivo" rows="3" required minlength="5" maxlength="500" placeholder="Ex.: a assinatura está ilegível." class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"></textarea></label>
         <div class="flex justify-end gap-3">{% csrf_token %}<button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button><button type="submit" class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">Devolver termo</button></div>

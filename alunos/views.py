@@ -7,12 +7,12 @@ import face_recognition
 from django.core.files.base import ContentFile
 from alunos.models import Aluno
 from alunos.validators import parse_data_nascimento
-from alunos.termos import termo_para_cadastro, vincular_ao_aluno
-from alunos.views_termos import etapas
+from alunos.termos import termo_atual, termo_para_cadastro, vincular_ao_aluno
+from core.envio import sem_recarregar
 from core.imagens import definir_foto, erro_foto
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.urls import reverse
 from transporte.pedidos import ler_pedido, montar_opcoes
 
 
@@ -27,8 +27,9 @@ def codificar_foto_aluno(arquivo):
     return json.dumps(rostos[0].tolist())
 
 @login_required(login_url='login')
+@sem_recarregar
 def cadastro_aluno_dados(request, termo_id):
-    """Terceiro passo dos pais: foto, rosto e transporte. Só abre com o termo assinado e enviado."""
+    """Terceira etapa dos pais: foto, rosto e transporte. Só vale com o termo assinado e enviado."""
     if not hasattr(request.user, 'responsavel'):
         messages.error(request, "Apenas responsáveis têm permissão para cadastrar alunos.")
         return redirect('home')
@@ -103,13 +104,8 @@ def cadastro_aluno_dados(request, termo_id):
         messages.success(request, "Aluno cadastrado com sucesso! Aguarde a aprovação da instituição.")
         return redirect('home')
 
-    return render(request, 'alunos/cadastro_aluno.html', {
-        'termo': termo,
-        'etapas': etapas(3),
-        'opcoes': montar_opcoes(com_vagas=False),
-        'turnos_estudo': Aluno.TURNOS_ESTUDO,
-        'carto_api_key': settings.CARTO_API_KEY,
-    })
+    # A tela é a do cadastro em etapas.
+    return redirect(f"{reverse('cadastro_aluno')}?termo={termo.pk}")
 
 
 @login_required(login_url='login')
@@ -137,6 +133,6 @@ def editar_aluno_responsavel(request, aluno_id):
             aluno.save(update_fields=['nome', 'data_nascimento', 'foto_perfil', 'foto_perfil_mini'])
             messages.success(request, 'Dados do aluno atualizados com sucesso.')
             return redirect('home')
-    return render(request, 'alunos/editar_aluno.html', {'aluno': aluno})
+    return render(request, 'alunos/editar_aluno.html', {'aluno': aluno, 'termo': termo_atual(aluno)})
 
 

@@ -172,7 +172,7 @@ def termos_instituicao(request):
     elif filtro:
         termos = termos.filter(situacao=filtro)
     return render(request, 'usuarios/termos_instituicao.html', {
-        'aba': 'termos', 'pagina': Paginator(termos, 10).get_page(request.GET.get('page')), 'busca': busca, 'filtro': filtro,
+        'aba': 'termos', 'pagina': Paginator(termos, 8).get_page(request.GET.get('page')), 'busca': busca, 'filtro': filtro,
         'filtros': [(valor, rotulo, totais.get(valor, 0)) for valor, rotulo in FILTROS],
         'aguardando': _aguardando(),
     })

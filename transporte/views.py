@@ -447,7 +447,9 @@ def monitoramento_instituicao(request):
     rotas_ativas = Rota.objects.filter(
         ativa=True, interrompida=False,
     ).select_related('veiculo', 'motorista')
-    return render(request, 'transporte/monitoramento_geral.html', {'rotas': rotas_ativas})
+    return render(request, 'transporte/monitoramento_geral.html', {
+        'rotas': rotas_ativas, 'carto_api_key': settings.CARTO_API_KEY,
+    })
 
 def _aluno_da_face(alunos, encoding):
     """Primeiro aluno da lista cujo cadastro facial corresponde à captura."""

@@ -31,6 +31,12 @@
                 <input name="data_nascimento" type="date" value="{% if request.POST.data_nascimento %}{{ request.POST.data_nascimento }}{% else %}{{ aluno.data_nascimento|date:'Y-m-d' }}{% endif %}" required class="mt-1 w-full rounded-lg border border-gray-300 p-2">
             </label>
         </div>
+        <section class="rounded-xl border border-gray-200 p-4" aria-labelledby="termo-aluno">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h2 id="termo-aluno" class="font-bold text-gray-900">Termo de consentimento</h2>{% if termo %}{% include 'alunos/_situacao_termo.html' %}{% endif %}</div>
+            {% if termo %}<p class="mt-1 text-sm text-gray-600">{{ termo.codigo }} · {{ termo.get_vinculo_display }}</p>
+            <div class="mt-3 flex flex-wrap gap-2">{% include 'alunos/_links_termo.html' %}<a href="{% url 'termo_detalhe' termo.pk %}" class="inline-flex items-center rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Abrir termo</a></div>
+            {% else %}<p class="mt-1 text-sm text-gray-600">Ainda não há termo. Gere um em <a href="{% url 'privacidade_familia' %}" class="font-semibold text-blue-700 hover:underline">Privacidade</a>.</p>{% endif %}
+        </section>
         <p id="edit-student-error" class="hidden text-sm text-red-700" role="alert"></p>
         <div class="flex flex-col-reverse justify-end gap-3 border-t border-gray-200 pt-5 sm:flex-row">
             <a href="{% url 'home' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>

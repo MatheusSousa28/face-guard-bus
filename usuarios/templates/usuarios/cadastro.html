@@ -1,95 +1,30 @@
+{% extends 'base_acesso.html' %}
 {% load static %}
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FaceGuard Bus - Cadastro</title>
-    <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
-    
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        display: ['Poppins', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-</head>
-<body class="min-h-screen flex items-center justify-center font-sans py-8 px-4 relative overflow-x-clip bg-gradient-to-br from-sky-300 via-blue-500 to-blue-900">
-    <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden opacity-[.16]">
-        <img src="{% static 'img/icone_onibus.png' %}" class="absolute left-[5%] top-[9%] w-20 rotate-[-9deg]" alt="">
-        <img src="{% static 'img/icone_familia.png' %}" class="absolute right-[9%] top-[12%] w-24 rotate-[8deg]" alt="">
-        <img src="{% static 'img/icone_rota.png' %}" class="absolute left-[13%] top-[57%] w-16 rotate-[12deg]" alt="">
-        <img src="{% static 'img/icone_reconhecimento.png' %}" class="absolute right-[12%] top-[58%] w-16 rotate-[-8deg]" alt="">
-        <img src="{% static 'img/icone_escola.png' %}" class="absolute left-[25%] bottom-[5%] w-14 rotate-[-6deg]" alt="">
-        <img src="{% static 'img/icone_onibus.png' %}" class="absolute right-[30%] bottom-[4%] w-20 rotate-[7deg]" alt="">
-        <img src="{% static 'img/icone_familia.png' %}" class="absolute left-[34%] top-[4%] w-16 rotate-[4deg]" alt="">
-        <svg class="absolute right-0 top-[28%] h-36 w-36" viewBox="0 0 150 150" fill="none" stroke="black" stroke-width="1.2"><path d="M42 4 4 42M88 4 4 88M134 4 4 134"/></svg>
-        <svg class="absolute -left-8 top-[20%] h-40 w-40" viewBox="0 0 160 160" fill="none" stroke="black" stroke-width="1.2"><path d="M-10 55 55-10M-10 85 85-10M-10 115 115-10M-10 145 145-10"/></svg>
-        <svg class="absolute -left-6 bottom-[8%] h-28 w-28 rotate-180" viewBox="0 0 120 120" fill="none" stroke="black" stroke-width="1.1"><path d="M-10 45 45-10M-10 70 70-10M-10 95 95-10"/></svg>
-    </div>
 
-    <div class="relative z-10 w-full max-w-lg px-4 my-auto">
-        <div class="mb-3">
-            {% include '_botao_voltar.html' with voltar_url='login' %}
-        </div>
-        <div class="relative bg-white/95 backdrop-blur p-8 rounded-2xl shadow-2xl ring-1 ring-white/50">
-        <h2 class="font-display text-3xl font-bold text-blue-600 mb-2 text-center text-blue-800">Criar Conta</h2>
-        <p class="text-center text-gray-500 mb-6 text-sm">Acesso exclusivo para Pais e Responsáveis</p>
-        
-        <!-- pegando imagem com enctype -->
-        <form method="POST" enctype="multipart/form-data" data-custom-submit-validation="true" class="space-y-4">
-            {% csrf_token %}
-            
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label for="first-name" class="block text-sm font-medium text-gray-700 mb-1">Primeiro Nome <span class="text-red-600" aria-hidden="true">*</span></label>
-                    <input id="first-name" type="text" name="first_name" required minlength="2" maxlength="50" data-count data-filter="name" value="{{ request.POST.first_name|default:'' }}"
-                        class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label for="last-name" class="block text-sm font-medium text-gray-700 mb-1">Sobrenome <span class="text-red-600" aria-hidden="true">*</span></label>
-                    <input id="last-name" type="text" name="last_name" required minlength="2" maxlength="100" data-count data-filter="name" value="{{ request.POST.last_name|default:'' }}"
-                        class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                </div>
-            </div>
-
-            <div>
-                <label for="signup-cpf" class="block text-sm font-medium text-gray-700 mb-1">CPF <span class="text-red-600" aria-hidden="true">*</span></label>
-                <input id="signup-cpf" type="text" name="cpf" placeholder="000.000.000-00" required maxlength="14" data-count data-filter="cpf" inputmode="numeric" value="{{ request.POST.cpf|default:'' }}"
-                    class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-            </div>
-
-            <div>
-                <label for="signup-email" class="block text-sm font-medium text-gray-700 mb-1">E-mail <span class="text-red-600" aria-hidden="true">*</span></label>
-                <input id="signup-email" type="email" name="email" required maxlength="254" data-count data-filter="email" value="{{ request.POST.email|default:'' }}"
-                    class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-            </div>
-            
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Foto de Perfil <span class="text-red-600" aria-hidden="true">*</span></label>
-                <div class="flex flex-col items-center gap-3">
-                    <div id="photo-preview" class="w-28 h-28 rounded-full bg-[#1d4ed8] border-2 border-dashed border-blue-300 flex items-center justify-center overflow-hidden text-white text-4xl"><img src="{% static 'img/icone_pessoa.png' %}" alt="Ícone padrão de perfil" class="h-12 w-12 object-contain brightness-0 invert"></div>
-                    <div class="flex flex-wrap justify-center gap-2">
-                        <button type="button" id="add-photo" class="rounded-lg bg-blue-50 px-5 py-2 font-semibold text-blue-700 hover:bg-blue-100">Adicionar foto</button>
-                        <button type="button" id="remove-photo" class="hidden rounded-lg border border-gray-300 px-4 py-2 font-semibold text-gray-600 hover:bg-gray-50">Remover foto</button>
+{% block content %}
+<div class="mx-auto w-full max-w-3xl py-2">
+    <header class="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div><h1 class="font-display text-2xl font-bold text-gray-900 sm:text-3xl">Criar conta</h1>
+        <p class="mt-1 text-sm text-gray-600">Para pais e responsáveis. A instituição aprova a conta antes do primeiro acesso.</p></div>
+        {% include '_botao_voltar.html' with voltar_url='login' %}
+    </header>
+    <form method="POST" id="form-cadastro" action="{% url 'cadastro' %}" enctype="multipart/form-data" data-custom-submit-validation="true" data-envio="Cadastrando…" class="space-y-5">
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-start gap-3 border-b border-gray-100 pb-4"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-camera"/></svg></span>
+            <div><h2 class="text-lg font-bold text-gray-900">Foto de perfil <span class="text-red-600" aria-hidden="true">*</span></h2><p class="text-sm text-gray-600">Usada para identificar você no sistema.</p></div></div>
+            <div class="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+                <div id="photo-preview" class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-blue-300 bg-[#1d4ed8] text-4xl text-white"><img src="{% static 'img/icone_pessoa.png' %}" alt="Ícone padrão de perfil" class="h-12 w-12 object-contain brightness-0 invert"></div>
+                <div class="w-full min-w-0">
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" id="add-photo" class="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-camera"/></svg>Adicionar foto</button>
+                        <button type="button" id="remove-photo" class="hidden rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Remover foto</button>
                     </div>
                     <input id="photo-input" type="file" name="foto_perfil" data-foto-perfil required data-no-validation-message accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
-                    <span id="photo-name" class="text-xs text-gray-500">Foto obrigatória · PNG ou JPG até 3 MB</span>
-                </div>
-                <fieldset id="avatar-color-options" class="mt-4 text-center">
-                        <legend class="mb-2 text-sm font-medium text-gray-700">Cor do avatar das iniciais</legend>
+                    <p id="photo-name" class="mt-2 break-all text-xs text-gray-500">Foto obrigatória · PNG ou JPG até 3 MB</p>
+                    <fieldset id="avatar-color-options" class="mt-4">
+                        <legend class="mb-2 text-sm font-semibold text-gray-700">Cor do avatar das iniciais</legend>
                         <input type="hidden" id="avatar-color" name="cor_avatar" value="{{ request.POST.cor_avatar|default:'#1d4ed8' }}">
-                        <div id="avatar-colors" class="flex flex-wrap justify-center gap-3">
+                        <div id="avatar-colors" class="flex flex-wrap gap-3">
                             <button type="button" data-color="#1d4ed8" aria-label="Azul" aria-pressed="true" class="h-8 w-8 rounded-full bg-[#1d4ed8] ring-2 ring-offset-2 ring-gray-800"></button>
                             <button type="button" data-color="#6d28d9" aria-label="Roxo" aria-pressed="false" class="h-8 w-8 rounded-full bg-[#6d28d9] ring-offset-2"></button>
                             <button type="button" data-color="#be185d" aria-label="Rosa" aria-pressed="false" class="h-8 w-8 rounded-full bg-[#be185d] ring-offset-2"></button>
@@ -100,84 +35,56 @@
                         </div>
                         <p class="mt-2 text-xs text-gray-500">A cor fica salva para as iniciais, mesmo com uma foto enviada.</p>
                 </fieldset>
-            </div>
-            
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Senha <span class="text-red-600" aria-hidden="true">*</span></label>
-                    
-                    <div class="relative">
-                        <input type="password" id="senha" name="senha" required maxlength="128" data-no-counter="true" data-no-validation-message
-                            class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 pr-10">
-                        
-                        <button type="button" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha" onclick="toggleSenha('senha', 'eye-senha', 'eye-slash-senha')" 
-                                class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center">
-                            
-                            <svg id="eye-senha" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                            
-                            <svg id="eye-slash-senha" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="hidden w-5 h-5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                            </svg>
-                        </button>
-                    </div>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Confirmar Senha <span class="text-red-600" aria-hidden="true">*</span></label>
-                    
-                    <div class="relative">
-                        <input type="password" id="confirmar_senha" name="confirmar_senha" required maxlength="128" data-no-counter="true" data-no-validation-message
-                            class="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 pr-10">
-                        
-                        <button type="button" aria-label="Mostrar ou ocultar senha" title="Mostrar ou ocultar senha" onclick="toggleSenha('confirmar_senha', 'eye-conf', 'eye-slash-conf')" 
-                                class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center">
-                            
-                            <svg id="eye-conf" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                            
-                            <svg id="eye-slash-conf" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="hidden w-5 h-5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                            </svg>
-                        </button>
-                    </div>
-                    <p id="password-match-error" class="hidden mt-1 text-xs font-medium text-red-600" aria-live="polite"></p>
                 </div>
             </div>
-            <div id="password-rules" class="hidden rounded-lg border border-red-200 bg-red-50 p-3 text-sm transition-colors duration-300">
-                <p class="mb-2 font-semibold text-gray-900">Crie uma senha forte:</p>
-                <ul class="space-y-1 text-xs" aria-live="polite">
-                    <li data-password-rule="length" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Pelo menos 8 caracteres.</li>
-                    <li data-password-rule="lowercase" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Uma letra minúscula.</li>
-                    <li data-password-rule="uppercase" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Uma letra maiúscula.</li>
-                    <li data-password-rule="number" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Um número.</li>
-                    <li data-password-rule="symbol" class="font-semibold text-red-700 transition-colors duration-300"><svg class="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden="true"><use href="#i-x-circle"/></svg>Um símbolo.</li>
-                </ul>
+        </section>
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-start gap-3 border-b border-gray-100 pb-4"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-id"/></svg></span>
+            <div><h2 class="text-lg font-bold text-gray-900">Dados pessoais</h2><p class="text-sm text-gray-600">Use os dados do seu documento. Eles vão no termo de consentimento do aluno.</p></div></div>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <label class="block min-w-0 text-sm font-semibold text-gray-700">Primeiro nome <span class="text-red-600" aria-hidden="true">*</span>
+                    <input id="first-name" name="first_name" required type="text" minlength="2" maxlength="50" autocomplete="given-name" data-count data-filter="name" value="{{ request.POST.first_name|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></label>
+                <label class="block min-w-0 text-sm font-semibold text-gray-700">Sobrenome <span class="text-red-600" aria-hidden="true">*</span>
+                    <input id="last-name" name="last_name" required type="text" minlength="2" maxlength="100" autocomplete="family-name" data-count data-filter="name" value="{{ request.POST.last_name|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></label>
+                <label class="block min-w-0 text-sm font-semibold text-gray-700">CPF <span class="text-red-600" aria-hidden="true">*</span>
+                    <input id="signup-cpf" name="cpf" required type="text" placeholder="000.000.000-00" maxlength="14" data-count data-filter="cpf" inputmode="numeric" value="{{ request.POST.cpf|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></label>
+                <label class="block min-w-0 text-sm font-semibold text-gray-700">E-mail <span class="text-red-600" aria-hidden="true">*</span>
+                    <input id="signup-email" name="email" required type="email" maxlength="254" autocomplete="username" data-count data-filter="email" value="{{ request.POST.email|default:'' }}" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"></label>
             </div>
-                    
-            <p id="form-missing" class="hidden rounded-lg bg-amber-50 p-3 text-sm text-amber-900" aria-live="polite"></p>
-
-            <label class="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
+        </section>
+        <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-start gap-3 border-b border-gray-100 pb-4"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-lock"/></svg></span>
+            <div><h2 class="text-lg font-bold text-gray-900">Acesso</h2><p class="text-sm text-gray-600">Você entra com o e-mail e esta senha.</p></div></div>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <label class="block text-sm font-semibold text-gray-700">Senha <span class="text-red-600" aria-hidden="true">*</span>
+                    <span class="relative mt-1 block"><input type="password" id="senha" name="senha" required maxlength="128" data-no-counter autocomplete="new-password" data-no-validation-message class="w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 pr-12"><button type="button" data-ver-senha aria-label="Mostrar senha" title="Mostrar senha" class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"><svg data-eye-visible class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg><svg data-eye-hidden class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.1 4.1M6.2 6.2C3.4 8.1 2 12 2 12s3.5 7 10 7c1 0 1.9-.2 2.8-.5"/></svg></button></span></label>
+                <div><label class="block text-sm font-semibold text-gray-700">Confirmar senha <span class="text-red-600" aria-hidden="true">*</span>
+                    <span class="relative mt-1 block"><input type="password" id="confirmar_senha" name="confirmar_senha" required maxlength="128" data-no-counter autocomplete="new-password" data-no-validation-message class="w-full rounded-lg border border-gray-300 px-3 py-2.5 font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 pr-12"><button type="button" data-ver-senha aria-label="Mostrar senha" title="Mostrar senha" class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"><svg data-eye-visible class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg><svg data-eye-hidden class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.1 4.1M6.2 6.2C3.4 8.1 2 12 2 12s3.5 7 10 7c1 0 1.9-.2 2.8-.5"/></svg></button></span></label>
+                <p id="password-match-error" class="mt-1 hidden text-xs font-medium text-red-600" aria-live="polite"></p></div>
+            </div>
+            {# Sempre visível: aparecer e sumir empurrava a página bem na hora do clique. #}
+            <div id="password-rules" class="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4 transition-colors duration-300">
+                <p class="mb-2 text-sm font-semibold text-gray-900">A senha precisa ter:</p>
+                <ul class="grid gap-1.5 text-xs font-semibold sm:grid-cols-2" aria-live="polite"><li data-password-rule="length" class="text-gray-600"></li><li data-password-rule="lowercase" class="text-gray-600"></li><li data-password-rule="uppercase" class="text-gray-600"></li><li data-password-rule="number" class="text-gray-600"></li><li data-password-rule="symbol" class="text-gray-600"></li></ul>
+            </div>
+        </section>
+        <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            <label class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
                 <input type="checkbox" name="ciencia" required data-no-validation-message {% if request.POST.ciencia == 'on' %}checked{% endif %} class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500">
                 <span>Li o <a href="{% url 'privacidade' %}" target="_blank" rel="noopener" class="font-semibold text-blue-700 hover:underline">aviso de privacidade</a> e sei como meus dados são usados.</span>
             </label>
-            <button type="submit" disabled
-                    class="submit-button w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-2 px-4 rounded transition duration-200 mt-4 disabled:cursor-not-allowed disabled:opacity-50">
-                <span class="button-label">Cadastrar</span>
-            </button>
-        </form>
-
-
-        <div class="mt-6 text-center">
-            <p class="text-sm text-gray-600">Já tem uma conta? <a href="{% url 'login' %}" class="text-blue-600 hover:underline font-medium">Faça Login</a></p>
-            <p class="mt-2 text-sm text-gray-600"><a href="{% url 'privacidade' %}" class="text-blue-600 hover:underline font-medium">Aviso de privacidade</a></p>
+            <p id="form-missing" class="mt-4 hidden rounded-lg bg-amber-50 p-3 text-sm text-amber-900" aria-live="polite"></p>
+            <div class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <a href="{% url 'login' %}" class="rounded-lg bg-gray-100 px-5 py-2.5 text-center font-semibold text-gray-700 hover:bg-gray-200">Cancelar</a>
+                <button type="submit" disabled class="submit-button rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"><span class="button-label">Cadastrar</span></button>
+            </div>
         </div>
-        </div>
-    </div>
-    <script>
+        {% csrf_token %}
+    </form>
+    <p class="mt-6 text-center text-sm text-gray-600">Já tem uma conta? <a href="{% url 'login' %}" class="font-semibold text-blue-700 hover:underline">Entrar</a></p>
+</div>
+<script>
+    (() => {
         const photoInput = document.getElementById('photo-input');
         const photoPreview = document.getElementById('photo-preview');
         const photoName = document.getElementById('photo-name');
@@ -238,7 +145,7 @@
             button.classList.toggle('ring-2', selected);
             button.classList.toggle('ring-gray-800', selected);
         });
-        const registrationForm = document.querySelector('form');
+        const registrationForm = document.getElementById('form-cadastro');
         const registrationButton = registrationForm.querySelector('[type="submit"]');
         const registrationInputs = [...registrationForm.querySelectorAll('input[required]')];
         const registrationPassword = document.getElementById('senha');
@@ -257,7 +164,6 @@
         const updatePasswordRules = () => {
             const password = registrationPassword.value;
             const allRulesMet = passwordRules.every(rule => rule.test(password));
-            passwordRulesBox.classList.toggle('hidden', password.length === 0);
             passwordRules.forEach(rule => {
                 const met = rule.test(password);
                 const item = passwordRulesBox.querySelector(`[data-password-rule="${rule.name}"]`);
@@ -269,12 +175,13 @@
                     item.animate?.([{opacity: 0.35, transform: 'translateY(3px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 220, easing: 'ease-out'});
                 }
                 item.classList.toggle('text-green-700', met);
-                item.classList.toggle('text-red-700', !met);
+                item.classList.toggle('text-red-700', !met && password.length > 0);
+                item.classList.toggle('text-gray-600', !met && !password.length);
             });
             passwordRulesBox.classList.toggle('border-green-300', allRulesMet && password.length > 0);
             passwordRulesBox.classList.toggle('bg-green-50', allRulesMet && password.length > 0);
-            passwordRulesBox.classList.toggle('border-red-200', !allRulesMet);
-            passwordRulesBox.classList.toggle('bg-red-50', !allRulesMet);
+            passwordRulesBox.classList.toggle('border-red-200', !allRulesMet && password.length > 0);
+            passwordRulesBox.classList.toggle('bg-red-50', !allRulesMet && password.length > 0);
             return allRulesMet;
         };
         const updateRegistrationButton = () => {
@@ -308,29 +215,15 @@
         });
         registrationPassword.addEventListener('input', updateRegistrationButton);
         updateRegistrationButton();
-        registrationForm.addEventListener('submit', event => {
-            if (!registrationForm.checkValidity() || registrationButton.disabled) { event.preventDefault(); return; }
-            registrationButton.disabled = true;
-            registrationButton.querySelector('.button-label').innerHTML = '<span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>Cadastrando...</span>';
-        });
-        function toggleSenha(inputId, eyeId, eyeSlashId) {
-            const input = document.getElementById(inputId);
-            const eyeIcon = document.getElementById(eyeId);
-            const eyeSlashIcon = document.getElementById(eyeSlashId);
-
-            if (input.type === "password") {
-                input.type = "text";
-                eyeIcon.classList.add("hidden"); // Esconde o olho aberto
-                eyeSlashIcon.classList.remove("hidden"); // Mostra o olho com risco
-            } else {
-                input.type = "password";
-                eyeIcon.classList.remove("hidden");
-                eyeSlashIcon.classList.add("hidden");
-            }
-        }
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    {% include "_form_feedback_script.html" %}
-    {% include "_messages_toast.html" %}
-</body>
-</html>
+        document.querySelectorAll('[data-ver-senha]').forEach(botao => botao.addEventListener('click', () => {
+            const campo = botao.parentElement.querySelector('input'), mostrar = campo.type === 'password';
+            campo.type = mostrar ? 'text' : 'password';
+            const rotulo = mostrar ? 'Ocultar senha' : 'Mostrar senha';
+            botao.setAttribute('aria-label', rotulo);
+            botao.title = rotulo;
+            botao.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
+            botao.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
+        }));
+    })();
+</script>
+{% endblock %}

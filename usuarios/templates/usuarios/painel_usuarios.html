@@ -18,25 +18,10 @@
             <p class="mt-1 text-sm text-gray-600">{{ subtitulo_pagina }}</p>
         </div>
     </header>
-    {% if termo %}{% include 'alunos/_etapas.html' %}{{ termo_dados|json_script:'termo-assinado' }}{% endif %}
     <form id="user-form" data-async-submit="true" enctype="multipart/form-data" class="space-y-5">
         <div id="user-form-fields" class="space-y-5">
             <div class="flex items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white p-10 text-gray-500 shadow-sm"><span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-600 border-r-transparent" aria-hidden="true"></span>Carregando dados…</div>
         </div>
-        {% if opcoes %}
-        <section id="secao-transporte" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="titulo-transporte">
-            <div class="mb-5 flex items-start gap-3 border-b border-gray-100 pb-4">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700" aria-hidden="true"><svg class="h-5 w-5"><use href="#i-route"/></svg></span>
-                <div><h2 id="titulo-transporte" class="text-lg font-bold text-gray-900">Transporte <span class="text-red-600" aria-hidden="true">*</span></h2>
-                <p class="text-sm text-gray-600">Defina turno, dias e pontos. As reservas são criadas junto com o cadastro.</p></div>
-            </div>
-            {% if opcoes.programacoes %}
-                {% include 'transporte/_montador_transporte.html' with modo='vinculo' turno_inicial='' pedido=None %}
-            {% else %}
-                <p data-sem-programacoes class="flex items-start gap-2 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900"><svg class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg>Cadastre um trajeto e uma programação em Transporte antes de cadastrar alunos.</p>
-            {% endif %}
-        </section>
-        {% endif %}
         <div class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
             <p id="form-missing" class="hidden" aria-live="polite"></p>
             <p id="form-error" class="mb-3 hidden rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700" role="alert"></p>
@@ -309,6 +294,13 @@
         button.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
         button.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
     }
+    // Termo do aluno: situação, visualizar e baixar.
+    function termoMarkup(termo) {
+        if (!termo) return '<p class="text-sm text-gray-600">Este aluno ainda não tem termo. O responsável gera um em Privacidade.</p>';
+        const botao = (href, nome, texto, extra = '') => `<a href="${escapeHtml(href)}" ${extra} class="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">${icon(nome)}${texto}</a>`;
+        return `<p class="text-sm text-gray-700"><strong class="text-gray-900">${escapeHtml(termo.situacao)}</strong> · ${escapeHtml(termo.codigo)} · ${escapeHtml(termo.vinculo)}</p>
+            <div class="mt-3 flex flex-wrap gap-2">${termo.documento ? botao(termo.documento, 'eye', 'Visualizar documento', 'target="_blank" rel="noopener"') + botao(`${termo.documento}?baixar=1`, 'save', 'Baixar documento', 'data-baixar') : ''}${botao(termo.url, 'shield', 'Abrir termo')}</div>`;
+    }
     // Volta para a lista exata de onde se veio (aba, busca e página), se houver.
     function urlDeVolta() {
         const voltar = new URLSearchParams(location.search).get('voltar');
@@ -360,8 +352,6 @@
     const fields = document.getElementById('user-form-fields');
     const objId = '{{ obj_id }}';
     const creating = !objId;
-    const temTransporte = creating && category === 'aluno';
-    const termoAssinado = JSON.parse(document.getElementById('termo-assinado')?.textContent || 'null');
     let currentUser = {}, vehicleOptions = [], selectedVehicleIds = new Set();
     const photoRequired = () => category === 'aluno' || category === 'responsavel';
     const card = (title, iconName, body, description = '') => `<section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
@@ -412,45 +402,12 @@
             <span class="relative mt-1 block"><input name="senha" type="password" required maxlength="128" autocomplete="new-password" data-no-counter data-no-validation-message class="w-full rounded-lg border border-gray-300 px-3 py-2.5 pr-12 font-normal focus:ring-2 focus:ring-blue-500"><button type="button" data-toggle-password aria-label="Mostrar senha" title="Mostrar senha" class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700">${eye}</button></span></label>
             <ul id="password-checklist" class="mt-3 grid gap-1.5 rounded-xl bg-gray-50 p-3 text-xs sm:grid-cols-2" aria-live="polite"></ul>`, 'A pessoa entra com o e-mail e esta senha.');
     }
-    function faceCaptureMarkup() {
-        return card('Captura facial <span class="text-red-600" aria-hidden="true">*</span>', 'shield', `<div class="grid gap-5 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
-            <div class="order-2 sm:order-1">
-                <ul class="space-y-2 text-sm text-gray-600">
-                    <li class="flex gap-2">${icon('check-circle', 'mt-0.5 h-4 w-4 shrink-0 text-blue-600')}Rosto do aluno no centro, sem boné ou óculos escuros.</li>
-                    <li class="flex gap-2">${icon('check-circle', 'mt-0.5 h-4 w-4 shrink-0 text-blue-600')}Local bem iluminado.</li>
-                    <li class="flex gap-2">${icon('check-circle', 'mt-0.5 h-4 w-4 shrink-0 text-blue-600')}Separada da foto de perfil.</li>
-                </ul>
-                <div class="mt-4 flex flex-wrap gap-2">
-                    <button id="activate-face-camera" type="button" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">${icon('camera')}Ativar câmera</button>
-                    <button id="capture-face" type="button" disabled class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Capturar rosto</button>
-                    <button id="retake-face" type="button" class="hidden rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Refazer captura</button>
-                </div>
-                <p id="face-capture-error" class="mt-2 hidden text-sm text-red-700" role="alert"></p>
-            </div>
-            <div class="relative order-1 mx-auto aspect-square w-full max-w-[14rem] overflow-hidden rounded-xl bg-gray-900 sm:order-2">
-                <video id="face-video" autoplay playsinline class="h-full w-full object-cover"></video>
-                <canvas id="face-canvas" class="hidden"></canvas>
-                <img id="face-preview" alt="Pré-visualização da captura facial" class="absolute inset-0 hidden h-full w-full object-cover">
-            </div>
-            <input type="hidden" id="face-data" name="foto_base64">
-        </div>`,
-        'Usada pela câmera do ônibus para reconhecer o aluno no embarque.');
-    }
     function formMarkup(user) {
         let html = photoMarkup(user);
         if (category === 'aluno') {
-            if (creating) {
-                // Nome, nascimento e responsável vêm do termo assinado e não mudam aqui.
-                html += card('Termo de consentimento', 'shield', `<input type="hidden" name="termo_id" value="${termoAssinado.id}">
-                    <dl class="grid gap-4 text-sm sm:grid-cols-3">
-                        <div><dt class="text-xs text-gray-500">Aluno</dt><dd class="font-semibold text-gray-900">${escapeHtml(termoAssinado.aluno)}</dd><dd class="text-gray-600">${escapeHtml(termoAssinado.nascimento)}</dd></div>
-                        <div><dt class="text-xs text-gray-500">Responsável</dt><dd class="font-semibold text-gray-900">${escapeHtml(termoAssinado.responsavel)}</dd></div>
-                        <div><dt class="text-xs text-gray-500">Termo</dt><dd><a href="${escapeHtml(termoAssinado.url)}" class="font-semibold text-blue-700 hover:underline">${escapeHtml(termoAssinado.codigo)}</a></dd></div>
-                    </dl>`, 'Assinado pelas duas partes.') + faceCaptureMarkup();
-            } else {
-                html += card('Dados do aluno', 'child', `<div class="grid gap-4 sm:grid-cols-2">${field('Nome do aluno', 'nome', user.nome)}${field('Data de nascimento', 'data_nascimento', user.data_nascimento, 'date', `max="${ontemIso()}"`)}</div>`);
-                html += card('Responsável', 'users', `<div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-500">${icon('user', 'h-5 w-5')}</span><div class="min-w-0"><p class="truncate font-semibold text-gray-900">${escapeHtml(user.responsavel)}</p><p class="truncate text-sm text-gray-600">${escapeHtml(user.email)}</p></div></div>`);
-            }
+            html += card('Dados do aluno', 'child', `<div class="grid gap-4 sm:grid-cols-2">${field('Nome do aluno', 'nome', user.nome)}${field('Data de nascimento', 'data_nascimento', user.data_nascimento, 'date', `max="${ontemIso()}"`)}</div>`);
+            html += card('Responsável', 'users', `<div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-500">${icon('user', 'h-5 w-5')}</span><div class="min-w-0"><p class="truncate font-semibold text-gray-900">${escapeHtml(user.responsavel)}</p><p class="truncate text-sm text-gray-600">${escapeHtml(user.email)}</p></div></div>`);
+            html += card('Termo de consentimento', 'shield', termoMarkup(user.termo));
         } else {
             const pessoais = `<div class="grid gap-4 sm:grid-cols-2">${field('Nome', 'first_name', user.first_name)}${field('Sobrenome', 'last_name', user.last_name)}</div>
                 <div class="mt-4 grid gap-4 ${category === 'instituicao' ? '' : 'sm:grid-cols-2'}">${field('E-mail', 'email', user.email, 'email')}${category === 'instituicao' ? '' : field('CPF', 'cpf', formatCpf(user.cpf), 'text', 'inputmode="numeric"')}</div>`;
@@ -483,56 +440,6 @@
         preview.style.backgroundColor = form.querySelector('[name="cor_avatar"]')?.value || '#334155';
         preview.innerHTML = initials ? `<span class="flex h-full w-full items-center justify-center text-3xl font-bold text-white">${escapeHtml(initials)}</span>`
             : `<img src="${avatarPlaceholder}" alt="" class="h-12 w-12 object-contain brightness-0 invert">`;
-    }
-
-    // Câmera da captura facial.
-    let faceCameraStream = null;
-    function stopFaceCamera() {
-        faceCameraStream?.getTracks().forEach(track => track.stop());
-        faceCameraStream = null;
-        const video = form.querySelector('#face-video');
-        if (video) video.srcObject = null;
-    }
-    async function activateFaceCamera() {
-        const message = form.querySelector('#face-capture-error');
-        try {
-            if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador não oferece acesso à câmera.');
-            faceCameraStream = await navigator.mediaDevices.getUserMedia({video: true});
-            const video = form.querySelector('#face-video');
-            video.srcObject = faceCameraStream;
-            await video.play();
-            form.querySelector('#capture-face').disabled = false;
-            message.classList.add('hidden');
-        } catch (error) {
-            message.textContent = error.message || 'Não foi possível acessar a câmera.';
-            message.classList.remove('hidden');
-            stopFaceCamera();
-        }
-    }
-    function captureFace() {
-        const video = form.querySelector('#face-video'), canvas = form.querySelector('#face-canvas'), message = form.querySelector('#face-capture-error');
-        if (!video.videoWidth || !video.videoHeight) { message.textContent = 'Aguarde a câmera iniciar antes de capturar.'; message.classList.remove('hidden'); return; }
-        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-        const data = canvas.toDataURL('image/jpeg', 0.9);
-        form.querySelector('#face-data').value = data;
-        const preview = form.querySelector('#face-preview');
-        preview.src = data; preview.classList.remove('hidden');
-        form.querySelector('#retake-face').classList.remove('hidden');
-        form.querySelector('#capture-face').classList.add('hidden');
-        message.classList.add('hidden');
-        stopFaceCamera();
-        updateSubmit();
-    }
-    function resetFaceCapture() {
-        form.querySelector('#face-data').value = '';
-        const preview = form.querySelector('#face-preview');
-        preview.src = ''; preview.classList.add('hidden');
-        form.querySelector('#retake-face').classList.add('hidden');
-        const capture = form.querySelector('#capture-face');
-        capture.classList.remove('hidden'); capture.disabled = true;
-        activateFaceCamera();
-        updateSubmit();
     }
 
     // Veículos do motorista.
@@ -589,11 +496,9 @@
         const photo = form.querySelector('[name="foto_perfil"]');
         const missing = [];
         if (category === 'aluno') {
-            if (!creating) {
             if (!value('nome')) missing.push('nome do aluno');
             const birthIso = window.faceguardDateToIso?.(value('data_nascimento')) ?? value('data_nascimento');
             if (!birthIso || birthIso >= (window.faceguardTodayIso?.() || new Date().toISOString().slice(0, 10))) missing.push('data de nascimento válida');
-            }
         } else {
             if (!value('first_name')) missing.push('nome');
             if (!value('last_name')) missing.push('sobrenome');
@@ -607,13 +512,6 @@
             if (!strong) missing.push('senha completa');
         }
         if (photoRequired() && !photo.files.length && (creating || !currentUser.foto)) missing.push('foto de perfil');
-        if (creating && category === 'aluno') {
-            if (!value('foto_base64')) missing.push('captura facial');
-        }
-        if (temTransporte) {
-            if (!window.montadorTransporte) missing.push('transporte (cadastre um trajeto e uma programação antes)');
-            else if (window.montadorTransporte.pendencia()) missing.push('transporte');
-        }
         const note = document.getElementById('form-missing');
         const text = missing.length ? `Falta preencher: ${missing.join(', ')}.` : '';
         if (note.textContent !== text) note.innerHTML = text ? `${icon('info', 'mt-0.5 h-4 w-4 shrink-0')}<span>${escapeHtml(text)}</span>` : '';
@@ -651,16 +549,12 @@
         }
         const eyeButton = target.closest('[data-toggle-password]');
         if (eyeButton) { togglePassword(eyeButton); return; }
-        if (target.closest('#activate-face-camera')) { activateFaceCamera(); return; }
-        if (target.closest('#capture-face')) { captureFace(); return; }
-        if (target.closest('#retake-face')) { resetFaceCapture(); return; }
         window.setTimeout(updateSubmit);
     });
     form.addEventListener('input', event => {
         if (event.target.matches('[name="first_name"], [name="last_name"], [name="nome"]')) updateFormAvatar();
         updateSubmit();
     });
-    form.addEventListener('montador:mudou', updateSubmit);
     form.addEventListener('change', event => {
         if (event.target.id !== 'profile-photo-input' || !event.target.files.length) { updateSubmit(); return; }
         const file = event.target.files[0];
@@ -691,7 +585,6 @@
         submit.disabled = true; rotulo.textContent = 'Salvando…';
         try {
             const result = await request(api(category, objId || undefined), {method: 'POST', body: new FormData(form)});
-            stopFaceCamera();
             voltarParaLista(result.mensagem);
         } catch (error) {
             errorBox.textContent = error.message; errorBox.classList.remove('hidden');
@@ -699,7 +592,6 @@
             rotulo.textContent = original; submit.disabled = false;
         }
     });
-    window.addEventListener('pagehide', stopFaceCamera);
 
     (async () => {
         try {
@@ -968,8 +860,8 @@
                 rows += infoRow('cake', 'Nascimento', `${escapeHtml(formatDate(user.data_nascimento))}${idade !== null ? ` <span class="text-gray-500">· ${idade} ano${idade === 1 ? '' : 's'}</span>` : ''}`);
                 rows += infoRow('users', 'Responsável', `${escapeHtml(user.responsavel)}<span class="block text-sm font-normal text-gray-500">${escapeHtml(user.email)}</span>`);
                 rows += infoRow('clock', 'Turno de estudo', escapeHtml(user.turno_estudo || 'Não informado'));
-                rows += infoRow('shield', 'Consentimento facial', user.termo_consentimento ? 'Autorizado' : 'Não registrado');
-                extra = `<section class="border-t border-gray-100 px-5 py-4 sm:px-6">
+                rows += infoRow('shield', 'Vínculo do responsável', escapeHtml(user.termo?.vinculo || 'Sem termo registrado'));
+                extra = `<section class="border-t border-gray-100 px-5 py-4 sm:px-6"><h3 class="mb-3 flex items-center gap-2 font-bold text-gray-900">${icon('shield', 'h-5 w-5 text-blue-700')}Termo de consentimento</h3>${termoMarkup(user.termo)}</section><section class="border-t border-gray-100 px-5 py-4 sm:px-6">
                     <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 class="flex items-center gap-2 font-bold text-gray-900">${icon('bus', 'h-5 w-5 text-blue-700')}Ônibus vinculados</h3>
                     <span class="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-600">${user.viagens_semana || 0} reserva${user.viagens_semana === 1 ? '' : 's'} na semana</span></div>
                     ${vehiclesMarkup(user.veiculos, 'Nenhum ônibus vinculado. As reservas definem os ônibus do aluno.')}

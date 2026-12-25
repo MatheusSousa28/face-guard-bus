@@ -25,7 +25,7 @@ from .context_processors import preparar
 from django.core.files.base import ContentFile
 from alunos.models import Aluno, TermoConsentimento
 from alunos import termos as regras_termo
-from alunos.views_termos import etapas
+from core.envio import sem_recarregar
 from transporte.pedidos import ler_vinculos, montar_opcoes
 from alunos.validators import parse_data_nascimento
 from transporte.models import (
@@ -326,6 +326,7 @@ def api_dashboard_tendencia(request):
         'tem_dados': any(totais),
     })
 
+@sem_recarregar
 def cadastro_responsavel(request):
     if request.method == 'POST':
         nome = request.POST.get('first_name', '').strip()
@@ -455,7 +456,7 @@ def analisar_aluno_pendente(request, aluno_id):
         'aluno': aluno,
         'idade': hoje.year - nascimento.year - ((hoje.month, hoje.day) < (nascimento.month, nascimento.day)),
         'pedido': aluno.pedido_transporte,
-        'termo': termo,
+        'termo': termo, 'demonstracao': settings.TERMOS_DEMONSTRACAO,
         'divergencia': regras_termo.divergencia(termo, aluno) if termo else '',
         'vinculos_familia': TermoConsentimento.VINCULOS,
         'opcoes': montar_opcoes(),
@@ -595,6 +596,7 @@ def _erro_de_vinculo(erro):
 
 
 @login_required(login_url='login')
+@sem_recarregar
 def aprovar_cadastro(request, tipo, obj_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
@@ -741,23 +743,9 @@ def _pagina_usuario(request, tipo, obj_id, modo):
         'titulo_pagina': titulo, 'subtitulo_pagina': subtitulo, 'url_lista': url_lista,
     }
     if tipo == 'aluno' and chave == 'novo':
-        # O rosto só é capturado com o termo assinado pelas duas partes.
-        termo = regras_termo.termo_para_cadastro(request.GET.get('termo'))
-        if termo is None:
-            return redirect('cadastro_aluno')
-        contexto['termo'] = termo
-        contexto['termo_dados'] = {
-            'id': termo.pk, 'codigo': termo.codigo, 'aluno': termo.aluno_nome,
-            'nascimento': f'{termo.aluno_nascimento:%d/%m/%Y}', 'responsavel': termo.responsavel_nome,
-            'url': reverse('termo_detalhe', args=(termo.pk,)),
-        }
-        contexto['etapas'] = etapas(3, instituicao=True)
-        # Igual ao responsável: o aluno só é cadastrado com turno, dias e pontos definidos.
-        contexto.update({
-            'opcoes': montar_opcoes(),
-            'turnos_estudo': Aluno.TURNOS_ESTUDO,
-            'carto_api_key': settings.CARTO_API_KEY,
-        })
+        # O aluno é cadastrado em etapas, com o termo de consentimento antes do rosto.
+        termo = request.GET.get('termo', '')
+        return redirect(f"{reverse('cadastro_aluno')}{f'?termo={termo}' if termo.isdecimal() else ''}")
     return render(request, 'usuarios/painel_usuarios.html', contexto)
 
 
@@ -786,6 +774,13 @@ def _usuario_json(tipo, obj, request=None, incluir_veiculos=False):
                  'email': obj.responsavel.usuario.email,
                  'foto': url_miniatura(foto), 'aprovado': obj.is_aprovado,
                   'termo_consentimento': obj.termo_consentimento}
+        if request and incluir_veiculos:
+            termo = regras_termo.termo_atual(obj)
+            dados['termo'] = {
+                'codigo': termo.codigo, 'situacao': termo.get_situacao_display(), 'vinculo': termo.get_vinculo_display(),
+                'url': reverse('termo_detalhe', args=(termo.pk,)),
+                'documento': reverse('termo_arquivo', args=(termo.pk, termo.documento)) if termo.documento else '',
+            } if termo else None
         dados['turno_estudo'] = obj.get_turno_estudo_display() if obj.turno_estudo else ''
         if incluir_veiculos:
             dados['veiculos'] = [{

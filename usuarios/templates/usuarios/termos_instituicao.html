@@ -13,14 +13,16 @@
     </form>
 
     <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-label="Lista de termos">
-        <ul class="divide-y divide-gray-100">
+        <div id="area-termos" class="flex min-h-[72rem] flex-col sm:min-h-[39rem]">
+        <ul id="lista-termos" class="divide-y divide-gray-100">
             {% for termo in pagina %}
             <li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div class="min-w-0"><p class="truncate font-bold text-gray-900">{{ termo.aluno_nome }}</p><p class="text-sm text-gray-500">{{ termo.responsavel_nome }} · {{ termo.codigo }} · {{ termo.criado_em|date:'d/m/Y' }}{% if termo.demonstracao %} · Fictício{% endif %}</p></div>
                 <div class="flex shrink-0 items-center justify-between gap-3">{% include 'alunos/_situacao_termo.html' %}<a href="{% url 'termo_detalhe' termo.pk %}" class="rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Abrir</a></div>
             </li>
-            {% empty %}<li class="p-10 text-center font-semibold text-gray-600">{% if busca or filtro %}Nenhum termo encontrado para essa pesquisa.{% else %}Nenhum termo ainda. Eles aparecem aqui ao cadastrar alunos.{% endif %}</li>{% endfor %}
+            {% empty %}<li data-sem-altura class="p-10 text-center font-semibold text-gray-600">{% if busca or filtro %}Nenhum termo encontrado para essa pesquisa.{% else %}Nenhum termo ainda. Eles aparecem aqui ao cadastrar alunos.{% endif %}</li>{% endfor %}
         </ul>
+        </div>
         <footer class="flex items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4 text-sm">
             {% if pagina.has_previous %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.previous_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Anterior</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Anterior</span>{% endif %}
             <span class="text-gray-600">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
@@ -28,4 +30,8 @@
         </footer>
     </section>
 </div>
+<script>
+    // O card fica sempre do tamanho de uma página cheia, com poucos termos ou nenhum.
+    window.faceguardAlturaDaPagina?.(document.getElementById('area-termos'), document.getElementById('lista-termos'), {{ pagina.paginator.per_page }}, 'termos');
+</script>
 {% endblock %}
