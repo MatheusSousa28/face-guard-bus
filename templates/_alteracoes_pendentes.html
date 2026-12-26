@@ -2,6 +2,7 @@
    - Um formulário fica "alterado" quando a pessoa muda algum valor (ou o montador de transporte) depois de mexer nele.
    - Sair por um link, pelo menu ou por outro formulário abre o pop-up abaixo; recarregar, fechar a aba ou
      voltar pelo navegador usa o aviso do próprio navegador (o único permitido nesses casos).
+   - Um formulário dentro de um <dialog> só conta enquanto o pop-up está aberto.
    - Ficam de fora: formulários GET (filtros e buscas), role="search" e os marcados com data-sem-aviso.
    - Depois de salvar sem recarregar, a página dispara "faceguard:salvo" no formulário para zerar o aviso.{% endcomment %}
 <div id="modal-sair-sem-salvar" class="fixed inset-0 z-[125] hidden items-center justify-center bg-gray-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="sair-sem-salvar-titulo" aria-describedby="sair-sem-salvar-texto">
@@ -80,6 +81,8 @@
     const alterado = form => {
         const item = estados.get(form);
         if (!item || item.base === null || item.enviado || !form.isConnected) return false;
+        // Um pop-up fechado foi cancelado: o que estava nele não é mais uma alteração a salvar.
+        if (form.closest('dialog:not([open])')) return false;
         return item.extra || retrato(form) !== item.base;
     };
     const algumAlterado = (exceto = null) => [...formularios].some(form => form !== exceto && alterado(form));

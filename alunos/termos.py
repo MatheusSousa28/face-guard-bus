@@ -178,6 +178,9 @@ def concluir(termo, arquivo, usuario, conferido, documento=None):
         raise ValidationError('Este termo não está aguardando conferência.')
     if not conferido:
         raise ValidationError('Confirme que conferiu a identidade e a assinatura de quem assinou.')
+    erro = divergencia(termo, termo.aluno) if termo.aluno_id else ''
+    if erro:
+        raise ValidationError(f'{erro} Devolva o termo para correção.')
     resumo = _conferir_arquivo(termo, arquivo)
     if resumo == termo.hash_responsavel:
         raise ValidationError('Este é o arquivo enviado pelo responsável. Falta a assinatura da instituição.')
@@ -199,15 +202,24 @@ def _substituir_anteriores(termo, agora):
     )
 
 
+def aguarda_aprovacao(termo):
+    """Assinado pelas duas partes, com o aluno ainda na fila de aprovação."""
+    return bool(termo.situacao == termo.ASSINADO and termo.aluno_id and not termo.aluno.is_aprovado)
+
+
 @transaction.atomic
 def devolver(termo, motivo):
     """Volta para o responsável corrigir. O modelo é refeito com os dados atuais do cadastro."""
     termo = _travar(termo)
     motivo = ' '.join((motivo or '').split())
-    if termo.situacao != termo.ENVIADO:
+    # Já assinado pela instituição, só volta enquanto o aluno ainda não foi aprovado.
+    if termo.situacao != termo.ENVIADO and not aguarda_aprovacao(termo):
         raise ValidationError('Só um termo enviado pelo responsável pode ser devolvido.')
     if not 5 <= len(motivo) <= 500:
         raise ValidationError('Conte o motivo da devolução, com 5 a 500 caracteres.')
+    if termo.arquivo_final:
+        apagar_arquivos([termo.arquivo_final.name])
+        termo.arquivo_final, termo.hash_final, termo.conferido_em, termo.conferido_por = '', '', None, None
     termo.situacao, termo.motivo_devolucao, termo.devolvido_em = termo.DEVOLVIDO, motivo, timezone.now()
     if termo.aluno_id:
         aluno = termo.aluno

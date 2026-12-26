@@ -293,7 +293,39 @@ class AprovacaoTests(Base):
             self.assertFalse(arquivo.storage.exists(arquivo.name))
 
     def test_analise_mostra_o_termo(self):
-        self.assertContains(self.client.get(reverse('analisar_aluno_pendente', args=(self.pendente.pk,))), 'name="termo_final"')
+        self.assertContains(self.client.get(reverse('analisar_aluno_pendente', args=(self.pendente.pk,))), 'id="form-termo-final"')
+
+    def test_guarda_o_termo_na_analise_e_aprova_depois(self):
+        url = reverse('termo_detalhe', args=(self.termo.pk,))
+        resposta = self.client.post(url, {'arquivo': assinado(self.termo, quem=DUAS), 'conferido': 'on'}, headers=FETCH)
+        self.assertIn('ir', resposta.json())
+        self.termo.refresh_from_db()
+        self.assertEqual(self.termo.situacao, 'assinado')
+        analise = self.client.get(reverse('analisar_aluno_pendente', args=(self.pendente.pk,)))
+        self.assertContains(analise, 'data-situacao="assinado"')
+        self.assertNotContains(analise, 'id="form-termo-final"')
+        self.assertTrue(self.aprovar())
+
+    def test_termo_ja_assinado_volta_para_correcao_so_antes_da_aprovacao(self):
+        final = {'termo_final': assinado(self.termo, quem=DUAS), 'termo_conferido': 'on'}
+        regras.concluir(self.termo, assinado(self.termo, quem=DUAS), self.escola, True)
+        self.termo.refresh_from_db()
+        arquivo = self.termo.arquivo_final
+        with self.captureOnCommitCallbacks(execute=True):
+            regras.devolver(self.termo, 'O nome mudou no cadastro.')
+        self.termo.refresh_from_db()
+        self.assertEqual((self.termo.situacao, self.termo.hash_final, self.termo.conferido_por), ('devolvido', '', None))
+        self.assertFalse(arquivo.storage.exists(arquivo.name))
+        TermoConsentimento.objects.filter(pk=self.termo.pk).update(situacao='enviado')
+        self.assertTrue(self.aprovar(**final))
+        with self.assertRaises(ValidationError):
+            regras.devolver(self.termo, 'Tarde demais para devolver.')
+
+    def test_nao_assina_termo_diferente_do_cadastro(self):
+        Aluno.objects.filter(pk=self.pendente.pk).update(nome='Outro Nome')
+        self.termo.refresh_from_db()
+        with self.assertRaises(ValidationError):
+            regras.concluir(self.termo, assinado(self.termo, quem=DUAS), self.escola, True)
 
 
 class RevogacaoTests(Base):

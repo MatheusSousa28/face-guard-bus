@@ -21,9 +21,8 @@
             <button type="button" data-editar-aluno class="mt-3 inline-flex w-full justify-center rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Editar dados do aluno</button>
         </aside>
 
-        <form method="post" action="{% url 'aprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-custom-submit-validation="true" data-envio="Aprovando…" enctype="multipart/form-data" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-            {% csrf_token %}<input type="hidden" name="origem" value="analise">
-            <section class="mb-6 border-b border-gray-100 pb-6" aria-labelledby="termo-titulo">
+        <div class="space-y-5">
+            <section id="cartao-termo" data-situacao="{{ termo.situacao|default:'' }}" data-divergente="{{ divergencia|yesno:'1,' }}" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="termo-titulo">
                 <div class="flex flex-wrap items-center justify-between gap-2"><h2 id="termo-titulo" class="text-lg font-bold text-gray-900">Termo de consentimento</h2>{% if termo %}{% include 'alunos/_situacao_termo.html' %}{% endif %}</div>
                 {% if not termo %}
                 <p class="mt-3 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">Este cadastro não tem termo. Gere o termo para o responsável assinar.</p>
@@ -36,19 +35,29 @@
                     {% include 'alunos/_links_termo.html' %}
                     {% if termo.documento_vinculo %}<a href="{% url 'termo_arquivo' termo.pk 'vinculo' %}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-blue-700 hover:bg-blue-50"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-eye"/></svg>Tutela ou guarda</a>{% endif %}
                 </div>
-                {% if divergencia %}<p class="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert"><span data-divergencia>{{ divergencia }}</span> {% if termo.situacao == 'enviado' %}Devolva para correção.{% endif %}</p>{% endif %}
+                {% if divergencia %}<p class="mt-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800" role="alert"><span data-divergencia>{{ divergencia }}</span> {% if termo.situacao == 'enviado' or termo.situacao == 'assinado' %}Devolva para correção.{% endif %}</p>{% endif %}
                 {% if termo.situacao == 'enviado' %}
                 <div class="mt-3 rounded-xl bg-gray-50 p-3">{% include 'alunos/_leitura_termo.html' with da_instituicao=True %}</div>
                 {% if demonstracao %}<a href="{% url 'termo_arquivo' termo.pk 'exemplo' %}" data-baixar class="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-save"/></svg>Baixar com as duas assinaturas (demonstração)</a>{% endif %}
-                <div class="mt-4 space-y-4">
-                    {% include 'alunos/_campo_documento.html' with nome='termo_final' rotulo='Termo com as duas assinaturas' ajuda='Assine pela instituição o mesmo arquivo do responsável.' %}
-                    <label class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700"><input type="checkbox" name="termo_conferido" required data-no-validation-message class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500"><span>Conferi o nome, o CPF e a assinatura com um documento oficial com foto de quem assinou.</span></label>
-                    <button type="button" data-devolver class="text-sm font-semibold text-red-700 hover:underline">Devolver termo para correção</button>
-                </div>
+                {# Guardado sozinho, sem esperar a aprovação: dá para assinar agora e aprovar depois. #}
+                <form method="post" action="{% url 'termo_detalhe' termo.pk %}" enctype="multipart/form-data" id="form-termo-final" class="mt-4 space-y-4">
+                    {% csrf_token %}
+                    {% include 'alunos/_campo_documento.html' with nome='arquivo' rotulo='Termo com as duas assinaturas' ajuda='Assine pela instituição o mesmo arquivo do responsável.' %}
+                    <label class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700"><input type="checkbox" name="conferido" required data-no-validation-message class="mt-0.5 h-4 w-4 shrink-0 rounded text-blue-600 focus:ring-blue-500"><span>Conferi o nome, o CPF e a assinatura com um documento oficial com foto de quem assinou.</span></label>
+                    <div class="flex flex-col-reverse items-center gap-3 sm:flex-row sm:justify-between">
+                        <button type="button" data-devolver class="text-sm font-semibold text-red-700 hover:underline">Devolver termo para correção</button>
+                        <button type="submit" class="w-full rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">Guardar termo final</button>
+                    </div>
+                </form>
+                {% elif termo.situacao == 'assinado' %}
+                <p class="mt-3 rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-900">Termo guardado com as duas assinaturas. Você pode sair e aprovar o aluno depois.</p>
+                <button type="button" data-devolver class="mt-3 text-sm font-semibold text-red-700 hover:underline">Devolver termo para correção</button>
                 {% elif termo.situacao == 'devolvido' %}<p class="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"><strong>Aguardando o responsável.</strong> Motivo da devolução: {{ termo.motivo_devolucao }}</p>
                 {% elif termo.situacao == 'rascunho' %}<p class="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">O responsável ainda não enviou o termo assinado. Se ele assinou no papel, <a href="{% url 'termo_detalhe' termo.pk %}" class="font-semibold underline">envie o documento aqui</a>.</p>{% endif %}
                 {% endif %}
             </section>
+        <form method="post" action="{% url 'aprovar_cadastro' 'aluno' aluno.id %}?categoria=aluno" data-custom-submit-validation="true" data-envio="Aprovando…" class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+            {% csrf_token %}<input type="hidden" name="origem" value="analise">
             {% if opcoes.programacoes %}
                 {% include 'transporte/_montador_transporte.html' with modo='vinculo' turno_inicial=aluno.turno_estudo %}
             {% else %}
@@ -61,6 +70,7 @@
                 {% if opcoes.programacoes %}<button type="submit" data-aprovar disabled class="rounded-lg bg-green-600 px-6 py-2.5 font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">Aprovar aluno</button>{% endif %}
             </div>
         </form>
+        </div>
     </div>
 </div>
 
@@ -79,7 +89,7 @@
     </form>
 </dialog>
 {% if not termo %}<form id="gerar-termo" method="post" action="{% url 'termo_renovar' aluno.id %}" data-sem-aviso>{% csrf_token %}</form>{% endif %}
-{% if termo.situacao == 'enviado' %}{% include 'alunos/_devolver_termo.html' %}{% endif %}
+{% if termo.situacao == 'enviado' or termo.situacao == 'assinado' %}{% include 'alunos/_devolver_termo.html' %}{% endif %}
 <dialog id="reprovar" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="reprovar-titulo">
     <h2 id="reprovar-titulo" class="text-lg font-bold text-gray-900">Reprovar cadastro?</h2>
     <p class="mt-2 text-sm text-gray-600">O cadastro de {{ aluno.nome }} será removido do sistema, com o termo, o rosto e as fotos.</p>
@@ -125,18 +135,16 @@
     dialogo.querySelector('[data-fechar]').addEventListener('click', () => dialogo.close());
     // Aprovar só libera com turno, dias, ponto e linha resolvidos.
     const aprovar = document.querySelector('[data-aprovar]'), dica = document.querySelector('[data-pendencia]');
-    const situacaoTermo = '{{ termo.situacao|default:""|escapejs }}', divergente = {{ divergencia|yesno:'true,false' }};
     const pendenciaDoTermo = () => {
+        const {situacao: situacaoTermo, divergente} = document.getElementById('cartao-termo').dataset;
         if (!situacaoTermo) return 'Gere o termo de consentimento.';
         if (divergente) return 'O termo não confere com o cadastro.';
         if (situacaoTermo === 'assinado') return '';
         if (situacaoTermo !== 'enviado') return 'Aguarde o responsável enviar o termo assinado.';
-        const campos = aprovar.form.elements;
-        return !campos.termo_final.files.length ? 'Envie o termo com as duas assinaturas.'
-            : !campos.termo_conferido.checked ? 'Confirme a conferência do documento.' : '';
+        return 'Guarde o termo com as duas assinaturas.';
     };
     const devolucao = document.getElementById('devolver');
-    document.querySelector('[data-devolver]')?.addEventListener('click', () => devolucao.showModal());
+    document.addEventListener('click', event => { if (event.target.closest('[data-devolver]')) devolucao.showModal(); });
     devolucao?.querySelector('[data-fechar]').addEventListener('click', () => { devolucao.querySelector('form').reset(); devolucao.close(); });
     const atualizarBotao = () => {
         const pendente = pendenciaDoTermo() || window.montadorTransporte?.pendencia() || '';
@@ -149,6 +157,24 @@
         aprovar.form.addEventListener('change', atualizarBotao);
         atualizarBotao();
     }
+    // Guarda o termo sem recarregar: o transporte já montado nesta tela continua como está.
+    document.getElementById('form-termo-final')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const formTermo = event.target;
+        window.faceguardErroNoForm(formTermo, '');
+        const liberar = window.faceguardOcupar(formTermo.querySelector('[type="submit"]'), 'Conferindo o arquivo…');
+        try {
+            await window.faceguardEnviar(formTermo.action, new FormData(formTermo));
+        } catch (erro) { liberar(); window.faceguardErroNoForm(formTermo, erro.message); return; }
+        // Daqui em diante o termo já está salvo, mesmo que a atualização do cartão falhe.
+        formTermo.dispatchEvent(new Event('faceguard:salvo'));
+        try {
+            const pagina = new DOMParser().parseFromString(await (await fetch(location.href, {cache: 'no-store'})).text(), 'text/html');
+            document.getElementById('cartao-termo').replaceWith(document.adoptNode(pagina.getElementById('cartao-termo')));
+        } catch (_) { location.reload(); return; }
+        if (aprovar) atualizarBotao();
+        window.showActionToast?.('Termo assinado e guardado.', 'success');
+    });
 })();
 </script>
 {% endblock %}
