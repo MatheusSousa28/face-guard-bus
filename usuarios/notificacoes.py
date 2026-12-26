@@ -63,7 +63,7 @@ def rotulo_aguardando(usuario):
     if e_da_instituicao(usuario):
         return 'Aguardando ação'
     if e_motorista(usuario):
-        return 'Aguardando justificativa'
+        return 'Aguardando você'
     # Para a família, quem age é a escola: a pendência é uma verificação em andamento.
     return 'Em verificação'
 
@@ -406,18 +406,21 @@ def _avisos_de_saida(motorista, agora):
         aviso = saida - AVISO_ANTES_DA_SAIDA
         if agora < aviso:
             continue
-        pendente = viagem.status == Viagem.STATUS_PROGRAMADA
+        nao_iniciada = viagem.status == Viagem.STATUS_PROGRAMADA
+        # Depois do horário de chegada, deixa de cobrar: a viagem não aconteceu.
+        perdida = nao_iniciada and agora >= saida + timedelta(minutes=viagem.programacao.duracao_minutos)
+        pendente = nao_iniciada and not perdida
+        linha = f'{viagem.programacao.rota.nome}, ônibus {viagem.veiculo_efetivo.placa}.'
         yield {
             'chave': f'saida:{viagem.pk}:motorista:{motorista.usuario_id}',
             'destinatario_id': motorista.usuario_id,
             'categoria': 'viagens', 'nivel': 'importante',
-            'titulo': f'Sua viagem começa às {viagem.horario_saida:%H:%M}',
-            'mensagem': (
-                f'{viagem.programacao.rota.nome}, ônibus {viagem.veiculo_efetivo.placa}. '
-                'Fique pronto: o botão Iniciar rota aparece na tela inicial no horário da saída.'
+            'titulo': f'A viagem das {viagem.horario_saida:%H:%M} não foi iniciada' if perdida else f'Sua viagem começa às {viagem.horario_saida:%H:%M}',
+            'mensagem': f'{linha} O horário passou sem o início da viagem.' if perdida else (
+                f'{linha} Fique pronto: o botão Iniciar rota aparece na tela inicial no horário da saída.'
             ),
             'url': reverse('home'), 'requer_acao': pendente,
-            'criada_em': aviso, 'resolvida_em': None if pendente else saida, 'lida': False,
+            'criada_em': aviso, 'resolvida_em': None if nao_iniciada else saida, 'lida': False,
         }
 
 

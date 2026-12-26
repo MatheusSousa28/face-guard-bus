@@ -706,7 +706,7 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(tela.status_code, 200)
         self.assertContains(tela, 'value="ocorrencias"')
         self.assertNotContains(tela, 'value="cadastros"')
-        self.assertContains(tela, '<option value="aguardando">Aguardando justificativa</option>', html=True)
+        self.assertContains(tela, '<option value="aguardando">Aguardando você</option>', html=True)
         self.assertEqual(self.client.get(reverse('api_notificacoes')).status_code, 200)
         self.client.force_login(self.responsavel_usuario)
         tela = self.client.get(reverse('notificacoes'))

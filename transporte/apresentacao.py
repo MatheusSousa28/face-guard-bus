@@ -6,6 +6,7 @@ as contas da apresentação, informadas por variáveis de ambiente:
 - ``SIMULACAO_RESPONSAVEL``: um filho dessa conta viaja no ônibus do motorista da apresentação,
   que está sempre em viagem enquanto alguém usa o sistema; ele recebe avisos de ocorrências
   com o filho e de cadastro aprovado.
+- As duas juntas: um exemplo de cada situação do sistema (``transporte.apresentacao_exemplos``).
 - ``SIMULACAO_MOTORISTA``: tem ocorrências para justificar, justificativas já enviadas e uma
   viagem interrompida revisada pela instituição no histórico. A agenda dele fica livre: as linhas
   que a demonstração lhe dera passam a outro motorista fictício, e a simulação não dirige por ele.
@@ -29,6 +30,7 @@ from .models import (
     ConfiguracaoFrota, Localizacao, ProgramacaoTransporte, RotaPlanejada, Rota, Veiculo, Viagem,
     VinculoTransporte,
 )
+from . import apresentacao_exemplos
 from .services import programacao_em_conflito
 
 DOMINIO_DEMO = '@example.test'
@@ -380,19 +382,35 @@ def _garantir_ocorrencias(motorista, filho, agora):
     return criadas
 
 
-def _garantir_viagem_revisada(motorista, agora):
+def _com_filho_a_bordo(rota, filho):
+    """O filho já tinha embarcado e ainda não tinha descido na metade da viagem."""
+    corte = rota.inicio + (rota.fim - rota.inicio) / 2
+    momentos = dict(rota.eventos.filter(aluno=filho).values_list('tipo', 'data_hora'))
+    return 'embarque' in momentos and momentos['embarque'] <= corte < momentos.get('desembarque', rota.fim)
+
+
+def _garantir_viagem_revisada(motorista, agora, filho=None):
     """Uma viagem do motorista, dias atrás, perdeu o GPS e foi revisada pela instituição."""
-    if Rota.objects.filter(motorista=motorista, interrompida=True, interrompida_em__gte=agora - timedelta(days=18)).exists():
+    revisadas = Rota.objects.filter(
+        motorista=motorista, interrompida=True, resolvida_em__isnull=False,
+        interrompida_em__gte=agora - timedelta(days=18),
+    )
+    if revisadas.filter(eventos__aluno=filho).exists() if filho else revisadas.exists():
         return False
-    rota = _rotas_concluidas(motorista, agora - timedelta(days=8), agora - timedelta(days=3)).filter(
-        viagem__ocorrencias__isnull=True,
-    ).first()
+    candidatas = _rotas_concluidas(motorista, agora - timedelta(days=8), agora - timedelta(days=2)).filter(
+        viagem__ocorrencias__isnull=True, encerrada_automaticamente=False,
+    )
+    rota = next((item for item in candidatas if filho and _com_filho_a_bordo(item, filho)), None)
+    if not rota and not revisadas.exists():
+        rota = candidatas.first()
     instituicao = Instituicao.objects.select_related('usuario').first()
     if not rota or not instituicao:
         return False
     corte = rota.inicio + (rota.fim - rota.inicio) / 2
     resolvida = rota.fim + timedelta(minutes=14)
+    # Sem sinal, nada é registrado depois do corte: quem estava a bordo aparece assim para a família.
     Localizacao.objects.filter(rota=rota, timestamp__gt=corte).delete()
+    Evento.objects.filter(rota=rota, data_hora__gt=corte).delete()
     Rota.objects.filter(pk=rota.pk).update(
         interrompida=True, interrompida_em=corte + timedelta(minutes=15), fim=resolvida,
         resolvida_em=resolvida, resolvida_por=instituicao.usuario,
@@ -449,9 +467,14 @@ def garantir(agora=None):
     if motorista and responsavel:
         filho = _levar_filho_para_o_onibus(motorista, responsavel)
         feito['filho'] = filho.nome if filho else ''
+        programacoes = _programacoes(motorista)
+        feito['emprestadas'] = apresentacao_exemplos.emprestar_viagens(motorista, programacoes, agora)
+    if motorista:
+        feito['viagem_revisada'] = _garantir_viagem_revisada(motorista, agora, filho)
+    if motorista and responsavel:
+        feito.update(apresentacao_exemplos.completar(motorista, responsavel, programacoes, agora))
     if motorista:
         feito['ocorrencias'] = _garantir_ocorrencias(motorista, filho, agora)
-        feito['viagem_revisada'] = _garantir_viagem_revisada(motorista, agora)
     if responsavel:
         feito['aprovacao'] = _garantir_aprovacao_recente(responsavel, agora)
         feito['ocorrencia_familia'] = _garantir_ocorrencia_da_familia(responsavel, agora)

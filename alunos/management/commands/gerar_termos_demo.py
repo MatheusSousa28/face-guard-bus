@@ -14,6 +14,9 @@ from alunos.termo_pdf import gerar_termo
 from alunos.termos import VERSAO_TERMO, apagar_arquivos, divergencia
 from alunos.validators import idade_em
 from usuarios.models import DadosInstituicao
+from transporte.management.commands.povoar_cadastros_pendentes import (
+    FILHO_COM_TERMO_DEVOLVIDO, FILHOS_DA_APRESENTACAO, email_da_apresentacao,
+)
 from usuarios.views_instituicao import preparar_logo
 
 # CNPJ, telefone e endereços de e-mail de exemplo: não pertencem a ninguém de verdade.
@@ -63,7 +66,12 @@ class Command(BaseCommand):
         pendentes = 0
         for aluno in sem_termo:
             situacao = TermoConsentimento.ASSINADO
-            if not aluno.is_aprovado:
+            exemplo = aluno.nome.split()[0]
+            if (not aluno.is_aprovado and exemplo in dict(FILHOS_DA_APRESENTACAO)
+                    and aluno.responsavel.usuario.email.lower() == email_da_apresentacao()):
+                situacao = (TermoConsentimento.DEVOLVIDO if exemplo == FILHO_COM_TERMO_DEVOLVIDO
+                            else TermoConsentimento.ENVIADO)
+            elif not aluno.is_aprovado:
                 pendentes += 1
                 # Um em cada três fica devolvido, para mostrar a correção.
                 situacao = TermoConsentimento.DEVOLVIDO if pendentes % 3 == 0 else TermoConsentimento.ENVIADO

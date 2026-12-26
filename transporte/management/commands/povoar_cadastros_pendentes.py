@@ -1,11 +1,14 @@
 """Cria cadastros fictícios aguardando aprovação, para apresentar a aba de aprovações."""
 
+import os
 from datetime import date
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 
 from alunos.models import Aluno
 from transporte.pedidos import montar_opcoes
@@ -29,6 +32,16 @@ FAMILIAS = (
         ('Yasmin Bittencourt', date(2014, 6, 30)), ('Caetano Bittencourt', date(2016, 9, 18)),
     )),
 )
+
+
+# Filhos da conta de responsável da apresentação: o termo do primeiro volta para correção.
+FILHO_COM_TERMO_DEVOLVIDO = 'Lucas'
+FILHOS_DA_APRESENTACAO = ((FILHO_COM_TERMO_DEVOLVIDO, date(2016, 4, 12)), ('Sofia', date(2018, 10, 5)))
+
+
+def email_da_apresentacao():
+    email = os.environ.get('SIMULACAO_RESPONSAVEL', '').strip().lower()
+    return email if email.endswith('@example.test') else ''
 
 
 class Command(BaseCommand):
@@ -59,8 +72,28 @@ class Command(BaseCommand):
                     foto_perfil=self._foto(indice * 10 + posicao), termo_consentimento=True,
                 )
                 alunos += 1
+        alunos += self._filhos_da_apresentacao()
         self._preencher_pedidos()
         self.stdout.write(f'Criados {responsaveis} responsáveis e {alunos} alunos aguardando aprovação.')
+
+    def _filhos_da_apresentacao(self):
+        """Um cadastro com o termo devolvido e outro à espera da escola. Excluídos não voltam."""
+        email = email_da_apresentacao()
+        responsavel = Responsavel.objects.filter(usuario__email__iexact=email).first() if email else None
+        if not responsavel:
+            return 0
+        criados = 0
+        for indice, (nome, nascimento) in enumerate(FILHOS_DA_APRESENTACAO):
+            nome_completo = f'{nome} {responsavel.usuario.last_name}'.strip()
+            if Aluno.objects.filter(responsavel=responsavel, nome=nome_completo).exists():
+                continue
+            Aluno.objects.create(
+                responsavel=responsavel, nome=nome_completo, data_nascimento=nascimento,
+                foto_perfil=self._foto(90 + indice), termo_consentimento=True,
+                instituicao_notificacao_enviada_em=timezone.now(),
+            )
+            criados += 1
+        return criados
 
     @staticmethod
     def _preencher_pedidos():
@@ -81,8 +114,11 @@ class Command(BaseCommand):
         if not pedidos:
             return
         alunos = Aluno.objects.filter(
-            responsavel__usuario__email__startswith='aprovacao.', is_aprovado=False,
-            pedido_transporte__isnull=True,
+            Q(responsavel__usuario__email__startswith='aprovacao.')
+            | Q(responsavel__usuario__email__iexact=email_da_apresentacao() or '-', nome__regex=(
+                f"^({'|'.join(nome for nome, _ in FILHOS_DA_APRESENTACAO)}) "
+            )),
+            is_aprovado=False, deleted_at__isnull=True, pedido_transporte__isnull=True,
         ).order_by('pk')
         for indice, aluno in enumerate(alunos):
             turno, ponto = pedidos[indice % len(pedidos)]

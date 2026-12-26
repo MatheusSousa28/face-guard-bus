@@ -38,7 +38,7 @@ O servidor foi testado em duas versões: a de desenvolvimento (Python 3.13, Djan
 | Segurança | 10 | Todos passaram |
 | Layout e acessibilidade (celular, tablet e computador) | 30 | Todos passaram |
 | **Ponta a ponta, total** | **67** | **Todos passaram** |
-| **Servidor** | **371** | **Todos passaram, nas duas versões** |
+| **Servidor** | **373** | **Todos passaram, nas duas versões** |
 
 | Outras verificações | Resultado |
 | --- | --- |
@@ -128,4 +128,4 @@ Em um computador com 8 núcleos, a bateria levou menos de 4 minutos.
 
 ## 8. Texto curto para a defesa
 
-> A qualidade do sistema foi verificada por uma bateria automatizada e reproduzível, com 371 testes do servidor e 67 testes de ponta a ponta executados em um navegador real. Ela confere se todas as telas funcionam, percorre os fluxos do cadastro ao fim da viagem, simula tentativas de acesso indevido e avalia layout e acessibilidade em três tamanhos de tela. A bateria revelou falhas reais, como a falta de limite de tentativas no login e a aceitação de CPF inválido, que foram corrigidas. Na última execução, todos os testes passaram. A precisão do reconhecimento facial não foi medida e fica como trabalho futuro.
+> A qualidade do sistema foi verificada por uma bateria automatizada e reproduzível, com 373 testes do servidor e 67 testes de ponta a ponta executados em um navegador real. Ela confere se todas as telas funcionam, percorre os fluxos do cadastro ao fim da viagem, simula tentativas de acesso indevido e avalia layout e acessibilidade em três tamanhos de tela. A bateria revelou falhas reais, como a falta de limite de tentativas no login e a aceitação de CPF inválido, que foram corrigidas. Na última execução, todos os testes passaram. A precisão do reconhecimento facial não foi medida e fica como trabalho futuro.

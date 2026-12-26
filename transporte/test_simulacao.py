@@ -510,3 +510,60 @@ class ApresentacaoTests(TestCase):
         # Sem o celular por mais de três minutos, a simulação retoma a viagem.
         simulacao.avancar(self.agora + timedelta(minutes=4), responsavel_email='resp@example.test')
         self.assertGreater(rota.coordenadas.count(), antes)
+
+    def test_contas_ganham_um_exemplo_de_cada_situacao_e_nada_se_repete(self):
+        from django.urls import reverse
+        from transporte import apresentacao
+        from usuarios.models import Notificacao
+        guardar_desvios_de_teste()
+        # As linhas do filho já são de outro motorista há dias, e a simulação já fez o histórico delas.
+        self.agora = timezone.now().replace(hour=20, minute=0)
+        responsavel = Responsavel.objects.get(usuario__email='resp@example.test')
+        for conta in (self.motorista.usuario, responsavel.usuario):
+            Usuario.objects.filter(pk=conta.pk).update(ciencia_aviso_versao='1.0')
+        apresentacao.liberar_agenda(self.agora)
+        apresentacao._levar_filho_para_o_onibus(self.motorista, responsavel)
+        simulacao.gerar_historico(12, self.agora)
+        feito = apresentacao.garantir(self.agora)
+        self.assertGreater(feito['emprestadas'], 6)
+
+        minhas = OcorrenciaTransporte.objects.filter(viagem__motorista=self.motorista)
+        self.assertEqual(set(minhas.values_list('tipo', flat=True)), {tipo for tipo, _ in OcorrenciaTransporte.TIPOS})
+        fora = minhas.get(tipo=OcorrenciaTransporte.TIPO_ENCERRADA_FORA)
+        self.assertEqual(simulacao.completar_percursos(self.agora), 0)  # não "conserta" a encerrada longe
+        self.assertTrue(fora.justificativa)
+        suas = Rota.objects.filter(motorista=self.motorista)
+        self.assertTrue(suas.filter(encerrada_automaticamente=True).exists())
+        self.assertTrue(suas.filter(interrompida=True, resolvida_em__isnull=True, ativa=False).exists())
+
+        # O aviso de privacidade volta uma vez; confirmado, não volta.
+        self.assertEqual(feito['aviso_privacidade'], 2)
+        Usuario.objects.update(ciencia_aviso_versao='1.0')
+        total = OcorrenciaTransporte.objects.count()
+        segunda = apresentacao.garantir(self.agora)
+        self.assertEqual((segunda['aviso_privacidade'], segunda['situacoes'], segunda['mudancas']), (0, [], 0))
+        self.assertEqual(OcorrenciaTransporte.objects.count(), total)
+        self.assertEqual(segunda['emprestadas'], 0)
+
+        titulos = {}
+        for conta in (self.motorista.usuario, responsavel.usuario):
+            self.client.force_login(conta)
+            self.assertEqual(self.client.get(reverse('notificacoes')).status_code, 200)
+            self.assertEqual(self.client.get(reverse('home')).status_code, 200)
+            titulos[conta.email] = ' | '.join(Notificacao.objects.filter(destinatario=conta).values_list('titulo', flat=True))
+        for trecho in ('revisada pela instituição', 'encerrada pelo sistema', 'encerrada ao chegar', 'Viagem adiada'):
+            self.assertIn(trecho, titulos['mot0@example.test'])
+        for trecho in ('Desvio de rota com', 'a bordo', 'verificada pela escola', 'sem reserva', 'alterada', 'aprovado'):
+            self.assertIn(trecho, titulos['resp@example.test'])
+
+    def test_filhos_da_apresentacao_em_cadastro(self):
+        from django.core.management import call_command
+        from alunos.models import TermoConsentimento
+        from io import StringIO
+        for _ in range(2):
+            call_command('povoar_cadastros_pendentes', confirmar_dados_ficticios=True, stdout=StringIO())
+            call_command('gerar_termos_demo', confirmar_dados_ficticios=True, stdout=StringIO())
+        novos = Aluno.objects.filter(responsavel__usuario__email='resp@example.test', is_aprovado=False)
+        self.assertEqual(dict(novos.values_list('nome', 'termos__situacao')), {
+            'Lucas Demo': TermoConsentimento.DEVOLVIDO, 'Sofia Demo': TermoConsentimento.ENVIADO,
+        })

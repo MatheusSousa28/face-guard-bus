@@ -436,10 +436,11 @@ def _anomalias(sorteio, rota, viagem, programacao, vinculos, duracao):
         )
 
 
-def _embarque_sem_reserva(rota, viagem, paradas, momento, evitar=()):
+def _embarque_sem_reserva(rota, viagem, paradas, momento, evitar=(), so=None):
     """Um aluno com reserva em outra viagem do mesmo sentido embarca nesta, como a câmera registraria.
 
-    O aluno varia conforme a viagem, para não ser sempre o mesmo; ``evitar`` tira alunos já usados.
+    O aluno varia conforme a viagem, para não ser sempre o mesmo; ``evitar`` tira alunos já usados,
+    e ``so`` limita a escolha a certos alunos.
     """
     sentido = viagem.programacao.rota.sentido
     reservados = VinculoTransporte.objects.filter(
@@ -453,6 +454,8 @@ def _embarque_sem_reserva(rota, viagem, paradas, momento, evitar=()):
     ).exclude(programacao_id=viagem.programacao_id).exclude(aluno_id__in=reservados).exclude(
         aluno__in=Evento.objects.filter(rota=rota).values('aluno_id'),
     ).exclude(aluno_id__in=list(evitar)).select_related('aluno', 'ponto_embarque').order_by('pk').distinct()
+    if so is not None:
+        vinculo = vinculo.filter(aluno_id__in=list(so))
     candidatos = list(vinculo[:60])
     if not candidatos or not paradas:
         return None
@@ -620,6 +623,8 @@ def completar_percursos(agora=None):
     rotas = Rota.objects.filter(
         ativa=False, interrompida=False, viagem__status=Viagem.STATUS_CONCLUIDA,
         motorista__usuario__email__endswith='@example.test', inicio__isnull=False, fim__isnull=False,
+    ).exclude(  # estas terminaram longe do destino de propósito, com o motivo
+        viagem__ocorrencias__tipo=OcorrenciaTransporte.TIPO_ENCERRADA_FORA,
     ).annotate(
         latitude_final=Subquery(ultima.values('latitude')[:1]),
         longitude_final=Subquery(ultima.values('longitude')[:1]),
