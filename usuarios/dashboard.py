@@ -92,6 +92,10 @@ def contexto_dashboard_instituicao():
     }
 
 
+# O cartão de aluno aprovado sai do Início depois disso; a notificação segue no sininho.
+AVISO_DE_APROVACAO = timedelta(days=7)
+
+
 def contexto_dashboard_responsavel(responsavel):
     """Dados e eventos limitados aos alunos do responsável autenticado."""
     ultimo_evento = Evento.objects.filter(
@@ -116,6 +120,8 @@ def contexto_dashboard_responsavel(responsavel):
     alunos_aprovados_aviso = [
         aluno for aluno in alunos
         if aluno.is_aprovado and not aluno.responsavel_aprovacao_notificada
+        and aluno.responsavel_aprovacao_enviada_em
+        and aluno.responsavel_aprovacao_enviada_em >= timezone.now() - AVISO_DE_APROVACAO
     ]
     # Cadastros que esperam um passo da família: assinar, corrigir o termo ou capturar o rosto.
     termos_da_familia = [

@@ -564,6 +564,8 @@ def marcar_aviso_aprovacao_aluno_visto(request, aluno_id):
         is_aprovado=True,
         deleted_at__isnull=True,
     ).update(responsavel_aprovacao_notificada=True)
+    # O mesmo aviso no sininho também fica lido.
+    servico.marcar_lidas(list(servico.visiveis(request.user).filter(chave=f'aprovacao:{aluno_id}')))
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return JsonResponse({'ok': True})
     return redirect('home')

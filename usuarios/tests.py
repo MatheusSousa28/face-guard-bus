@@ -677,6 +677,21 @@ class FluxosCadastroTests(TestCase):
         self.assertRedirects(response, reverse('home'))
         aluno.refresh_from_db()
         self.assertTrue(aluno.responsavel_aprovacao_notificada)
+        self.assertTrue(Notificacao.objects.get(chave=f'aprovacao:{aluno.pk}').lida_em)
+        self.assertNotContains(self.client.get(reverse('home')), 'Boa notícia')
+
+    def test_aviso_de_aprovacao_sai_do_inicio_depois_de_sete_dias(self):
+        aluno = Aluno.objects.create(
+            nome='Aluno Aprovado', data_nascimento='2018-01-01', responsavel=self.responsavel,
+            foto_perfil='fotos/aluno-aprovado.png', is_aprovado=True, responsavel_aprovacao_notificada=False,
+        )
+        self.client.force_login(self.responsavel_usuario)
+        for dias, aparece in ((6, True), (8, False)):
+            Aluno.objects.filter(pk=aluno.pk).update(
+                responsavel_aprovacao_enviada_em=timezone.now() - timedelta(days=dias))
+            resposta = self.client.get(reverse('home'))
+            self.assertEqual('Boa notícia' in resposta.content.decode(), aparece, dias)
+        self.assertTrue(Notificacao.objects.filter(chave=f'aprovacao:{aluno.pk}', lida_em__isnull=True).exists())
 
     def test_motorista_e_responsavel_tem_notificacoes_com_os_tipos_de_cada_perfil(self):
         motorista_usuario = Usuario.objects.create_user(
