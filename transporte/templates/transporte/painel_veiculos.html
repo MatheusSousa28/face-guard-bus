@@ -26,7 +26,7 @@
     {% if veiculos %}
     <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start">
         <div class="relative min-w-0 flex-1">
-            <svg class="pointer-events-none absolute left-3 top-[11px] h-5 w-5 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+            <svg class="pointer-events-none absolute left-3 top-[11px] h-5 w-5 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
             <input id="busca-frota" type="search" maxlength="100" placeholder="Modelo, placa ou motorista" aria-label="Buscar veículo por modelo, placa ou motorista" class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3">
         </div>
         <p id="frota-encontrados" class="hidden text-sm text-gray-600 sm:pt-2.5" aria-live="polite"></p>
@@ -51,8 +51,8 @@
                     </div>
                     <p class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600">
                         <span>Placa <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></span>
-                        <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</span>
-                        <span class="inline-flex min-w-0 max-w-full items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{% for motorista in veiculo.motoristas_autorizados.all %}{{ motorista.usuario.get_full_name }}{% if not forloop.last %}, {% endif %}{% empty %}Sem motorista{% endfor %}</span></span>
+                        <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</span>
+                        <span class="inline-flex min-w-0 max-w-full items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{% for motorista in veiculo.motoristas_autorizados.all %}{{ motorista.usuario.get_full_name }}{% if not forloop.last %}, {% endif %}{% empty %}Sem motorista{% endfor %}</span></span>
                     </p>
                 </div>
                 <div data-acoes class="ml-auto flex shrink-0 items-center gap-2">
@@ -89,8 +89,8 @@
                     </div>
                     <p class="mt-1 text-sm text-gray-600">Placa <span class="font-mono font-bold text-gray-800">{{ veiculo.placa }}</span></p>
                     <div class="mt-4 space-y-1.5 text-sm text-gray-600">
-                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</p>
-                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg>{% with total=veiculo.motoristas_autorizados.all|length %}{{ total }} motorista{{ total|pluralize }} autorizado{{ total|pluralize }}{% endwith %}</p>
+                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-users"/></svg>{{ veiculo.capacidade }} lugares</p>
+                        <p class="flex items-center gap-2"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-user"/></svg>{% with total=veiculo.motoristas_autorizados.all|length %}{{ total }} motorista{{ total|pluralize }} autorizado{{ total|pluralize }}{% endwith %}</p>
                     </div>
                 </div>
                 <div data-acoes class="flex gap-2 border-t bg-gray-50 p-4">

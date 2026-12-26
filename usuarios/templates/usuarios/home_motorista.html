@@ -170,7 +170,7 @@
             <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden {% if forloop.first %}bg-blue-50{% else %}bg-slate-50/60{% endif %}">
                 <span class="font-bold {% if forloop.first %}text-blue-900{% else %}text-gray-900{% endif %}">{{ dia.nome }} <span class="font-normal text-gray-500">{{ dia.data|date:'d/m' }}</span></span>
                 <span class="flex items-center gap-2">
-                    <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-400{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
+                    <span class="text-xs font-semibold {% if dia.ativas %}text-gray-600{% else %}text-gray-500{% endif %}">{% if dia.ativas %}{{ dia.ativas }} viage{{ dia.ativas|pluralize:'m,ns' }}{% else %}Folga{% endif %}</span>
                     <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white text-gray-500 shadow-sm ring-1 ring-gray-200 transition group-data-[aberto=sim]:bg-blue-600 group-data-[aberto=sim]:text-white group-data-[aberto=sim]:ring-blue-600"><svg class="h-4 w-4 transition-transform duration-300 ease-out group-data-[aberto=sim]:rotate-180 motion-reduce:transition-none" aria-hidden="true"><use href="#i-chevron"/></svg></span>
                 </span>
             </summary>
@@ -180,7 +180,7 @@
                 {% for viagem in dia.visiveis %}
                 <li class="flex items-center gap-3 px-4 py-3 {% if viagem.status == 'cancelada' %}opacity-60{% endif %}">
                     <div class="w-14 shrink-0 text-center">
-                        <p class="font-display text-base font-bold leading-none {% if viagem.status == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</p>
+                        <p class="font-display text-base font-bold leading-none {% if viagem.status == 'cancelada' %}text-gray-500 line-through{% else %}text-gray-900{% endif %}">{{ viagem.horario_saida|time:'H:i' }}</p>
                         <p class="mt-1 text-[11px] text-gray-500">até {{ viagem.chegada|time:'H:i' }}</p>
                     </div>
                     <span class="h-9 w-1 shrink-0 rounded-full {% if viagem.programacao.rota.sentido == 'ida' %}bg-emerald-500{% else %}bg-violet-500{% endif %}" aria-hidden="true"></span>
@@ -199,7 +199,7 @@
             <a href="{% url 'escala_motoristas' %}" class="block border-t border-gray-100 px-4 py-2.5 text-center text-sm font-semibold text-blue-700 transition hover:bg-blue-50">Mais {{ dia.ocultas }} viage{{ dia.ocultas|pluralize:'m,ns' }} neste dia: ver escala completa</a>
             {% endif %}
             {% else %}
-            <p class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-500"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-leaf"/></svg>Sem viagens neste dia.</p>
+            <p class="flex items-center gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-500"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-leaf"/></svg>Sem viagens neste dia.</p>
             {% endif %}
             </div>
         </details>

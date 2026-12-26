@@ -22,7 +22,7 @@
             {% if rotas %}
             <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div class="relative min-w-0 flex-1">
-                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                     <input id="busca-trajeto" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar trajeto ou ponto" aria-label="Buscar trajeto" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
                 </div>
                 <div class="inline-flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1" role="group" aria-label="Filtrar por sentido">
@@ -105,7 +105,7 @@
             {% if veiculos %}
             <p id="disponibilidade" class="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" aria-live="polite"><svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"><use href="#i-info"/></svg><span data-texto>Escolha o horário, a duração e os dias para ver quem está livre.</span></p>
             <div class="relative mt-4">
-                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                 <input id="busca-onibus" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar modelo, placa ou motorista" aria-label="Buscar ônibus" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
             </div>
             <div id="lista-onibus" data-required-group role="radiogroup" aria-labelledby="titulo-onibus" class="mt-4 grid max-h-[22rem] grid-cols-1 gap-3 overflow-y-auto p-0.5 sm:grid-cols-2 lg:grid-cols-3">

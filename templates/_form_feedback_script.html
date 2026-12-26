@@ -457,7 +457,7 @@
             };
 
             const allowedCharactersMessage = kind => ({
-                name: 'Use apenas letras, espaços, hífen ou apóstrofo.',
+                name: 'Use apenas letras, espaços, hífen, ponto ou apóstrofo.',
                 cpf: 'Use somente números e a formatação de CPF.',
                 plate: 'Use somente letras, números e hífen.',
                 phone: 'Use somente números e símbolos de telefone.',
@@ -471,7 +471,7 @@
                 }
                 emojiPattern.lastIndex = 0;
                 const rules = {
-                    name: /^[\p{L}\p{M}\s'’\-]*$/u,
+                    name: /^[\p{L}\p{M}\s'’.\-]*$/u,
                     cpf: /^[\d.\-\s]*$/u,
                     plate: /^[\p{L}\p{N}\-\s]*$/u,
                     phone: /^[\d()+.\-\s]*$/u,
@@ -480,6 +480,12 @@
                     password: /^[^\p{Extended_Pictographic}\p{Emoji_Presentation}\u{1F1E6}-\u{1F1FF}]*$/u,
                 };
                 return (rules[kind] || rules.plain).test(value) ? '' : allowedCharactersMessage(kind);
+            };
+
+            const cpfValido = valor => {
+                const n = valor.replace(/\D/g, '');
+                if (n.length !== 11 || /^(\d)\1+$/.test(n)) return false;
+                return [9, 10].every(t => [...n.slice(0, t)].reduce((soma, d, i) => soma + d * (t + 1 - i), 0) * 10 % 11 % 10 === Number(n[t]));
             };
 
             const readableNativeError = control => {
@@ -609,8 +615,9 @@
                         else if (isoDate < (dateToIso(control.getAttribute('min')) || '')) message = `Informe uma data a partir de ${control.getAttribute('min').split('-').reverse().join('/')}.`;
                         else if (kind === 'date' && dateToIso(control.getAttribute('max')) && isoDate > control.getAttribute('max')) message = `Informe uma data até ${control.getAttribute('max').split('-').reverse().join('/')}.`;
                     }
-                    if (!message && kind === 'cpf' && value && value.replace(/\D/g, '').length !== 11) {
-                        message = 'Informe um CPF com exatamente 11 números.';
+                    // O CPF que a conta já tinha não é cobrado de novo, como no servidor.
+                    if (!message && kind === 'cpf' && value && value.replace(/\D/g, '') !== control.defaultValue.replace(/\D/g, '') && !cpfValido(value)) {
+                        message = 'Informe um CPF válido, com 11 números.';
                     }
                     if (!message && control.required && !value.trim() && control.type !== 'checkbox' && control.type !== 'radio') {
                         message = 'Este campo é obrigatório.';

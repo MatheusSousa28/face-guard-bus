@@ -8,9 +8,9 @@
             {% if ocorrencia.justificativa %}<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-bold text-green-800">Justificada</span>{% endif %}
         </div>
         <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-clock"/></svg>{{ ocorrencia.criada_em|date:'d/m H:i' }}</span>
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ veiculo.placa }}</span></span>
-            {% if ocorrencia.aluno %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-child"/></svg><span class="truncate">{{ ocorrencia.aluno.nome }}</span></span>{% endif %}
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-clock"/></svg>{{ ocorrencia.criada_em|date:'d/m H:i' }}</span>
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ veiculo.placa }}</span></span>
+            {% if ocorrencia.aluno %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-child"/></svg><span class="truncate">{{ ocorrencia.aluno.nome }}</span></span>{% endif %}
         </p>
     </div>
     <button type="button" data-abrir data-titulo="{{ ocorrencia.get_tipo_display }}" data-sub="{{ veiculo.placa }} · {{ ocorrencia.criada_em|date:'d/m/Y H:i' }}" title="Analisar" aria-label="Analisar ocorrência: {{ ocorrencia.get_tipo_display }}, {{ ocorrencia.criada_em|date:'d/m H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {% if pendente and not ocorrencia.instituicao_vista %}bg-green-600 text-white hover:bg-green-700{% else %}border border-blue-200 text-blue-700 hover:bg-blue-50{% endif %} transition"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-eye"/></svg></button>

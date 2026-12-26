@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.urls import reverse
 from transporte.pedidos import ler_pedido, montar_opcoes
+from usuarios.validacao import nome_valido
 
 
 def codificar_foto_aluno(arquivo):
@@ -120,8 +121,8 @@ def editar_aluno_responsavel(request, aluno_id):
         nome = request.POST.get('nome', '').strip()
         data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
         foto = request.FILES.get('foto_perfil')
-        if not 2 <= len(nome) <= 100 or data_nascimento is None:
-            messages.error(request, 'Informe nome (2 a 100 caracteres) e uma data de nascimento válida anterior a hoje.')
+        if not nome_valido(nome, maximo=100, atual=aluno.nome) or data_nascimento is None:
+            messages.error(request, 'Informe nome (2 a 100 letras) e uma data de nascimento válida anterior a hoje.')
         elif not foto and not aluno.foto_perfil:
             messages.error(request, 'A foto do aluno é obrigatória para identificação. Envie uma foto antes de salvar.')
         elif foto and erro_foto(foto):

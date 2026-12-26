@@ -15,10 +15,10 @@
             {% endfor %}
         </ul>
         {% else %}
-        <a href="{% if url_migrar %}{{ url_migrar }}?voltar={{ voltar_migrar|urlencode }}{% else %}{% url 'migrar_reservas_programacao' item.pk %}{% endif %}" {% if not url_migrar %}data-voltar {% endif %}class="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-amber-700"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-users"/></svg>Migrar reservas</a>
+        <a href="{% if url_migrar %}{{ url_migrar }}?voltar={{ voltar_migrar|urlencode }}{% else %}{% url 'migrar_reservas_programacao' item.pk %}{% endif %}" {% if not url_migrar %}data-voltar {% endif %}class="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-700 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-amber-800"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-users"/></svg>Migrar reservas</a>
         {% endif %}
     </div>
-    <button type="button" disabled class="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-400"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pause"/></svg>Desativar {{ tipo }}</button>
+    <button type="button" disabled class="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-500"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-pause"/></svg>Desativar {{ tipo }}</button>
     {% else %}
     <form method="post" action="{{ url }}" data-confirm-title="Desativar {{ tipo }}?" data-confirm-message="{% if item.viagens_futuras %}{{ item.viagens_futuras }} viage{{ item.viagens_futuras|pluralize:'m,ns' }} programada{{ item.viagens_futuras|pluralize }} a partir de hoje {{ item.viagens_futuras|pluralize:'será cancelada,serão canceladas' }}.{% else %}Não há viagens programadas a partir de hoje.{% endif %}{% if tipo == 'trajeto' %} As programações deste trajeto também serão desativadas.{% endif %}" class="space-y-2">
         {% csrf_token %}

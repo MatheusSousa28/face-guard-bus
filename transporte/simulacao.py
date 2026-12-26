@@ -11,7 +11,6 @@ import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
-from math import asin, cos, radians, sin, sqrt
 
 from django.db import connection, transaction
 from django.db.models import OuterRef, Q, Subquery
@@ -20,7 +19,7 @@ from django.utils import timezone
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte import apresentacao, turnos
-from transporte.desvios_demo import consultar_osrm, desvio_da_rota, tentou_ha_pouco
+from transporte.desvios_demo import _metros, consultar_osrm, desvio_da_rota, tentou_ha_pouco
 from transporte.models import (
     ConfiguracaoFrota, Localizacao, ParadaRota, ProgramacaoTransporte, Rota,
     RotaPlanejada, Veiculo, Viagem, VinculoTransporte,
@@ -96,12 +95,6 @@ def datas_livres():
 
 
 # Geometria -------------------------------------------------------------------
-
-def _metros(a, b):
-    lat1, lat2 = radians(a[0]), radians(b[0])
-    h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin(radians(b[1] - a[1]) / 2) ** 2
-    return 2 * 6371000 * asin(sqrt(h))
-
 
 def _comprimento(trajeto):
     return sum(_metros(a, b) for a, b in zip(trajeto, trajeto[1:]))

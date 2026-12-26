@@ -38,9 +38,7 @@ def preparar_logo(arquivo):
     if not arquivo.name.lower().endswith('.png') or arquivo.size > LIMITE_LOGO_BYTES:
         raise ValidationError(MENSAGEM_LOGO)
     try:
-        imagem = Image.open(arquivo)
-        if imagem.format != 'PNG':
-            raise ValidationError(MENSAGEM_LOGO)
+        imagem = Image.open(arquivo, formats=('PNG',))
         imagem.load()
         imagem = imagem.convert('RGBA')
         imagem.thumbnail((LADO_LOGO, LADO_LOGO), Image.LANCZOS)

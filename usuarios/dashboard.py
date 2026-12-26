@@ -389,6 +389,17 @@ def _concluida_para_a_familia(cartao):
         cartao['situacao_rotulo'] = 'Concluída'
 
 
+def _aluno_no_cartao(vinculo, horarios, estado):
+    """O aluno no cartão da viagem, igual no Início e na agenda."""
+    aluno = vinculo.aluno
+    return {
+        'id': aluno.pk, 'nome': aluno.nome, 'primeiro_nome': aluno.nome.split()[0], 'foto': aluno.foto_perfil,
+        'embarque': vinculo.ponto_embarque.nome, 'embarque_hora': horarios.get(vinculo.ponto_embarque_id),
+        'desembarque': vinculo.ponto_desembarque.nome, 'desembarque_hora': horarios.get(vinculo.ponto_desembarque_id),
+        'estado': estado[0], 'estado_rotulo': estado[1],
+    }
+
+
 def viagens_de_hoje_da_familia(responsavel, agora=None):
     """Viagens reservadas hoje para os filhos, na ordem do dia, com a situação de cada uma."""
     from transporte.models import Viagem, VinculoTransporte
@@ -496,17 +507,7 @@ def viagens_de_hoje_da_familia(responsavel, agora=None):
         else:
             estado = ('aguardando', 'Aguardando o ônibus')
         horarios = cartao['_horarios']
-        cartao['alunos'].append({
-            'nome': vinculo.aluno.nome,
-            'primeiro_nome': vinculo.aluno.nome.split()[0],
-            'foto': vinculo.aluno.foto_perfil,
-            'embarque': vinculo.ponto_embarque.nome,
-            'embarque_hora': horarios.get(vinculo.ponto_embarque_id),
-            'desembarque': vinculo.ponto_desembarque.nome,
-            'desembarque_hora': horarios.get(vinculo.ponto_desembarque_id),
-            'estado': estado[0],
-            'estado_rotulo': estado[1],
-        })
+        cartao['alunos'].append(_aluno_no_cartao(vinculo, horarios, estado))
     for cartao in cartoes.values():
         _concluida_para_a_familia(cartao)
     resultado = _ordem_para_a_familia(list(cartoes.values()))
@@ -636,18 +637,7 @@ def agenda_da_familia(responsavel, segunda, agora=None):
                 estado = ('ausente', 'Não embarcou')
             else:
                 estado = ('', '')
-            cartao['alunos'].append({
-                'id': vinculo.aluno_id,
-                'nome': vinculo.aluno.nome,
-                'primeiro_nome': vinculo.aluno.nome.split()[0],
-                'foto': vinculo.aluno.foto_perfil,
-                'embarque': vinculo.ponto_embarque.nome,
-                'embarque_hora': horarios.get(vinculo.ponto_embarque_id),
-                'desembarque': vinculo.ponto_desembarque.nome,
-                'desembarque_hora': horarios.get(vinculo.ponto_desembarque_id),
-                'estado': estado[0],
-                'estado_rotulo': estado[1],
-            })
+            cartao['alunos'].append(_aluno_no_cartao(vinculo, horarios, estado))
             if cartao['situacao'] != 'cancelada':
                 resumo_filhos[vinculo.aluno_id]['viagens'] += 1
                 resumo_filhos[vinculo.aluno_id]['dias'].add(dia)

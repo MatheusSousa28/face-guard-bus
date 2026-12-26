@@ -9,8 +9,6 @@ from collections import defaultdict
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.urls import reverse
-from django.utils import timezone
 
 from .models import ProgramacaoTransporte, RotaPlanejada, Veiculo, VinculoTransporte
 from .pedidos import MESMO_PONTO_METROS, distancia_metros

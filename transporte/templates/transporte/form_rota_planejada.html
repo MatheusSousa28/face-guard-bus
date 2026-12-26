@@ -42,7 +42,7 @@
                     <label class="flex cursor-pointer flex-col rounded-lg px-3 py-1.5 text-sm sm:flex-row sm:items-baseline sm:gap-1.5 text-slate-700 transition hover:bg-slate-100 has-[:checked]:bg-white has-[:checked]:text-blue-700 has-[:checked]:shadow has-[:checked]:ring-1 has-[:checked]:ring-blue-600 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500{% if bloqueado %} cursor-default{% endif %}">
                         <input type="radio" name="sentido" value="{{ valor }}" {% if valor == valores.sentido %}checked{% endif %} {% if bloqueado %}disabled{% endif %} class="sr-only">
                         <span class="font-bold">{{ rotulo }}</span>
-                        <span class="text-xs text-slate-500">{% if valor == 'ida' %}termina na instituição{% else %}começa na instituição{% endif %}</span>
+                        <span class="text-xs text-slate-600">{% if valor == 'ida' %}termina na instituição{% else %}começa na instituição{% endif %}</span>
                     </label>
                     {% endfor %}
                 </div>

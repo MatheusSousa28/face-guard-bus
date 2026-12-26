@@ -13,11 +13,8 @@ from django.db.models import Q
 from django.utils import timezone
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
-import re
 import base64
-import json
-import io
-import secrets
+import logging
 from django.core.paginator import Paginator, EmptyPage
 from datetime import datetime, timedelta
 from . import notificacoes as servico, privacidade as regras_privacidade
@@ -37,7 +34,7 @@ from transporte.services import (
     gerar_viagens_programadas, liberada_em, processar_rotas_sem_gps,
 )
 
-from monitoramento.models import Evento, OcorrenciaTransporte
+from monitoramento.models import OcorrenciaTransporte
 from .dashboard import (
     contexto_dashboard_responsavel,
     painel_instituicao,
@@ -45,11 +42,10 @@ from .dashboard import (
     data_por_extenso,
     tendencia_eventos_dashboard,
 )
-from PIL import Image, UnidentifiedImageError
+from . import tentativas
+from .validacao import MENSAGEM_SENHA, cpf_valido, erro_cpf, ler_cpf, nome_valido, senha_valida
 
-
-def _senha_valida(senha):
-    return bool(re.match(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$', senha or ''))
+registro = logging.getLogger(__name__)
 
 
 def login_view(request):
@@ -64,10 +60,15 @@ def login_view(request):
             conta = Usuario.objects.filter(username__iexact=email).first()
             email = conta.username if conta else email
 
+        if tentativas.bloqueado(email):
+            messages.error(request, tentativas.MENSAGEM)
+            return render(request, 'usuarios/login.html', status=429)
+
         #checando se email e senha batem com os do banco, a função autenticate ja faz o hash p comparação
         usuario = authenticate(request, username=email, password=senha)
 
         if usuario is not None:
+            tentativas.limpar(email)
             if usuario.is_aprovado or usuario.is_superuser:
                 auth_login(request, usuario) #inicia a sessão e cria o cookie de login
                 if regras_privacidade.precisa_confirmar(usuario):
@@ -79,6 +80,7 @@ def login_view(request):
                 messages.warning(request, 'Sua conta ainda aguarda aprovação da instituição.', extra_tags='pending')
         else:
             #senha ou email errados
+            tentativas.registrar_erro(email)
             messages.error(request, 'Email ou senha incorretos.')
 
     #se a requisição for GET (o usuário apenas digitou o site no navegador), mostra a tela vazia
@@ -109,24 +111,22 @@ def editar_perfil(request):
         nome = request.POST.get('first_name', '').strip()
         sobrenome = request.POST.get('last_name', '').strip()
         email = request.POST.get('email', '').strip().lower()
-        cpf = re.sub(r'\D', '', request.POST.get('cpf', ''))
+        cpf = ler_cpf(request.POST.get('cpf', ''))
         foto = request.FILES.get('foto_perfil')
         remover_foto = request.POST.get('remover_foto') == '1'
         cor_avatar = request.POST.get('cor_avatar', getattr(perfil, 'cor_avatar', '#334155'))
 
-        if not 2 <= len(nome) <= 150 or not 2 <= len(sobrenome) <= 150:
-            messages.error(request, 'Nome e sobrenome devem ter entre 2 e 150 caracteres.')
+        if not nome_valido(nome, atual=usuario.first_name) or not nome_valido(sobrenome, atual=usuario.last_name):
+            messages.error(request, 'Nome e sobrenome devem ter de 2 a 150 caracteres, só com letras.')
         else:
             try:
                 validate_email(email)
             except ValidationError:
                 messages.error(request, 'Digite um formato de e-mail válido.')
             else:
-                cpf_duplicado = perfil and hasattr(perfil, 'cpf') and (
-                    len(cpf) != 11 or perfil.__class__.objects.filter(cpf=cpf).exclude(pk=perfil.pk).exists()
-                )
-                if cpf_duplicado:
-                    messages.error(request, 'O CPF deve conter 11 números e não pode estar em uso por outra conta.')
+                problema_cpf = erro_cpf(cpf, perfil.__class__, perfil) if hasattr(perfil, 'cpf') else None
+                if problema_cpf:
+                    messages.error(request, problema_cpf)
                 elif Usuario.objects.filter(email=email).exclude(pk=usuario.pk).exists():
                     messages.error(request, 'Este e-mail já está cadastrado.')
                 elif foto and erro_foto(foto):
@@ -182,8 +182,8 @@ def alterar_senha_propria(request):
         return JsonResponse({'erro': 'A senha atual está incorreta.'}, status=400)
     if nova_senha != confirmar_senha:
         return JsonResponse({'erro': 'As senhas novas não coincidem.'}, status=400)
-    if not _senha_valida(nova_senha) or len(nova_senha) > 128:
-        return JsonResponse({'erro': 'A nova senha deve ter no mínimo 8 caracteres, letras maiúsculas e minúsculas, número e símbolo.'}, status=400)
+    if not senha_valida(nova_senha):
+        return JsonResponse({'erro': MENSAGEM_SENHA}, status=400)
     request.user.set_password(nova_senha)
     request.user.save(update_fields=['password'])
     update_session_auth_hash(request, request.user)
@@ -339,20 +339,20 @@ def cadastro_responsavel(request):
         cor_avatar = request.POST.get('cor_avatar', '#1d4ed8')
 
 
-        if len(nome) < 2 or len(nome) > 50:
-            messages.error(request, 'O nome deve ter entre 2 e 50 caracteres.')
+        if not nome_valido(nome, maximo=50):
+            messages.error(request, 'O nome deve ter de 2 a 50 caracteres, só com letras.')
             return render(request, 'usuarios/cadastro.html')
             
-        if len(sobrenome) < 2 or len(sobrenome) > 100:
-            messages.error(request, 'O sobrenome deve ter entre 2 e 100 caracteres.')
+        if not nome_valido(sobrenome, maximo=100):
+            messages.error(request, 'O sobrenome deve ter de 2 a 100 caracteres, só com letras.')
             return render(request, 'usuarios/cadastro.html')
 
         if senha != confirmar_senha:
             messages.error(request, 'As senhas não coincidem.')
             return render(request, 'usuarios/cadastro.html')
 
-        if not _senha_valida(senha) or len(senha) > 128:
-            messages.error(request, 'A senha deve ter de 8 a 128 caracteres, com letras maiúsculas e minúsculas, número e símbolo.')
+        if not senha_valida(senha):
+            messages.error(request, MENSAGEM_SENHA)
             return render(request, 'usuarios/cadastro.html')
 
         try:
@@ -362,9 +362,9 @@ def cadastro_responsavel(request):
             return render(request, 'usuarios/cadastro.html')
 
         #tirando traços e pontos caso o usuario tenha digitado
-        cpf_limpo = re.sub(r'[^0-9]', '', cpf)
-        if len(cpf_limpo) != 11:
-            messages.error(request, 'O CPF deve conter exatamente 11 números.')
+        cpf_limpo = ler_cpf(cpf)
+        if not cpf_valido(cpf_limpo):
+            messages.error(request, 'Informe um CPF válido, com 11 números.')
             return render(request, 'usuarios/cadastro.html')
 
         #verifica se o e-mail ou CPF já existem no banco
@@ -489,7 +489,7 @@ def editar_aluno_pendente_instituicao(request, aluno_id):
     data_nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
     # Da tela de análise a edição é feita num pop-up, sem recarregar e sem perder o que foi montado.
     em_json = 'application/json' in request.headers.get('Accept', '')
-    if not 2 <= len(nome) <= 100 or data_nascimento is None:
+    if not nome_valido(nome, maximo=100, atual=aluno.nome) or data_nascimento is None:
         erro = 'Informe um nome válido e uma data de nascimento anterior a hoje.'
         if em_json:
             return JsonResponse({'erro': erro}, status=400)
@@ -537,18 +537,6 @@ def marcar_notificacao_aluno_vista(request, aluno_id):
         Aluno, pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
     )
     Aluno.objects.filter(pk=aluno.pk).update(instituicao_notificacao_vista=True)
-    return JsonResponse({'ok': True})
-
-
-@login_required(login_url='login')
-def marcar_notificacoes_alunos_vistas(request):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
-    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
-    Aluno.objects.filter(
-        is_aprovado=False, instituicao_notificacao_vista=False, deleted_at__isnull=True,
-    ).update(instituicao_notificacao_vista=True)
     return JsonResponse({'ok': True})
 
 
@@ -603,6 +591,14 @@ def _vincular_transporte(aluno, turno_estudo, vinculos_json):
 FORA_DA_FILA = 'Este cadastro não está mais na fila: já foi aprovado, recusado ou cancelado pelo responsável.'
 
 
+def _painel_da_categoria(request, tipo):
+    """Volta para a aba de onde o cadastro foi aberto."""
+    categoria = request.GET.get('categoria')
+    if categoria not in {'aluno', 'responsavel'}:
+        categoria = 'aluno' if tipo == 'aluno' else 'responsavel'
+    return f"{reverse('painel_aprovacoes')}?categoria={categoria}"
+
+
 def _erro_de_vinculo(erro):
     if isinstance(erro, ValidationError):
         return ' '.join(erro.messages)
@@ -618,10 +614,7 @@ def aprovar_cadastro(request, tipo, obj_id):
         return HttpResponseNotAllowed(['POST'])
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
-    categoria = request.GET.get('categoria')
-    if categoria not in {'aluno', 'responsavel'}:
-        categoria = 'aluno' if tipo == 'aluno' else 'responsavel'
-    url_painel = f"{reverse('painel_aprovacoes')}?categoria={categoria}"
+    url_painel = _painel_da_categoria(request, tipo)
 
     modelos = {'responsavel': Responsavel, 'motorista': Motorista, 'aluno': Aluno}
     model = modelos.get(tipo)
@@ -645,16 +638,16 @@ def aprovar_cadastro(request, tipo, obj_id):
             nome = request.POST.get('first_name', '').strip()
             sobrenome = request.POST.get('last_name', '').strip()
             email = request.POST.get('email', '').strip().lower()
-            cpf = re.sub(r'\D', '', request.POST.get('cpf', ''))
+            cpf = ler_cpf(request.POST.get('cpf', ''))
             try:
                 validate_email(email)
             except ValidationError:
                 messages.error(request, 'Informe um e-mail válido. O cadastro não foi aprovado.')
                 return redirect(url_painel)
-            if (not nome or not sobrenome or len(nome) > 150 or len(sobrenome) > 150
-                    or len(cpf) != 11
-                    or Usuario.objects.filter(email=email).exclude(pk=obj.usuario_id).exists()
-                    or model.objects.filter(cpf=cpf).exclude(pk=obj.pk).exists()):
+            if (not nome_valido(nome, atual=obj.usuario.first_name)
+                    or not nome_valido(sobrenome, atual=obj.usuario.last_name)
+                    or erro_cpf(cpf, model, obj)
+                    or Usuario.objects.filter(email=email).exclude(pk=obj.usuario_id).exists()):
                 messages.error(request, 'Confira nome, sobrenome, e-mail e CPF. O e-mail e o CPF devem ser únicos. O cadastro não foi aprovado.')
                 return redirect(url_painel)
             with transaction.atomic():
@@ -699,10 +692,7 @@ def reprovar_cadastro(request, tipo, obj_id):
         return HttpResponseNotAllowed(['POST'])
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
-    categoria = request.GET.get('categoria')
-    if categoria not in {'aluno', 'responsavel'}:
-        categoria = 'aluno' if tipo == 'aluno' else 'responsavel'
-    url_painel = f"{reverse('painel_aprovacoes')}?categoria={categoria}"
+    url_painel = _painel_da_categoria(request, tipo)
 
     if tipo == 'responsavel':
         # Só cadastro pendente é reprovado: apagar uma conta em uso levaria junto os alunos.
@@ -721,7 +711,7 @@ def reprovar_cadastro(request, tipo, obj_id):
     else:
         return redirect(url_painel)
 
-    messages.error(request, f"Cadastro rejeitado e removido do sistema.")
+    messages.error(request, "Cadastro rejeitado e removido do sistema.")
     return redirect(url_painel)
 
 @login_required(login_url='login')
@@ -949,7 +939,7 @@ def api_usuarios(request, tipo, obj_id=None):
                         return JsonResponse({'erro': 'Conclua o termo de consentimento assinado antes de cadastrar o aluno.'}, status=400)
                     # Nome, nascimento e responsável vêm do termo assinado, nunca do formulário.
                     nome_aluno, data_nascimento = termo.aluno_nome, termo.aluno_nascimento
-                if len(nome_aluno) < 2 or len(nome_aluno) > 100 or data_nascimento is None:
+                if not nome_valido(nome_aluno, maximo=100, atual=nome_aluno if criando else item.nome) or data_nascimento is None:
                     return JsonResponse({'erro': 'Informe nome válido e uma data de nascimento válida anterior a hoje.'}, status=400)
                 if criando:
                     if not foto or not data.get('foto_base64'):
@@ -996,8 +986,10 @@ def api_usuarios(request, tipo, obj_id=None):
                         return JsonResponse({'erro': _erro_de_vinculo(erro)}, status=400)
             else:
                 email = data.get('email', '').strip().lower()
-                if not nome or not sobrenome or len(nome) > 150 or len(sobrenome) > 150:
-                    return JsonResponse({'erro': 'Informe nome e sobrenome (até 150 caracteres).'}, status=400)
+                atual = None if criando else item.usuario
+                if (not nome_valido(nome, atual=atual and atual.first_name)
+                        or not nome_valido(sobrenome, atual=atual and atual.last_name)):
+                    return JsonResponse({'erro': 'Informe nome e sobrenome de 2 a 150 caracteres, só com letras.'}, status=400)
                 try:
                     validate_email(email)
                 except ValidationError:
@@ -1006,15 +998,15 @@ def api_usuarios(request, tipo, obj_id=None):
                     return JsonResponse({'erro': 'A foto de perfil é obrigatória para responsáveis.'}, status=400)
                 cpf = ''
                 if tipo != 'instituicao':
-                    cpf = re.sub(r'\D', '', data.get('cpf', ''))
-                    if len(cpf) != 11 or model.objects.filter(cpf=cpf).exclude(pk=None if criando else item.pk).exists():
-                        return JsonResponse({'erro': 'CPF inválido ou já cadastrado.'}, status=400)
-                usuario_atual = None if criando else item.usuario
-                if Usuario.objects.filter(email=email).exclude(pk=None if criando else usuario_atual.pk).exists():
+                    cpf = ler_cpf(data.get('cpf', ''))
+                    problema_cpf = erro_cpf(cpf, model, None if criando else item)
+                    if problema_cpf:
+                        return JsonResponse({'erro': problema_cpf}, status=400)
+                if Usuario.objects.filter(email=email).exclude(pk=None if criando else atual.pk).exists():
                     return JsonResponse({'erro': 'Este e-mail já está cadastrado.'}, status=400)
                 if criando:
                     senha = data.get('senha', '')
-                    if not _senha_valida(senha):
+                    if not senha_valida(senha):
                         return JsonResponse({'erro': 'A senha não atende aos requisitos.'}, status=400)
                     usuario = Usuario.objects.create_user(username=email, email=email, password=senha,
                         first_name=nome, last_name=sobrenome, is_aprovado=True)
@@ -1045,6 +1037,7 @@ def api_usuarios(request, tipo, obj_id=None):
     except Exception as exc:
         if str(exc) and exc.__class__.__name__ in {'IntegrityError', 'ValidationError'}:
             return JsonResponse({'erro': 'Não foi possível salvar. Verifique se e-mail e CPF são únicos.'}, status=400)
+        registro.exception('Falha ao salvar um cadastro pela tela de usuários')
         return JsonResponse({'erro': 'Não foi possível salvar os dados. Tente novamente.'}, status=400)
 
 
@@ -1111,7 +1104,7 @@ def api_redefinir_senha_usuario(request, tipo, obj_id):
     confirmar_senha = request.POST.get('confirmar_senha', '')
     if senha != confirmar_senha:
         return JsonResponse({'erro': 'As senhas não coincidem.'}, status=400)
-    if not _senha_valida(senha):
+    if not senha_valida(senha):
         return JsonResponse({'erro': 'A senha deve ter ao menos 8 caracteres, letras maiúsculas e minúsculas, número e símbolo.'}, status=400)
     usuario.set_password(senha)
     usuario.save(update_fields=['password'])

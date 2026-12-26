@@ -1,0 +1,25 @@
+{
+  "name": "faceguard-bus-testes",
+  "private": true,
+  "type": "module",
+  "description": "Testes de ponta a ponta do FaceGuard Bus",
+  "scripts": {
+    "preparar": "playwright install chromium",
+    "sanidade": "playwright test --project=sanidade",
+    "funcional": "playwright test --project=funcional",
+    "seguranca": "playwright test --project=seguranca",
+    "layout": "playwright test --project=celular --project=tablet --project=computador",
+    "e2e": "playwright test",
+    "servidor": "node executar.ts servidor",
+    "tudo": "node executar.ts tudo",
+    "tipos": "tsc --noEmit",
+    "relatorio": "playwright show-report resultados/html"
+  },
+  "overrides": { "playwright-core": "1.66.0" },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

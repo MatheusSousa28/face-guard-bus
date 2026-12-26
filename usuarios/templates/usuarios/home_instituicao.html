@@ -228,7 +228,7 @@
         const larguraBarra = pontos.length > 14 ? 'max-w-[10px]' : 'max-w-[22px]';
         caixa.innerHTML = `<div class="mb-3">${legenda(SERIES_MOVIMENTO.map(([, nome, cor]) => [cor, nome]))}</div>
             <div class="relative flex h-56 pl-9">
-                <div class="pointer-events-none absolute inset-y-0 left-0 right-0 flex flex-col justify-between pb-6" aria-hidden="true">${ticks.map(t => `<div class="flex items-center gap-2"><span class="w-7 text-right text-[10px] text-gray-400">${numero(t)}</span><span class="h-px flex-1 ${t ? 'bg-[var(--grade)]' : 'bg-gray-300'}"></span></div>`).join('')}</div>
+                <div class="pointer-events-none absolute inset-y-0 left-0 right-0 flex flex-col justify-between pb-6" aria-hidden="true">${ticks.map(t => `<div class="flex items-center gap-2"><span class="w-7 text-right text-[10px] text-gray-500">${numero(t)}</span><span class="h-px flex-1 ${t ? 'bg-[var(--grade)]' : 'bg-gray-300'}"></span></div>`).join('')}</div>
                 <div class="grafico-colunas relative flex flex-1 items-stretch" role="list" aria-label="Embarques e desembarques">
                 ${pontos.map((p, i) => `<div data-ponto="${i}" role="listitem" tabindex="0" aria-label="${safe(p.titulo)}: ${p.embarques} embarques, ${p.desembarques} desembarques" class="flex min-w-0 flex-1 flex-col rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
                     <div data-ancora class="flex flex-1 items-end justify-center gap-[2px] px-[2px]">${SERIES_MOVIMENTO.map(([chave, , cor]) => `<span class="barra w-full ${larguraBarra} rounded-t" style="height:${p[chave] ? Math.max(2, (p[chave] / max) * 100) : 0}%;background:${cor}"></span>`).join('')}</div>

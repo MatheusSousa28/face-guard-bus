@@ -20,7 +20,6 @@ urlpatterns = [
     path('painel/aprovacoes/<str:tipo>/<int:obj_id>/editar/', views.editar_cadastro_pendente, name='editar_cadastro_pendente'),
     path('painel/aluno/<int:aluno_id>/editar-pendente/', views.editar_aluno_pendente_instituicao, name='editar_aluno_pendente_instituicao'),
     path('painel/notificacoes/aluno/<int:aluno_id>/vista/', views.marcar_notificacao_aluno_vista, name='marcar_notificacao_aluno_vista'),
-    path('painel/notificacoes/alunos-vistas/', views.marcar_notificacoes_alunos_vistas, name='marcar_notificacoes_alunos_vistas'),
     path('painel/aprovar/<str:tipo>/<int:obj_id>/', views.aprovar_cadastro, name='aprovar_cadastro'),
     path('notificacoes/', views.tela_notificacoes, name='notificacoes'),
     path('notificacoes/api/', views.api_notificacoes, name='api_notificacoes'),

@@ -24,9 +24,9 @@
         </ul>
         </div>
         <footer class="flex items-center justify-between gap-3 border-t bg-gray-50 px-5 py-4 text-sm">
-            {% if pagina.has_previous %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.previous_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Anterior</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Anterior</span>{% endif %}
+            {% if pagina.has_previous %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.previous_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Anterior</a>{% else %}<span aria-disabled="true" class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Anterior</span>{% endif %}
             <span class="text-gray-600">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-            {% if pagina.has_next %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.next_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Próxima</a>{% else %}<span class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Próxima</span>{% endif %}
+            {% if pagina.has_next %}<a href="?q={{ busca|urlencode }}&amp;situacao={{ filtro }}&amp;page={{ pagina.next_page_number }}" class="rounded-lg border bg-white px-4 py-2 font-semibold hover:bg-gray-50">Próxima</a>{% else %}<span aria-disabled="true" class="rounded-lg border bg-white px-4 py-2 font-semibold opacity-40">Próxima</span>{% endif %}
         </footer>
     </section>
 </div>

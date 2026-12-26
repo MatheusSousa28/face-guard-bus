@@ -1,5 +1,5 @@
 {% with rota=programacao.rota %}
-<li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5{% if not programacao.ativa %} opacity-70{% endif %}">
+<li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5{% if not programacao.ativa %} grayscale{% endif %}">
     <span class="flex h-14 w-16 shrink-0 flex-col items-center justify-center rounded-xl {% if programacao.ativa %}bg-blue-50 text-blue-800{% else %}bg-gray-100 text-gray-500{% endif %}">
         <span class="text-base font-bold leading-tight">{{ programacao.horario_saida|time:'H:i' }}</span>
         <span class="text-[11px] font-semibold leading-tight opacity-80">{{ programacao.duracao_minutos }} min</span>
@@ -11,9 +11,9 @@
             {% if not programacao.ativa %}<span class="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-bold text-gray-700">Inativa</span>{% endif %}
         </div>
         <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-calendar"/></svg>{{ programacao.dias_resumo }}</span>
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ programacao.veiculo.placa }}</span></span>
-            <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ programacao.motorista.usuario.get_full_name }}</span></span>
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-calendar"/></svg>{{ programacao.dias_resumo }}</span>
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold text-gray-700">{{ programacao.veiculo.placa }}</span></span>
+            <span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ programacao.motorista.usuario.get_full_name }}</span></span>
         </p>
     </div>
     <a href="{% url 'editar_programacao' programacao.pk %}" data-voltar title="Editar programação" aria-label="Editar programação {{ rota.nome }} das {{ programacao.horario_saida|time:'H:i' }}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-700 transition hover:bg-blue-50"><svg class="h-5 w-5" aria-hidden="true"><use href="#i-edit"/></svg></a>

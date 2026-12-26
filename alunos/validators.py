@@ -2,7 +2,8 @@ import os
 from datetime import datetime
 
 from django.utils import timezone
-from PIL import Image, UnidentifiedImageError
+
+from core.imagens import formato_da_imagem
 
 
 def ler_data(valor):
@@ -45,12 +46,7 @@ def erro_documento(arquivo):
             return None if b'%PDF-' in inicio and b'%%EOF' in arquivo.read() else 'O PDF está incompleto ou corrompido.'
         if extensao not in FORMATOS_TERMO:
             return MENSAGEM_TERMO
-        imagem = Image.open(arquivo)
-        formato = imagem.format
-        imagem.verify()
-        return None if formato == FORMATOS_TERMO[extensao] else MENSAGEM_TERMO
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, SyntaxError):
-        return MENSAGEM_TERMO
+        return None if formato_da_imagem(arquivo) == FORMATOS_TERMO[extensao] else MENSAGEM_TERMO
     finally:
         arquivo.seek(0)
 

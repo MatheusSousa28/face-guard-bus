@@ -21,7 +21,7 @@
             {% if programacoes_ativas %}
             <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div class="relative min-w-0 flex-1">
-                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                     <input id="busca-programacao" type="text" inputmode="search" autocomplete="off" maxlength="100" data-no-counter="true" placeholder="Buscar trajeto, ônibus ou motorista" aria-label="Buscar programação" class="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3">
                 </div>
                 <div class="inline-flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1" role="group" aria-label="Filtrar por sentido">
@@ -43,9 +43,9 @@
                         </span>
                         {% if item.inicio_trajeto %}<span class="mt-0.5 block truncate text-xs text-gray-500">De {{ item.inicio_trajeto }}{% if item.fim_trajeto %} até {{ item.fim_trajeto }}{% endif %}</span>{% endif %}
                         <span class="mt-2 grid gap-1 text-sm text-gray-700">
-                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold">{{ item.veiculo.placa }}</span><span class="truncate text-gray-500">{{ item.veiculo.modelo }} · {{ item.veiculo.capacidade }} lugares</span></span>
-                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ item.motorista.usuario.get_full_name }}</span></span>
-                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-clock"/></svg><span class="truncate">{{ item.get_turno_display }} · {{ item.duracao_minutos }} min</span></span>
+                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-bus"/></svg><span class="font-mono font-semibold">{{ item.veiculo.placa }}</span><span class="truncate text-gray-500">{{ item.veiculo.modelo }} · {{ item.veiculo.capacidade }} lugares</span></span>
+                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-user"/></svg><span class="truncate">{{ item.motorista.usuario.get_full_name }}</span></span>
+                            <span class="flex min-w-0 items-center gap-1.5"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-clock"/></svg><span class="truncate">{{ item.get_turno_display }} · {{ item.duracao_minutos }} min</span></span>
                         </span>
                         <span class="mt-2 flex flex-wrap gap-1" aria-label="Dias da programação">{% for dia in item.dias_curtos %}<span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">{{ dia }}</span>{% endfor %}</span>
                     </span>

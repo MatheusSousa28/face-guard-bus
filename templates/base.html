@@ -88,7 +88,7 @@
         .leaflet-container { isolation:isolate; }
         /* Abas padrão do sistema: alinhadas à esquerda, sublinhadas em azul na escolhida. */
         .abas-linha { display:flex; align-items:flex-end; gap:.25rem; overflow-x:auto; overflow-y:hidden; border-bottom:1px solid #e5e7eb; }
-        .aba-sublinhada { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; padding:.625rem .75rem; font-size:.875rem; font-weight:600; color:#6b7280; transition:color .15s, border-color .15s; }
+        .aba-sublinhada { display:inline-flex; align-items:center; gap:.5rem; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; padding:.625rem .75rem; font-size:.875rem; font-weight:600; color:#5f6673; transition:color .15s, border-color .15s; }
         @media (min-width:640px) { .aba-sublinhada { padding-left:1rem; padding-right:1rem; } }
         .aba-sublinhada:hover { color:#1f2937; border-bottom-color:#d1d5db; }
         .aba-sublinhada:is([aria-selected="true"], [aria-current="page"]) { border-bottom-color:#1d4ed8; color:#1e40af; }
@@ -131,6 +131,8 @@
         tailwind.config = {
             theme: {
                 extend: {
+                    // O cinza dos textos de apoio, um pouco mais escuro que o padrão: legível também sobre o fundo azulado.
+                    colors: { gray: { 500: '#5f6673' } },
                     fontFamily: {
                         sans: ['Inter', 'sans-serif'],
                         display: ['Poppins', 'sans-serif'],
@@ -258,7 +260,7 @@
                 </div>
                 {% endif %}
                 <div class="relative">
-                    <button id="profile-menu-button" type="button" aria-expanded="false" aria-controls="profile-menu" class="flex items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">
+                    <button id="profile-menu-button" type="button" aria-label="Menu do perfil" aria-expanded="false" aria-controls="profile-menu" class="flex items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600">
                         {% if user.instituicao.foto_perfil %}
                             <img src="{{ user.instituicao.foto_perfil|miniatura }}" alt="" class="h-11 w-11 rounded-full border-2 border-blue-100 object-cover">
                         {% elif user.motorista.foto_perfil %}

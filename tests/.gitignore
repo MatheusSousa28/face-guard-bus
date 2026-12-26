@@ -1,0 +1,5 @@
+node_modules/
+.dados*/
+.ferramentas/
+resultados*/
+.res*

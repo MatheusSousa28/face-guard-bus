@@ -62,7 +62,7 @@ class DataDaVersaoTests(SimpleTestCase):
                  b'author Teste <t@exemplo.com> 1766015987 -0300\n'
                  b'committer Teste <t@exemplo.com> 1766015987 -0300\n\nMensagem\n')
         bruto = b'commit %d\x00' % len(corpo) + corpo
-        commit = hashlib.sha1(bruto).hexdigest()
+        commit = hashlib.sha1(bruto, usedforsecurity=False).hexdigest()
         with tempfile.TemporaryDirectory() as pasta:
             destino = Path(pasta) / 'objects' / commit[:2]
             destino.mkdir(parents=True)

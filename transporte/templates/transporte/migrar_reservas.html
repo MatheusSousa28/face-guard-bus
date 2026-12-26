@@ -11,7 +11,7 @@
     </header>
 
     {# Resumo: de onde saem e, com um destino escolhido, quantos mudam e quantos ficam. #}
-    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div class="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:col-span-2">
             <span class="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-gray-800 text-white"><span class="text-sm font-bold leading-tight">{{ origem.horario_saida|time:'H:i' }}</span><span class="text-[10px] font-semibold uppercase leading-tight text-gray-300">saída</span></span>
             <div class="min-w-0">
@@ -35,7 +35,7 @@
     {% elif not destinos %}
     <p class="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">Nenhuma outra programação ativa de {{ origem.rota.get_sentido_display|lower }} no turno {{ origem.get_turno_display|lower }}{% if de_trajeto %} em outro trajeto{% endif %}. Cadastre uma programação compatível ou ajuste as reservas de cada aluno na aba Reservas.</p>
     {% else %}
-    <div class="mt-5 grid gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
+    <div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
         {# Destinos: card da mesma altura da prévia, com busca e rolagem própria. #}
         <section class="flex h-[36rem] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-labelledby="titulo-destinos">
             <div class="space-y-3 border-b border-gray-100 p-4">
@@ -83,10 +83,10 @@
                     <div class="min-w-0 flex-1 space-y-1.5 text-sm">
                         <p class="font-semibold text-gray-900">{{ linha.aluno.nome }}</p>
                         {% for grupo in linha.migram %}
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-green-50 px-2.5 py-1.5 text-green-950"><span class="rounded-md bg-green-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ grupo.dias|join:', ' }}</span><span>Sobe em <strong class="font-semibold">{{ grupo.embarque.nome }}</strong> · desce em <strong class="font-semibold">{{ grupo.desembarque.nome }}</strong></span></div>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-green-50 px-2.5 py-1.5 text-green-950"><span class="rounded-md bg-green-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ grupo.dias|join:', ' }}</span><span>Sobe em <strong class="font-semibold">{{ grupo.embarque.nome }}</strong> · desce em <strong class="font-semibold">{{ grupo.desembarque.nome }}</strong></span></div>
                         {% endfor %}
                         {% for fica in linha.ficam %}
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-950"><span class="rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ fica.dias|join:', ' }}</span><span>Fica na atual: {{ fica.motivo }}</span></div>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-950"><span class="rounded-md bg-amber-800 px-1.5 py-0.5 text-[11px] font-bold text-white">{{ fica.dias|join:', ' }}</span><span>Fica na atual: {{ fica.motivo }}</span></div>
                         {% endfor %}
                     </div>
                 </li>

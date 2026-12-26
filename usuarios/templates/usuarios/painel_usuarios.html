@@ -96,7 +96,7 @@
         <div class="flex flex-col gap-3 border-b border-gray-100 p-3 sm:flex-row sm:items-center sm:p-4">
             <div class="relative min-w-0 flex-1" role="search">
                 <label for="user-search" class="sr-only">Pesquisar usuários</label>
-                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                 <input id="user-search" type="search" maxlength="100" autocomplete="off" data-no-counter placeholder="Pesquisar por nome, e-mail, CPF ou ID"
                        class="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-10 text-gray-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600 [&::-webkit-search-cancel-button]:hidden">
                 <button id="clear-search" type="button" aria-label="Limpar pesquisa" title="Limpar pesquisa" class="absolute right-2 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -127,7 +127,7 @@
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div class="relative min-w-0 flex-1" role="search">
                     <label for="audit-search" class="sr-only">Pesquisar no histórico</label>
-                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                     <input id="audit-search" type="search" maxlength="100" autocomplete="off" data-no-counter placeholder="Pesquisar por pessoa, e-mail ou ação"
                            class="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-3 text-gray-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600">
                 </div>
@@ -149,7 +149,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-2 overflow-x-auto pb-0.5" role="group" aria-label="Período">
-                <svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-calendar"/></svg>
+                <svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-calendar"/></svg>
                 <button type="button" class="filtro-chip" data-periodo="hoje" aria-pressed="false">Hoje</button>
                 <button type="button" class="filtro-chip" data-periodo="ontem" aria-pressed="false">Ontem</button>
                 <button type="button" class="filtro-chip" data-periodo="7" aria-pressed="true">7 dias</button>
@@ -330,7 +330,7 @@
     update();
     request(api(category, objId)).then(user => {
         document.getElementById('password-user').innerHTML = `${avatarHtml(user)}<div class="min-w-0"><p class="truncate font-bold text-gray-900">${escapeHtml(user.nome)}</p>
-            <p class="flex items-center gap-1.5 truncate text-sm text-gray-600">${icon('mail', 'h-4 w-4 shrink-0 text-gray-400')}<span class="truncate">${escapeHtml(user.email)}</span></p></div>`;
+            <p class="flex items-center gap-1.5 truncate text-sm text-gray-600">${icon('mail', 'h-4 w-4 shrink-0 text-gray-500')}<span class="truncate">${escapeHtml(user.email)}</span></p></div>`;
     }).catch(error => window.showActionToast?.(error.message, 'error'));
     passwordForm.addEventListener('submit', async event => {
         event.preventDefault();
@@ -640,11 +640,11 @@
         history.replaceState(history.state, '', `${urlLista}?${params}`);
     }
     function setStatus(message, iconName = 'search', isError = false) {
-        status.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full ${isError ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-400'}">${icon(iconName, 'h-6 w-6')}</span><p class="${isError ? 'text-red-700' : ''}">${escapeHtml(message)}</p>`;
+        status.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full ${isError ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'}">${icon(iconName, 'h-6 w-6')}</span><p class="${isError ? 'text-red-700' : ''}">${escapeHtml(message)}</p>`;
         status.classList.remove('hidden'); status.classList.add('flex');
     }
     const hideStatus = () => { status.classList.add('hidden'); status.classList.remove('flex'); };
-    const metaItem = (iconName, label, value, extra = '') => `<li class="flex min-w-0 items-center gap-1.5 ${extra}" title="${escapeHtml(label)}">${icon(iconName, 'h-4 w-4 shrink-0 text-gray-400')}<span class="sr-only">${escapeHtml(label)}: </span><span class="truncate">${value}</span></li>`;
+    const metaItem = (iconName, label, value, extra = '') => `<li class="flex min-w-0 items-center gap-1.5 ${extra}" title="${escapeHtml(label)}">${icon(iconName, 'h-4 w-4 shrink-0 text-gray-500')}<span class="sr-only">${escapeHtml(label)}: </span><span class="truncate">${value}</span></li>`;
     const actionButton = (action, iconName, label, color, id, name, href = '') => {
         const cls = `inline-flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 transition ${color}`;
         return href
@@ -655,7 +655,7 @@
         if (showDeleted) return metaItem('trash', 'Excluído em', escapeHtml(new Date(user.deleted_at).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})));
         if (category === 'aluno') {
             const idade = ageOf(user.data_nascimento);
-            return metaItem('cake', 'Nascimento', `${escapeHtml(formatDate(user.data_nascimento))}${idade !== null ? ` <span class="text-gray-400">(${idade} ano${idade === 1 ? '' : 's'})</span>` : ''}`)
+            return metaItem('cake', 'Nascimento', `${escapeHtml(formatDate(user.data_nascimento))}${idade !== null ? ` <span class="text-gray-500">(${idade} ano${idade === 1 ? '' : 's'})</span>` : ''}`)
                 + metaItem('users', 'Responsável', escapeHtml(user.responsavel), 'max-w-full sm:max-w-[16rem]')
                 + (user.turno_estudo ? metaItem('clock', 'Turno', escapeHtml(user.turno_estudo)) : '');
         }
@@ -754,7 +754,7 @@
         return texto.charAt(0).toLocaleUpperCase('pt-BR') + texto.slice(1);
     }
     function setAuditStatus(message, iconName = 'history', isError = false) {
-        auditStatus.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full ${isError ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-400'}">${icon(iconName, 'h-6 w-6')}</span><p class="${isError ? 'text-red-700' : ''}">${escapeHtml(message)}</p>`;
+        auditStatus.innerHTML = `<span class="flex h-12 w-12 items-center justify-center rounded-full ${isError ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'}">${icon(iconName, 'h-6 w-6')}</span><p class="${isError ? 'text-red-700' : ''}">${escapeHtml(message)}</p>`;
         auditStatus.classList.remove('hidden'); auditStatus.classList.add('flex');
     }
     function syncAuditFilters() {
@@ -801,7 +801,7 @@
                             <time datetime="${escapeHtml(registro.criado_em)}" title="${escapeHtml(quando.toLocaleString('pt-BR'))}" class="inline-flex shrink-0 items-center gap-1 text-sm font-medium tabular-nums text-gray-500">${icon('clock', 'h-4 w-4')}${quando.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}</time>
                         </div>
                         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
-                            <span class="inline-flex min-w-0 max-w-full items-center gap-1.5" title="${escapeHtml(registro.email)}">${icon('user', 'h-4 w-4 shrink-0 text-gray-400')}<span class="truncate">${escapeHtml(registro.usuario)}</span></span>
+                            <span class="inline-flex min-w-0 max-w-full items-center gap-1.5" title="${escapeHtml(registro.email)}">${icon('user', 'h-4 w-4 shrink-0 text-gray-500')}<span class="truncate">${escapeHtml(registro.usuario)}</span></span>
                             ${perfil ? `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${perfil[2]}">${icon(perfil[1], 'h-3.5 w-3.5')}${perfil[0]}</span>` : ''}
                             <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${sucesso ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}" title="Código HTTP ${registro.status_code}">${icon(sucesso ? 'check-circle' : 'x-circle', 'h-3.5 w-3.5')}${sucesso ? 'Concluída' : 'Falhou'}</span>
                         </div>
@@ -837,7 +837,7 @@
     const infoRow = (iconName, label, value) => `<div class="flex items-start gap-3 py-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">${icon(iconName, 'h-4 w-4')}</span>
         <div class="min-w-0"><dt class="text-xs font-semibold uppercase tracking-wide text-gray-500">${label}</dt><dd class="break-words font-medium text-gray-900">${value}</dd></div></div>`;
     function vehiclesMarkup(veiculos, vazio) {
-        if (!veiculos?.length) return `<p class="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-500">${icon('bus', 'h-5 w-5 shrink-0 text-gray-400')}${vazio}</p>`;
+        if (!veiculos?.length) return `<p class="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-500">${icon('bus', 'h-5 w-5 shrink-0 text-gray-500')}${vazio}</p>`;
         return `<ul class="grid gap-2 sm:grid-cols-2">${veiculos.map(v => `<li class="flex items-center gap-3 rounded-xl border border-gray-200 p-2.5">
             ${v.foto ? `<img src="${escapeHtml(v.foto)}" alt="" class="h-11 w-11 shrink-0 rounded-lg border border-gray-100 bg-white object-contain p-0.5">` : `<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">${icon('bus', 'h-5 w-5')}</span>`}
             <span class="min-w-0"><span class="block truncate text-sm font-semibold text-gray-900">${escapeHtml(v.modelo)}</span><span class="block truncate font-mono text-xs text-gray-500">${escapeHtml(v.placa)}${v.cor ? ` · <span class="font-sans">${escapeHtml(v.cor)}</span>` : ''}</span></span></li>`).join('')}</ul>`;

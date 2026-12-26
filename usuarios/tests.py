@@ -74,7 +74,7 @@ class FluxosCadastroTests(TestCase):
     def test_responsavel_cadastrado_fica_pendente_e_senha_tem_hash(self):
         response = self.client.post(reverse('cadastro'), {
             'first_name': 'Ana', 'last_name': 'Silva', 'email': ' ANA@example.test ',
-            'cpf': '123.456.789-02', 'senha': 'SenhaForte123!',
+            'cpf': '314.159.260-85', 'senha': 'SenhaForte123!',
             'confirmar_senha': 'SenhaForte123!', 'foto_perfil': self.imagem_png(), 'ciencia': 'on',
         })
 
@@ -87,7 +87,7 @@ class FluxosCadastroTests(TestCase):
     def test_cadastro_de_responsavel_exige_foto(self):
         response = self.client.post(reverse('cadastro'), {
             'first_name': 'Ana', 'last_name': 'Silva', 'email': 'ana@example.test',
-            'cpf': '12345678902', 'senha': 'SenhaForte123!', 'confirmar_senha': 'SenhaForte123!',
+            'cpf': '31415926085', 'senha': 'SenhaForte123!', 'confirmar_senha': 'SenhaForte123!',
         })
 
         self.assertContains(response, 'A foto de perfil é obrigatória.')
@@ -96,7 +96,7 @@ class FluxosCadastroTests(TestCase):
     def test_cadastro_usa_cor_padrao_quando_cor_for_invalida(self):
         self.client.post(reverse('cadastro'), {
             'first_name': 'Bea', 'last_name': 'Lima', 'email': 'bea@example.test',
-            'cpf': '12345678912', 'senha': 'SenhaForte123!',
+            'cpf': '31415926166', 'senha': 'SenhaForte123!',
             'confirmar_senha': 'SenhaForte123!', 'cor_avatar': 'red; background: url(x)',
             'foto_perfil': self.imagem_png(), 'ciencia': 'on',
         })
@@ -109,7 +109,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('api_usuarios', kwargs={'tipo': 'motorista'}), {
             'first_name': 'João', 'last_name': 'Motorista', 'email': 'joao@example.test',
-            'cpf': '12345678903', 'senha': 'SenhaForte123!',
+            'cpf': '31415926247', 'senha': 'SenhaForte123!',
             'foto_perfil': self.imagem_png('motorista.png'),
         })
 
@@ -123,7 +123,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('api_usuarios', kwargs={'tipo': 'motorista'}), {
             'first_name': 'João', 'last_name': 'Motorista', 'email': 'joao@example.test',
-            'cpf': '12345678903', 'senha': 'SenhaForte123!',
+            'cpf': '31415926247', 'senha': 'SenhaForte123!',
             'foto_perfil': self.imagem_png('motorista.png'),
         })
 
@@ -164,7 +164,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('editar_perfil'), {
             'first_name': 'Rita', 'last_name': 'Silva', 'email': 'rita@example.test',
-            'cpf': '123.456.789-11', 'cor_avatar': '#6d28d9',
+            'cpf': '314.159.263-28', 'cor_avatar': '#6d28d9',
         })
 
         self.assertRedirects(response, reverse('home'))
@@ -172,7 +172,7 @@ class FluxosCadastroTests(TestCase):
         self.responsavel.refresh_from_db()
         self.assertEqual(self.responsavel_usuario.get_full_name(), 'Rita Silva')
         self.assertEqual(self.responsavel_usuario.email, 'rita@example.test')
-        self.assertEqual(self.responsavel.cpf, '12345678911')
+        self.assertEqual(self.responsavel.cpf, '31415926328')
         self.assertEqual(self.responsavel.cor_avatar, '#6d28d9')
         self.assertTrue(self.responsavel.foto_perfil)
 
@@ -181,7 +181,7 @@ class FluxosCadastroTests(TestCase):
 
         response = self.client.post(reverse('editar_perfil'), {
             'first_name': 'Rita', 'last_name': 'Silva', 'email': 'rita@example.test',
-            'cpf': '12345678911', 'remover_foto': '1',
+            'cpf': '31415926328', 'remover_foto': '1',
         })
 
         self.assertContains(response, 'A foto de perfil é obrigatória para responsáveis.')
@@ -258,7 +258,7 @@ class FluxosCadastroTests(TestCase):
         url = f"{reverse('aprovar_cadastro', args=('responsavel', responsavel.pk))}?categoria=responsavel"
         response = self.client.post(url, {
             'editar': '1', 'first_name': 'Nome', 'last_name': 'Corrigido',
-            'email': 'nome.corrigido@test.local', 'cpf': '12345678942',
+            'email': 'nome.corrigido@test.local', 'cpf': '31415926409',
         })
 
         self.assertRedirects(response, f"{reverse('painel_aprovacoes')}?categoria=responsavel")
@@ -268,7 +268,7 @@ class FluxosCadastroTests(TestCase):
         self.assertEqual(pendente.get_full_name(), 'Nome Corrigido')
         self.assertEqual(pendente.email, 'nome.corrigido@test.local')
         self.assertEqual(pendente.username, 'nome.corrigido@test.local')
-        self.assertEqual(responsavel.cpf, '12345678942')
+        self.assertEqual(responsavel.cpf, '31415926409')
 
     def test_instituicao_edita_aluno_pendente_antes_de_aprovar(self):
         aluno = Aluno.objects.create(
@@ -873,7 +873,6 @@ class GerenciamentoUsuariosTests(TestCase):
         return SimpleUploadedFile(nome, buffer.getvalue(), content_type='image/png')
 
     def api(self, tipo, obj_id=None):
-        suffix = f'{tipo}/{obj_id}/' if obj_id else f'{tipo}/'
         return reverse('api_usuarios', kwargs={'tipo': tipo}) if obj_id is None else reverse('api_usuario_detalhe', kwargs={'tipo': tipo, 'obj_id': obj_id})
 
     def test_painel_oferece_categoria_instituicao_auditoria_e_olhos_no_reset(self):
@@ -995,7 +994,7 @@ class GerenciamentoUsuariosTests(TestCase):
             username='outra-familia@example.test', email='outra-familia@example.test',
             password='SenhaForte123!', first_name='Outra', last_name='Família', is_aprovado=True,
         )
-        outro_responsavel = Responsavel.objects.create(usuario=outro_usuario, cpf='12345678912')
+        outro_responsavel = Responsavel.objects.create(usuario=outro_usuario, cpf='31415926166')
         meu_aluno = Aluno.objects.create(
             nome='Aluno da Família', data_nascimento='2018-01-01', responsavel=self.responsavel,
             foto_perfil='alunos/meu.png', dados_faciais='[]', is_aprovado=True,
@@ -1078,10 +1077,10 @@ class GerenciamentoUsuariosTests(TestCase):
         self.client.force_login(self.instituicao_usuario)
         esperado = {'instituicao': 201, 'motorista': 201, 'responsavel': 400}
 
-        for numero, (tipo, status) in enumerate(esperado.items()):
+        for tipo, status in esperado.items():
             response = self.client.post(reverse('api_usuarios', args=(tipo,)), {
                 'first_name': 'Novo', 'last_name': 'Cadastro', 'email': f'novo.{tipo}@test.local',
-                'cpf': f'9876543210{numero}', 'senha': 'SenhaForte123!',
+                'cpf': '52998224725', 'senha': 'SenhaForte123!',
             })
             self.assertEqual(response.status_code, status, f'{tipo}: {response.content!r}')
 

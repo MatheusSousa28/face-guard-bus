@@ -2,7 +2,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 import json
 import base64
 from datetime import time, timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -12,6 +12,7 @@ from django.test import TestCase
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
@@ -21,6 +22,15 @@ from usuarios.models import Instituicao, Motorista, Responsavel
 
 
 Usuario = get_user_model()
+
+
+def _captura():
+    saida = BytesIO()
+    Image.new('RGB', (32, 32), 'gray').save(saida, format='JPEG')
+    return base64.b64encode(saida.getvalue()).decode('ascii')
+
+
+CAPTURA_JPEG = _captura()
 
 
 class TransporteFluxosTests(TestCase):
@@ -214,7 +224,7 @@ class TransporteFluxosTests(TestCase):
             return original(queryset, *args, **kwargs)
         self.criar_rota()
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
         with patch.object(QuerySet, 'select_for_update', registrar), \
              patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
@@ -958,7 +968,7 @@ class TransporteFluxosTests(TestCase):
         self.aluno.dados_faciais = json.dumps([0.1] * 128)
         self.aluno.save(update_fields=['dados_faciais'])
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
 
         with patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
@@ -985,7 +995,7 @@ class TransporteFluxosTests(TestCase):
     def test_rosto_nao_reconhecido_so_avisa_a_camera_sem_registrar_nada(self):
         rota = self.criar_rota()
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
 
         with patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object()]):
@@ -998,10 +1008,22 @@ class TransporteFluxosTests(TestCase):
         self.assertFalse(Evento.objects.filter(rota=rota).exists())
         self.assertFalse(OcorrenciaTransporte.objects.exists())
 
+    def test_reconhecimento_recusa_arquivo_que_nao_e_imagem(self):
+        self.criar_rota()
+        self.client.force_login(self.motorista_usuario)
+        for conteudo in (b'texto', b'GIF89a' + b'\x00' * 40):
+            resposta = self.client.post(
+                reverse('api_reconhecimento'),
+                json.dumps({'imagem': 'data:image/jpeg;base64,' + base64.b64encode(conteudo).decode('ascii')}),
+                content_type='application/json',
+            )
+            self.assertEqual(resposta.status_code, 400)
+        self.assertFalse(Evento.objects.exists())
+
     def test_reconhecimento_rejeita_captura_com_multiplos_rostos(self):
         rota = self.criar_rota()
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'captura-teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
 
         with patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object(), object()]):

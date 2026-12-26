@@ -57,7 +57,7 @@ class CienciaTests(Base):
             imagem = io.BytesIO()
             Image.new('RGB', (50, 50), 'navy').save(imagem, 'PNG')
             return self.client.post(reverse('cadastro'), {
-                'first_name': 'Nina', 'last_name': 'Reis', 'email': 'nina@test.local', 'cpf': '12345678901', 'senha': SENHA,
+                'first_name': 'Nina', 'last_name': 'Reis', 'email': 'nina@test.local', 'cpf': '52998224725', 'senha': SENHA,
                 'confirmar_senha': SENHA, 'foto_perfil': SimpleUploadedFile('a.png', imagem.getvalue(), 'image/png'), **extras,
             })
         self.assertContains(enviar(), 'Confirme que leu o aviso')

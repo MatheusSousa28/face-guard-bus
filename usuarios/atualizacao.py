@@ -15,7 +15,7 @@ from django.utils import timezone
 
 
 def _resumo(dados):
-    return hashlib.sha1(json.dumps(dados, default=str, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha1(json.dumps(dados, default=str, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def versao_do_responsavel(responsavel, agora=None, cartoes=None):

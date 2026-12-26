@@ -59,7 +59,7 @@
             <form method="get" data-skip-live-validation data-busca-gestao role="search" class="flex min-w-0 flex-1 gap-2">
                 <input type="hidden" name="aba" value="{{ aba }}"><input type="hidden" name="filtro" value="{{ filtro }}">
                 <div class="relative min-w-0 flex-1">
-                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden="true"><use href="#i-search"/></svg>
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" aria-hidden="true"><use href="#i-search"/></svg>
                     <input id="busca-gestao" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" name="q" value="{{ termo }}" maxlength="100" data-no-counter="true" placeholder="{{ busca_placeholder }}" aria-label="{{ busca_placeholder }}" class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-10 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600">
                     <button type="button" data-limpar-busca title="Limpar busca" aria-label="Limpar busca" class="campo-limpar{% if not termo %} hidden{% endif %}"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-x"/></svg></button>
                 </div>
@@ -85,7 +85,7 @@
                 {% else %}{% include 'transporte/gestao/_ocorrencia.html' with ocorrencia=item %}{% endif %}
             {% empty %}
             <li data-sem-altura class="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-                <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-400"><svg class="h-7 w-7" aria-hidden="true"><use href="#{% if termo %}i-search{% elif aba == 'ocorrencias' %}i-check-circle{% else %}i-{{ icone_aba }}{% endif %}"/></svg></span>
+                <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-500"><svg class="h-7 w-7" aria-hidden="true"><use href="#{% if termo %}i-search{% elif aba == 'ocorrencias' %}i-check-circle{% else %}i-{{ icone_aba }}{% endif %}"/></svg></span>
                 <p class="mt-3 font-semibold text-gray-900">
                     {% if termo %}Nada encontrado para “{{ termo }}”
                     {% elif aba == 'viagens' %}Nenhuma viagem neste período

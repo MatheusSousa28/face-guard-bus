@@ -1,5 +1,5 @@
 {% with total=trajeto.paradas.all|length %}
-<li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5{% if not trajeto.ativa %} opacity-70{% endif %}">
+<li class="flex items-center gap-3 px-4 py-3 transition hover:bg-gray-50 sm:gap-4 sm:px-5{% if not trajeto.ativa %} grayscale{% endif %}">
     <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl {% if not trajeto.ativa %}bg-gray-100 text-gray-500{% elif trajeto.sentido == 'ida' %}bg-blue-50 text-blue-700{% else %}bg-indigo-50 text-indigo-700{% endif %}"><svg class="h-6 w-6" aria-hidden="true"><use href="#i-route"/></svg></span>
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -8,8 +8,8 @@
             {% if not trajeto.ativa %}<span class="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-bold text-gray-700">Inativo</span>{% endif %}
         </div>
         <p class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-gray-600">
-            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-pin"/></svg>{{ total }} parada{{ total|pluralize }}</span>
-            {% if total %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-flag"/></svg><span class="truncate">{% for parada in trajeto.paradas.all %}{% if forloop.first %}{{ parada.nome }}{% elif forloop.last %} até {{ parada.nome }}{% endif %}{% endfor %}</span></span>{% endif %}
+            <span class="inline-flex items-center gap-1"><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-pin"/></svg>{{ total }} parada{{ total|pluralize }}</span>
+            {% if total %}<span class="inline-flex min-w-0 items-center gap-1"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-flag"/></svg><span class="truncate">{% for parada in trajeto.paradas.all %}{% if forloop.first %}{{ parada.nome }}{% elif forloop.last %} até {{ parada.nome }}{% endif %}{% endfor %}</span></span>{% endif %}
         </p>
     </div>
     {# Só os trajetos sem programação podem ser editados; os outros mostram só o olho. #}

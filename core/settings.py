@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 import os
+import secrets
 import tempfile
 from pathlib import Path
 import dj_database_url
@@ -21,14 +22,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-SECRET_KEY = os.environ.get(
-    'DJANGO_SECRET_KEY', 
-    'django-insecure-desenvolvimento-local-faceguard-bus-2026'
-)
-
 DEBUG = os.environ.get('AMBIENTE_PRODUCAO') != 'True'
 
-ALLOWED_HOSTS = []
+# No ar, a chave vem dos segredos do servidor. Sem ela, usa uma sorteada na hora: todos precisam
+# entrar de novo a cada reinício, mas ninguém falsifica uma sessão com a chave pública do código.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or (
+    'django-insecure-desenvolvimento-local-faceguard-bus-2026' if DEBUG else secrets.token_urlsafe(64)
+)
 
 # Chave que cifra os dados faciais no banco. Fica fora do banco, nos segredos do servidor.
 CHAVE_BIOMETRIA = os.environ.get('CHAVE_BIOMETRIA', '').strip()
@@ -38,6 +38,10 @@ TERMOS_DEMONSTRACAO = os.environ.get('TERMOS_DEMONSTRACAO', '1').strip() != '0'
 
 # No ar, os cookies de acesso só trafegam por HTTPS.
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
+
+# O Space recebe HTTPS e repassa ao servidor; o navegador passa a recusar HTTP por 30 dias.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_HSTS_SECONDS = 0 if DEBUG else 30 * 24 * 3600
 
 
 # Application definition
@@ -179,6 +183,9 @@ ALLOWED_HOSTS = ['*']
 CSRF_TRUSTED_ORIGINS = [
     'https://*.hf.space',
 ]
+
+# O mesmo tipo de chave das migrações, em qualquer versão do Django.
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'usuarios.Usuario'
 AUTHENTICATION_BACKENDS = ['usuarios.backends.PerfilBackend']

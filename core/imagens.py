@@ -14,6 +14,23 @@ LADO_MINIATURA = 256
 MENSAGEM_FOTO = 'A foto deve ser uma imagem PNG ou JPG válida, com até 3 MB.'
 
 
+def formato_da_imagem(arquivo):
+    """'PNG' ou 'JPEG' conforme o conteúdo do arquivo, ou None se não for uma imagem íntegra desses tipos.
+
+    Só esses dois leitores são acionados: um arquivo de outro formato nem chega a ser interpretado.
+    """
+    try:
+        arquivo.seek(0)
+        imagem = Image.open(arquivo, formats=('PNG', 'JPEG'))
+        imagem.verify()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, SyntaxError):
+        return None
+    finally:
+        arquivo.seek(0)
+    # MPO é o JPEG com imagens extras que muitos celulares gravam.
+    return 'JPEG' if imagem.format == 'MPO' else imagem.format
+
+
 def erro_foto(arquivo):
     """Mensagem de erro para a foto enviada, ou None quando ela é aceitável."""
     if not arquivo:
@@ -21,16 +38,7 @@ def erro_foto(arquivo):
     nome = getattr(arquivo, 'name', '') or ''
     if os.path.splitext(nome)[1].lower() not in EXTENSOES_FOTO or arquivo.size > LIMITE_FOTO_BYTES:
         return MENSAGEM_FOTO
-    try:
-        arquivo.seek(0)
-        imagem = Image.open(arquivo)
-        formato = imagem.format
-        imagem.verify()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, SyntaxError):
-        return MENSAGEM_FOTO
-    finally:
-        arquivo.seek(0)
-    return None if formato in FORMATOS_FOTO else MENSAGEM_FOTO
+    return None if formato_da_imagem(arquivo) else MENSAGEM_FOTO
 
 
 def _abrir(dados):

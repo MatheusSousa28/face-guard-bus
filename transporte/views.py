@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.shortcuts import redirect, render, get_object_or_404
 from django.core.paginator import Paginator
-from django.http import HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
+from django.http import HttpResponseNotAllowed, JsonResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -20,7 +20,7 @@ from .models import (
     Veiculo, Viagem, VinculoTransporte, resumo_dias,
 )
 from .simulacao import MARCA as MARCA_DEMO
-from core.imagens import definir_foto, erro_foto, remover_foto as remover_foto_perfil, url_miniatura
+from core.imagens import definir_foto, erro_foto, formato_da_imagem, remover_foto as remover_foto_perfil, url_miniatura
 from .services import (
     LONGE_DO_DESTINO_METROS,
     TOLERANCIA_DESVIO_METROS,
@@ -59,7 +59,6 @@ import numpy as np
 from django.core.files.base import ContentFile
 import face_recognition
 from math import radians, sin, cos, sqrt, atan2
-from PIL import Image, UnidentifiedImageError
 
 
 def distancia_entre_coordenadas(lat_a, lon_a, lat_b, lon_b):
@@ -242,14 +241,7 @@ def _imagem_valida(arquivo):
     esperado = FORMATOS_IMAGEM_REVISAO.get(Path(arquivo.name).suffix.lower())
     if not esperado or arquivo.size > TAMANHO_MAXIMO_IMAGEM_REVISAO:
         return False
-    try:
-        imagem = Image.open(arquivo)
-        imagem.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-        return False
-    finally:
-        arquivo.seek(0)
-    return imagem.format == esperado
+    return formato_da_imagem(arquivo) == esperado
 
 
 def _registro_da_revisao(rota, ver_imagens):
@@ -282,41 +274,46 @@ def _registro_da_revisao(rota, ver_imagens):
     }
 
 
-@login_required(login_url='login')
-def resolver_rota_interrompida(request, rota_id):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
-    resposta_ajax = (
+def _pede_json(request):
+    return (
         request.headers.get('x-requested-with') == 'XMLHttpRequest'
         or 'application/json' in request.headers.get('Accept', '')
     )
 
-    def erro_revisao(mensagem, status=400):
-        if resposta_ajax:
-            return JsonResponse({'ok': False, 'mensagem': mensagem}, status=status)
-        messages.error(request, mensagem)
-        return redirect('home')
+
+def _erro_da_viagem(request, mensagem, status=400):
+    if _pede_json(request):
+        return JsonResponse({'ok': False, 'mensagem': mensagem}, status=status)
+    messages.error(request, mensagem)
+    return redirect('home')
+
+
+@login_required(login_url='login')
+def resolver_rota_interrompida(request, rota_id):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    resposta_ajax = _pede_json(request)
 
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return erro_revisao('Apenas a instituição pode revisar uma viagem interrompida.', 403)
+        return _erro_da_viagem(request, 'Apenas a instituição pode revisar uma viagem interrompida.', 403)
 
     observacao = request.POST.get('observacao', '').strip()
     if not observacao or len(observacao) > 500:
-        return erro_revisao('Informe uma observação de até 500 caracteres para registrar a revisão da viagem.')
+        return _erro_da_viagem(request, 'Informe uma observação de até 500 caracteres para registrar a revisão da viagem.')
     if request.POST.get('confirmacao_seguranca') != 'on':
-        return erro_revisao('Confirme que a situação dos alunos foi verificada antes de encerrar a viagem.')
+        return _erro_da_viagem(request, 'Confirme que a situação dos alunos foi verificada antes de encerrar a viagem.')
     imagens = request.FILES.getlist('imagens')
     if len(imagens) > MAXIMO_IMAGENS_REVISAO:
-        return erro_revisao(f'Anexe no máximo {MAXIMO_IMAGENS_REVISAO} imagens.')
+        return _erro_da_viagem(request, f'Anexe no máximo {MAXIMO_IMAGENS_REVISAO} imagens.')
     if not all(_imagem_valida(imagem) for imagem in imagens):
-        return erro_revisao('Cada anexo deve ser uma imagem PNG ou JPG de até 3 MB.')
+        return _erro_da_viagem(request, 'Cada anexo deve ser uma imagem PNG ou JPG de até 3 MB.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
             pk=rota_id, ativa=True, interrompida=True,
         ).first()
         if not rota:
-            return erro_revisao('Esta viagem não está mais aguardando revisão.', 404)
+            return _erro_da_viagem(request, 'Esta viagem não está mais aguardando revisão.', 404)
         agora = timezone.now()
         rota.ativa = False
         rota.fim = agora
@@ -347,21 +344,12 @@ def resolver_rota_interrompida(request, rota_id):
 def confirmar_ciencia_rota_encerrada(request, rota_id):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
-    resposta_ajax = (
-        request.headers.get('x-requested-with') == 'XMLHttpRequest'
-        or 'application/json' in request.headers.get('Accept', '')
-    )
-
-    def erro_ciencia(mensagem, status=400):
-        if resposta_ajax:
-            return JsonResponse({'ok': False, 'mensagem': mensagem}, status=status)
-        messages.error(request, mensagem)
-        return redirect('home')
+    resposta_ajax = _pede_json(request)
 
     if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return erro_ciencia('Apenas a instituição pode confirmar ciência de uma viagem encerrada.', 403)
+        return _erro_da_viagem(request, 'Apenas a instituição pode confirmar ciência de uma viagem encerrada.', 403)
     if request.POST.get('confirmacao_ciencia') != 'on':
-        return erro_ciencia('Marque a confirmação de ciência para ocultar este aviso.')
+        return _erro_da_viagem(request, 'Marque a confirmação de ciência para ocultar este aviso.')
 
     with transaction.atomic():
         rota = Rota.objects.select_for_update().filter(
@@ -372,7 +360,7 @@ def confirmar_ciencia_rota_encerrada(request, rota_id):
             instituicao_ciente_encerramento=False,
         ).first()
         if not rota:
-            return erro_ciencia('Esta viagem não possui um aviso pendente de ciência.', 404)
+            return _erro_da_viagem(request, 'Esta viagem não possui um aviso pendente de ciência.', 404)
         rota.instituicao_ciente_encerramento = True
         rota.ciente_por = request.user
         rota.ciente_em = timezone.now()
@@ -434,21 +422,6 @@ def receber_localizacao(request):
         'status': 'sucesso',
         'atualizado_em': timezone.localtime(localizacao.timestamp).strftime('%H:%M:%S'),
         'desvio_detectado': bool(ocorrencia_desvio),
-    })
-
-@login_required(login_url='login')
-def monitoramento_instituicao(request):
-    # Apenas escola ou admin
-    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return redirect('home')
-        
-    if cache.add('transporte:monitoramento:processar-rotas', True, timeout=20):
-        processar_rotas_sem_gps()
-    rotas_ativas = Rota.objects.filter(
-        ativa=True, interrompida=False,
-    ).select_related('veiculo', 'motorista')
-    return render(request, 'transporte/monitoramento_geral.html', {
-        'rotas': rotas_ativas, 'carto_api_key': settings.CARTO_API_KEY,
     })
 
 def _aluno_da_face(alunos, encoding):
@@ -548,6 +521,8 @@ def api_reconhecimento(request):
         if len(bytes_imagem) > 6 * 1024 * 1024:
             return JsonResponse({'status': 'erro', 'mensagem': 'A captura excede o tamanho permitido.'}, status=413)
         arquivo_imagem = ContentFile(bytes_imagem, name=f'captura.{extensao}')
+        if not formato_da_imagem(arquivo_imagem):
+            raise ValueError('captura inválida')
         imagem_carregada = face_recognition.load_image_file(arquivo_imagem)
         encodings_capturados = face_recognition.face_encodings(imagem_carregada)
     except (binascii.Error, ValueError, OSError):
@@ -1463,32 +1438,6 @@ def api_posicao_rota(request, rota_id):
         'previsao_pontos': prever_pontos(rota) if is_responsavel and not is_admin else [],
         'eventos_versao': _versao_dos_eventos(rota, usuario),
     })
-
-
-@login_required(login_url='login')
-def marcar_notificacao_rota_vista(request, rota_id):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
-    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
-    atualizada = Rota.objects.filter(
-        pk=rota_id, interrompida=True,
-    ).update(instituicao_notificacao_vista=True)
-    if not atualizada:
-        return JsonResponse({'erro': 'Notificação não encontrada.'}, status=404)
-    return JsonResponse({'ok': True})
-
-
-@login_required(login_url='login')
-def marcar_notificacoes_rotas_vistas(request):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
-    if not (hasattr(request.user, 'instituicao') or request.user.is_superuser):
-        return JsonResponse({'erro': 'Acesso negado.'}, status=403)
-    Rota.objects.filter(
-        ativa=True, interrompida=True, instituicao_notificacao_vista=False,
-    ).update(instituicao_notificacao_vista=True)
-    return JsonResponse({'ok': True})
 
 
 @login_required(login_url='login')

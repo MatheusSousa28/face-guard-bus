@@ -1,13 +1,13 @@
 asgiref==3.11.1
 click==8.3.3
 colorama==0.4.6
-Django==5.2.15
+Django==5.2.20
 dlib-bin
 face_recognition_models==0.3.0
 numpy==2.2.6
-pillow==12.2.0
-setuptools==69.5.1
-sqlparse==0.5.5
+pillow==12.3.0
+setuptools==80.10.2
+sqlparse==0.6.1
 tzdata==2025.3
 psycopg2-binary
 dj-database-url

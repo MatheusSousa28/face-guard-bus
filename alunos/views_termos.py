@@ -20,6 +20,7 @@ from monitoramento.models import Evento
 from transporte.pedidos import montar_opcoes
 from usuarios.models import DadosInstituicao, RegistroAuditoria, Responsavel
 from usuarios.privacidade import VERSAO_AVISO
+from usuarios.validacao import nome_valido
 
 ETAPAS_FAMILIA = ('Dados do aluno', 'Termo assinado', 'Foto e rosto', 'Análise da instituição')
 ETAPAS_INSTITUICAO = ('Dados do aluno', 'Termo assinado', 'Foto, rosto e transporte', 'Cadastro concluído')
@@ -109,8 +110,8 @@ def _ler_dados_do_aluno(request, instituicao):
     """Primeira etapa: o que vai escrito no termo."""
     nome = ' '.join(request.POST.get('nome', '').split())
     nascimento = parse_data_nascimento(request.POST.get('data_nascimento'))
-    if not 2 <= len(nome) <= 100:
-        raise ValidationError('O nome deve ter entre 2 e 100 caracteres.')
+    if not nome_valido(nome, maximo=100):
+        raise ValidationError('O nome deve ter entre 2 e 100 caracteres, só com letras.')
     if nascimento is None:
         raise ValidationError('Informe uma data de nascimento válida, anterior a hoje.')
     if instituicao:

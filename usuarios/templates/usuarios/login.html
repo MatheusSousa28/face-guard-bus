@@ -39,15 +39,6 @@
             if (!form.checkValidity()) { event.preventDefault(); return; }
             window.faceguardOcupar(botao, 'Entrando…');
         });
-        document.querySelectorAll('[data-ver-senha]').forEach(botao => botao.addEventListener('click', () => {
-            const campo = botao.parentElement.querySelector('input'), mostrar = campo.type === 'password';
-            campo.type = mostrar ? 'text' : 'password';
-            const rotulo = mostrar ? 'Ocultar senha' : 'Mostrar senha';
-            botao.setAttribute('aria-label', rotulo);
-            botao.title = rotulo;
-            botao.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
-            botao.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
-        }));
     })();
 </script>
 <style>

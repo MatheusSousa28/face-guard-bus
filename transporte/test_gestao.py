@@ -1,4 +1,3 @@
-import base64
 import json
 from datetime import date, time, timedelta
 from importlib import import_module
@@ -17,9 +16,10 @@ from django.utils import timezone
 from alunos.models import Aluno
 from monitoramento.models import Evento, OcorrenciaTransporte
 from transporte.models import (
-    Localizacao, ParadaRota, ProgramacaoTransporte, Rota, RotaPlanejada,
-    Veiculo, Viagem, VinculoTransporte,
+    Localizacao, ParadaRota, ProgramacaoTransporte, RotaPlanejada,
+    Veiculo, Viagem,
 )
+from transporte.tests import CAPTURA_JPEG
 from transporte.services import (
     calcular_ocupacao_trechos,
     criar_vinculo_transporte,
@@ -840,7 +840,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
             rota=execucao, latitude=self.parada_b.latitude, longitude=self.parada_b.longitude,
         )
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
 
         with patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \
@@ -902,7 +902,7 @@ class GestaoProgramacaoTransporteTests(TestCase):
             longitude=self.parada_b.longitude,
         )
         self.client.force_login(self.motorista_usuario)
-        captura = 'data:image/jpeg;base64,' + base64.b64encode(b'teste').decode('ascii')
+        captura = 'data:image/jpeg;base64,' + CAPTURA_JPEG
 
         with patch('transporte.views.face_recognition.load_image_file'), \
              patch('transporte.views.face_recognition.face_encodings', return_value=[object()]), \

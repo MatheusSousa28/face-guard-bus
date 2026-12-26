@@ -16,13 +16,13 @@
                 <span class="min-w-0 truncate text-gray-700">{{ linha.nome }}</span>
                 {% if linha.outras %}<span class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] font-bold text-gray-600"><span aria-hidden="true">+{{ linha.outras }}</span><span class="sr-only">e mais {{ linha.outras }} linha{{ linha.outras|pluralize }} em outros dias</span></span>{% endif %}
                 {% else %}
-                <span class="text-gray-400">Sem {{ linha.sentido|lower }}</span>
+                <span class="text-gray-500">Sem {{ linha.sentido|lower }}</span>
                 {% endif %}
             </li>
             {% endfor %}
         </ul>
         {% else %}
-        <p class="mt-1 flex min-w-0 items-center gap-1 text-sm text-gray-600"><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-route"/></svg><span class="truncate">Nenhuma viagem reservada</span></p>
+        <p class="mt-1 flex min-w-0 items-center gap-1 text-sm text-gray-600"><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-route"/></svg><span class="truncate">Nenhuma viagem reservada</span></p>
         {% endif %}
     </div>
     {# Abre a tela de reservas, a mesma da aprovação; ao salvar, volta para esta lista como estava. #}

@@ -9,10 +9,23 @@
         <p class="font-display text-2xl font-semibold leading-snug text-white">Transporte escolar com embarque identificado.</p>
         <ul class="mt-6 space-y-4 text-sm text-blue-100">
             <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-bus"/></svg>Acompanhe as viagens dos seus filhos.</li>
-            <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-bell"/></svg>Receba avisos de embarque e desembarque.</li>
+            <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-bell"/></svg>Veja a hora do embarque e do desembarque.</li>
             <li class="flex gap-3"><svg class="h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true"><use href="#i-shield"/></svg>O rosto do aluno só é usado com o termo assinado.</li>
         </ul>
     </div>
     <img src="{% static 'img/icone_onibus.png' %}" alt="" class="pointer-events-none hidden w-48 self-end opacity-10 brightness-0 invert lg:block">
 </aside>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('[data-ver-senha]').forEach(botao => botao.addEventListener('click', () => {
+            const campo = botao.parentElement.querySelector('input'), mostrar = campo.type === 'password';
+            campo.type = mostrar ? 'text' : 'password';
+            const rotulo = mostrar ? 'Ocultar senha' : 'Mostrar senha';
+            botao.setAttribute('aria-label', rotulo);
+            botao.title = rotulo;
+            botao.querySelector('[data-eye-visible]').classList.toggle('hidden', mostrar);
+            botao.querySelector('[data-eye-hidden]').classList.toggle('hidden', !mostrar);
+        }));
+    });
+</script>
 {% endblock %}

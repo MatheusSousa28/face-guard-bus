@@ -56,8 +56,8 @@
             <li {% if viagem.situacao == 'concluida' or viagem.situacao == 'cancelada' or viagem.situacao == 'perdida' %}data-encerrada{% endif %} class="relative flex gap-3 sm:gap-4">
                 {# Coluna do horário, ligada à próxima viagem por uma linha. #}
                 <div class="relative flex w-14 shrink-0 flex-col items-center sm:w-16">
-                    <span class="font-display text-lg font-bold leading-none {% if viagem.situacao == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %} sm:text-xl">{% firstof viagem.partida|time:'H:i' viagem.saida|time:'H:i' %}</span>
-                    <span class="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{% if viagem.partida %}saiu{% else %}saída{% endif %}</span>
+                    <span class="font-display text-lg font-bold leading-none {% if viagem.situacao == 'cancelada' %}text-gray-500 line-through{% else %}text-gray-900{% endif %} sm:text-xl">{% firstof viagem.partida|time:'H:i' viagem.saida|time:'H:i' %}</span>
+                    <span class="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{% if viagem.partida %}saiu{% else %}saída{% endif %}</span>
                     <span class="mt-2 flex h-4 w-4 items-center justify-center rounded-full ring-4 ring-white {% if viagem.situacao == 'andamento' %}bg-emerald-500{% elif viagem.situacao == 'concluida' %}bg-blue-600{% elif viagem.situacao == 'cancelada' or viagem.situacao == 'interrompida' %}bg-rose-500{% elif viagem.proxima %}bg-amber-400{% else %}bg-gray-300{% endif %}" aria-hidden="true">{% if viagem.situacao == 'andamento' %}<span class="h-4 w-4 animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden"></span>{% endif %}</span>
                     {% if not forloop.last %}<span class="mt-1 w-0.5 flex-1 rounded bg-gray-200" aria-hidden="true"></span>{% endif %}
                 </div>
@@ -81,9 +81,9 @@
                     </summary>
 
                     <dl class="flex flex-wrap gap-x-5 gap-y-1.5 px-4 text-sm text-gray-600 sm:px-5">
-                        <div class="flex items-center gap-1.5"><dt class="sr-only">Ônibus</dt><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><dd><span class="font-semibold text-gray-800">{{ viagem.placa|default:'A definir' }}</span>{% if viagem.modelo %} · {{ viagem.modelo }}{% endif %}</dd></div>
-                        <div class="flex min-w-0 items-center gap-1.5"><dt class="sr-only">Motorista</dt><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><dd class="truncate">{{ viagem.motorista }}</dd></div>
-                        <div class="flex items-center gap-1.5"><dt class="sr-only">Horários</dt><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-clock"/></svg><dd>{% if viagem.partida %}Programada para {{ viagem.saida|time:'H:i' }} · {% endif %}{% if viagem.situacao == 'concluida' %}Chegada{% else %}Chegada prevista{% endif %} {{ viagem.chegada|time:'H:i' }}</dd></div>
+                        <div class="flex items-center gap-1.5"><dt class="sr-only">Ônibus</dt><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-bus"/></svg><dd><span class="font-semibold text-gray-800">{{ viagem.placa|default:'A definir' }}</span>{% if viagem.modelo %} · {{ viagem.modelo }}{% endif %}</dd></div>
+                        <div class="flex min-w-0 items-center gap-1.5"><dt class="sr-only">Motorista</dt><svg class="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true"><use href="#i-user"/></svg><dd class="truncate">{{ viagem.motorista }}</dd></div>
+                        <div class="flex items-center gap-1.5"><dt class="sr-only">Horários</dt><svg class="h-4 w-4 text-gray-500" aria-hidden="true"><use href="#i-clock"/></svg><dd>{% if viagem.partida %}Programada para {{ viagem.saida|time:'H:i' }} · {% endif %}{% if viagem.situacao == 'concluida' %}Chegada{% else %}Chegada prevista{% endif %} {{ viagem.chegada|time:'H:i' }}</dd></div>
                     </dl>
                     {% if viagem.alterada %}<p class="mx-4 mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-800 sm:mx-5"><svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-info"/></svg>Ônibus ou motorista trocado para hoje.</p>{% endif %}
                     {% if viagem.situacao == 'cancelada' and viagem.motivo_cancelamento %}<p class="mx-4 mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-900 sm:mx-5">Motivo: {{ viagem.motivo_cancelamento }}</p>{% endif %}
