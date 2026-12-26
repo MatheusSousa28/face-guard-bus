@@ -991,7 +991,7 @@ class GerenciamentoUsuariosTests(TestCase):
         )
         self.client.force_login(self.responsavel_usuario)
 
-        response = self.client.get(reverse('home'))
+        response = self.client.get(reverse('meus_alunos'))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, meu_aluno.nome)

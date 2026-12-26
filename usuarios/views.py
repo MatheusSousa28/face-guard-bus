@@ -440,14 +440,25 @@ def painel_instituicao_aprovacoes(request):
 
 
 @login_required(login_url='login')
+def meus_alunos(request):
+    """Todos os alunos do responsável, com a situação do cadastro e do transporte."""
+    if not hasattr(request.user, 'responsavel'):
+        return redirect('home')
+    regras_termo.concluir_revogacoes()
+    return render(request, 'usuarios/meus_alunos.html', contexto_dashboard_responsavel(request.user.responsavel))
+
+
+@login_required(login_url='login')
 def analisar_aluno_pendente(request, aluno_id):
     """Tela própria de aprovação: pedido do responsável, linha sugerida e ajustes."""
     if not hasattr(request.user, 'instituicao'):
         return redirect('home')
-    aluno = get_object_or_404(
-        Aluno.objects.select_related('responsavel__usuario'),
+    aluno = Aluno.objects.select_related('responsavel__usuario').filter(
         pk=aluno_id, is_aprovado=False, deleted_at__isnull=True,
-    )
+    ).first()
+    if aluno is None:
+        messages.error(request, FORA_DA_FILA)
+        return redirect(f"{reverse('painel_aprovacoes')}?categoria=aluno")
     Aluno.objects.filter(pk=aluno.pk).update(instituicao_notificacao_vista=True)
     termo = regras_termo.termo_atual(aluno)
     hoje = timezone.localdate()
@@ -587,6 +598,9 @@ def _vincular_transporte(aluno, turno_estudo, vinculos_json):
     aluno.veiculos.set(Veiculo.objects.filter(pk__in=veiculos_vinculados))
 
 
+FORA_DA_FILA = 'Este cadastro não está mais na fila: já foi aprovado, recusado ou cancelado pelo responsável.'
+
+
 def _erro_de_vinculo(erro):
     if isinstance(erro, ValidationError):
         return ' '.join(erro.messages)
@@ -617,6 +631,9 @@ def aprovar_cadastro(request, tipo, obj_id):
         filtro_pendente['is_aprovado'] = False
     else:
         filtro_pendente['usuario__is_aprovado'] = False
+    if tipo == 'aluno' and not Aluno.objects.filter(pk=obj_id, **filtro_pendente).exists():
+        messages.error(request, FORA_DA_FILA)
+        return redirect(url_painel)
     obj = get_object_or_404(model, pk=obj_id, **filtro_pendente)
 
     if request.POST.get('editar') == '1':
@@ -662,6 +679,9 @@ def aprovar_cadastro(request, tipo, obj_id):
                 regras_termo.exigir_termo_para_aprovar(
                     obj, request.FILES.get('termo_final'), request.POST.get('termo_conferido') == 'on', request.user,
                 )
+        except Aluno.DoesNotExist:  # cancelado enquanto a aprovação era enviada
+            messages.error(request, FORA_DA_FILA)
+            return redirect(url_painel)
         except (KeyError, TypeError, ValueError, ProgramacaoTransporte.DoesNotExist, ValidationError) as erro:
             messages.error(request, _erro_de_vinculo(erro))
             if request.POST.get('origem') == 'analise':
@@ -691,7 +711,10 @@ def reprovar_cadastro(request, tipo, obj_id):
         regras_privacidade.eliminar_conta(obj)
     elif tipo == 'aluno':
         # Só cadastro pendente é reprovado; aluno aprovado sai pela exclusão ou pela revogação.
-        obj = get_object_or_404(Aluno, id=obj_id, is_aprovado=False, deleted_at__isnull=True)
+        obj = Aluno.objects.filter(id=obj_id, is_aprovado=False, deleted_at__isnull=True).first()
+        if obj is None:
+            messages.error(request, FORA_DA_FILA)
+            return redirect(url_painel)
         regras_termo.remover_cadastro(obj)
     else:
         return redirect(url_painel)

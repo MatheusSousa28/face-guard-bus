@@ -339,6 +339,20 @@ def remover_cadastro(aluno):
 
 
 @transaction.atomic
+def cancelar_cadastro(aluno_id, responsavel):
+    """O responsável desiste antes da aprovação: apaga tudo, como na recusa. Devolve o nome do aluno."""
+    # A trava evita cancelar no mesmo instante em que a instituição aprova.
+    aluno = Aluno.objects.select_for_update().filter(
+        pk=aluno_id, responsavel=responsavel, is_aprovado=False, deleted_at__isnull=True,
+    ).first()
+    if aluno is None:
+        raise ValidationError('Este cadastro já foi aprovado, recusado ou cancelado. Atualize a página.')
+    nome = aluno.nome
+    remover_cadastro(aluno)
+    return nome
+
+
+@transaction.atomic
 def remover_termo(termo):
     apagar_arquivos([getattr(termo, campo).name for campo in TermoConsentimento.ARQUIVOS if getattr(termo, campo)])
     termo.delete()

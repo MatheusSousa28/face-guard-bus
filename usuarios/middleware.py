@@ -54,6 +54,7 @@ class AuditoriaMiddleware:
         'termo_detalhe': 'Enviou um termo de consentimento',
         'termo_devolver': 'Devolveu um termo de consentimento',
         'termo_descartar': 'Descartou um cadastro em andamento',
+        'cadastro_cancelar': 'Cancelou um cadastro que aguardava aprovação',
         'termo_renovar': 'Gerou um novo termo de consentimento',
         'termo_revogar': 'Revogou uma autorização de uso de dados',
         'desembarque_revogado': 'Registrou o desembarque de aluno com autorização revogada',

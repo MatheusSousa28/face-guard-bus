@@ -132,7 +132,7 @@ def editar_aluno_responsavel(request, aluno_id):
                 definir_foto(aluno, 'foto_perfil', foto)
             aluno.save(update_fields=['nome', 'data_nascimento', 'foto_perfil', 'foto_perfil_mini'])
             messages.success(request, 'Dados do aluno atualizados com sucesso.')
-            return redirect('home')
+            return redirect('meus_alunos')
     return render(request, 'alunos/editar_aluno.html', {'aluno': aluno, 'termo': termo_atual(aluno)})
 
 

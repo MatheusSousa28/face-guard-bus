@@ -40,8 +40,9 @@
             {% for termo in em_andamento %}
             <li data-nome="{{ termo.aluno_nome }} {% if da_instituicao %}{{ termo.responsavel_nome }}{% endif %}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div class="min-w-0"><p class="truncate font-semibold text-gray-900">{{ termo.aluno_nome }}</p><p class="text-xs text-gray-500">{% if da_instituicao %}{{ termo.responsavel_nome }} · {% endif %}Iniciado em {{ termo.criado_em|date:'d/m/Y' }}</p></div>
-                <div class="flex items-center gap-3">{% include 'alunos/_situacao_termo.html' %}
-                    <a href="{% url 'cadastro_aluno' %}?termo={{ termo.pk }}" aria-label="Continuar o cadastro de {{ termo.aluno_nome }}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Continuar</a></div>
+                <div class="flex flex-wrap items-center gap-3">{% include 'alunos/_situacao_termo.html' %}
+                    <a href="{% url 'cadastro_aluno' %}?termo={{ termo.pk }}" aria-label="Continuar o cadastro de {{ termo.aluno_nome }}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Continuar</a>
+                    <button type="button" data-excluir="{% url 'termo_descartar' termo.pk %}" data-nome="{{ termo.aluno_nome }}" aria-label="Descartar o cadastro de {{ termo.aluno_nome }}" class="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Descartar</button></div>
             </li>
             {% endfor %}
             <li id="andamento-vazio" hidden class="px-5 py-6 text-center text-sm font-semibold text-gray-600">Nenhum cadastro encontrado.</li>
@@ -196,6 +197,7 @@
     {% endif %}
 </div>
 
+{% if em_andamento %}{% include 'alunos/_confirmar_exclusao.html' with titulo='Descartar cadastro?' texto='O termo e os documentos enviados serão apagados. Não dá para desfazer.' botao='Sim, descartar' envio='Descartando…' %}{% endif %}
 <dialog id="descartar" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="descartar-titulo">
     <h2 id="descartar-titulo" class="text-lg font-bold text-gray-900">Descartar cadastro?</h2>
     <p class="mt-2 text-sm text-gray-600">O termo e os documentos enviados serão apagados. Não dá para desfazer.</p>

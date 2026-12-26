@@ -68,6 +68,13 @@
             <button type="button" data-abrir="revogar" class="shrink-0 rounded-lg border border-red-200 px-5 py-2.5 font-semibold text-red-700 hover:bg-red-50">{% if da_instituicao %}Registrar pedido{% else %}Revogar{% endif %}</button>
         </section>
         {% endif %}
+        {% if pode_cancelar %}
+        <section class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="cancelar-titulo">
+            <div class="min-w-0"><h2 id="cancelar-titulo" class="font-bold text-gray-900">Desistir do cadastro</h2>
+            <p class="mt-1 text-sm text-gray-600">Você pode cancelar enquanto a instituição não aprovar.</p></div>
+            <button type="button" data-excluir="{% url 'cadastro_cancelar' termo.aluno_id %}" data-nome="{{ termo.aluno_nome }}" class="shrink-0 rounded-lg border border-red-200 px-5 py-2.5 font-semibold text-red-700 hover:bg-red-50">Cancelar cadastro</button>
+        </section>
+        {% endif %}
     </article>
     {% if pode_descartar %}
     <form method="post" action="{% url 'termo_descartar' termo.pk %}" data-sem-aviso class="mt-4 text-right" id="form-descartar">{% csrf_token %}<button type="button" data-abrir="descartar" class="text-sm font-semibold text-red-700 hover:underline">Descartar este cadastro</button></form>
@@ -81,6 +88,7 @@
     <div class="mt-5 flex justify-end gap-3"><button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Cancelar</button><button type="submit" form="form-descartar" class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700">Sim, descartar</button></div>
 </dialog>
 {% endif %}
+{% if pode_cancelar %}{% include 'alunos/_confirmar_exclusao.html' with titulo='Cancelar cadastro?' texto='O aluno sai da fila de aprovação e o termo, o rosto e as fotos são apagados. Não dá para desfazer.' botao='Sim, cancelar cadastro' envio='Cancelando…' %}{% endif %}
 {% if pode_devolver %}{% include 'alunos/_devolver_termo.html' %}{% endif %}
 {% if pode_revogar %}
 <dialog id="revogar" class="m-auto w-[min(32rem,94vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="revogar-titulo">

@@ -292,6 +292,57 @@ class AprovacaoTests(Base):
         for arquivo in arquivos:
             self.assertFalse(arquivo.storage.exists(arquivo.name))
 
+    def cancelar(self, usuario, **extras):
+        self.client.force_login(usuario)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(reverse('cadastro_cancelar', args=(self.pendente.pk,)), **extras)
+
+    def test_responsavel_cancela_antes_da_aprovacao_e_tudo_e_apagado(self):
+        arquivos = [self.pendente.foto_perfil, self.termo.arquivo_responsavel]
+        self.client.force_login(self.mae)
+        for rota in (reverse('meus_alunos'), reverse('privacidade_familia'), reverse('termo_detalhe', args=(self.termo.pk,))):
+            self.assertContains(self.client.get(rota), reverse('cadastro_cancelar', args=(self.pendente.pk,)))
+        self.assertEqual(self.cancelar(self.mae, headers=FETCH).json()['ir'], reverse('meus_alunos'))
+        self.assertFalse(Aluno.objects.filter(pk=self.pendente.pk).exists())
+        self.assertFalse(TermoConsentimento.objects.exists())
+        for arquivo in arquivos:
+            self.assertFalse(arquivo.storage.exists(arquivo.name))
+        # A instituição que estava com a análise aberta recebe uma explicação, não um erro.
+        self.client.force_login(self.escola)
+        self.assertRedirects(
+            self.client.get(reverse('analisar_aluno_pendente', args=(self.pendente.pk,))),
+            f"{reverse('painel_aprovacoes')}?categoria=aluno",
+        )
+        for acao in ('aprovar_cadastro', 'reprovar_cadastro'):
+            resposta = self.client.post(reverse(acao, args=('aluno', self.pendente.pk)), self.dados_envio, follow=True)
+            self.assertContains(resposta, 'não está mais na fila')
+
+    def test_so_o_responsavel_do_aluno_cancela_e_so_antes_da_aprovacao(self):
+        for usuario in (self.outro, self.escola, self.motorista.usuario):
+            self.cancelar(usuario)
+            self.assertTrue(Aluno.objects.filter(pk=self.pendente.pk).exists(), usuario)
+        self.client.force_login(self.mae)
+        self.assertEqual(self.client.get(reverse('cadastro_cancelar', args=(self.pendente.pk,))).status_code, 405)
+        Aluno.objects.filter(pk=self.pendente.pk).update(is_aprovado=True)
+        self.assertIn('erro', self.cancelar(self.mae, headers=FETCH).json())
+        self.assertTrue(Aluno.objects.filter(pk=self.pendente.pk).exists())
+        self.assertNotContains(self.client.get(reverse('meus_alunos')), 'data-excluir="/')
+
+    def test_meus_alunos_lista_so_os_filhos_do_responsavel(self):
+        self.client.force_login(self.mae)
+        resposta = self.client.get(reverse('meus_alunos'))
+        self.assertContains(resposta, self.pendente.nome)
+        self.assertContains(self.client.get(reverse('home')), reverse('meus_alunos'))
+        self.client.force_login(self.outro)
+        self.assertNotContains(self.client.get(reverse('meus_alunos'), follow=True), self.pendente.nome)
+        self.client.force_login(self.escola)
+        self.assertRedirects(self.client.get(reverse('meus_alunos')), reverse('home'))
+
+    def test_lista_em_andamento_permite_descartar(self):
+        solto = criar_termo(self.responsavel, situacao=TermoConsentimento.RASCUNHO)
+        self.client.force_login(self.mae)
+        self.assertContains(self.client.get(reverse('cadastro_aluno')), f'data-excluir="{reverse("termo_descartar", args=(solto.pk,))}"')
+
     def test_analise_mostra_o_termo(self):
         self.assertContains(self.client.get(reverse('analisar_aluno_pendente', args=(self.pendente.pk,))), 'id="form-termo-final"')
 

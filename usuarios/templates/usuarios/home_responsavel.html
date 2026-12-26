@@ -44,14 +44,15 @@
                 <p class="mt-1 text-sm text-gray-500">{{ hoje_rotulo }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {% if viagens_hoje|length > 1 %}<button type="button" data-todas-viagens class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Expandir todas</button>{% endif %}
                 {% if viagens_hoje %}<a href="{% url 'mapa_unificado' %}" class="inline-flex items-center gap-2 text-sm font-bold text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-map"/></svg>Acompanhar no mapa</a>{% endif %}
                 <a href="{% url 'agenda_familia' %}" class="inline-flex items-center gap-2 text-sm font-bold text-blue-700 hover:underline"><svg class="h-4 w-4" aria-hidden="true"><use href="#i-calendar"/></svg>Ver agenda da semana</a>
             </div>
         </div>
         {% if viagens_hoje %}
-        <ol class="relative space-y-4">
+        <ol id="viagens-hoje" class="relative space-y-4">
             {% for viagem in viagens_hoje %}
-            <li class="relative flex gap-3 sm:gap-4">
+            <li {% if viagem.situacao == 'concluida' or viagem.situacao == 'cancelada' or viagem.situacao == 'perdida' %}data-encerrada{% endif %} class="relative flex gap-3 sm:gap-4">
                 {# Coluna do horário, ligada à próxima viagem por uma linha. #}
                 <div class="relative flex w-14 shrink-0 flex-col items-center sm:w-16">
                     <span class="font-display text-lg font-bold leading-none {% if viagem.situacao == 'cancelada' %}text-gray-400 line-through{% else %}text-gray-900{% endif %} sm:text-xl">{% firstof viagem.partida|time:'H:i' viagem.saida|time:'H:i' %}</span>
@@ -60,8 +61,9 @@
                     {% if not forloop.last %}<span class="mt-1 w-0.5 flex-1 rounded bg-gray-200" aria-hidden="true"></span>{% endif %}
                 </div>
 
-                <article class="min-w-0 flex-1 overflow-hidden rounded-2xl border bg-white shadow-sm transition {% if viagem.situacao == 'andamento' %}border-emerald-300 ring-1 ring-emerald-200{% elif viagem.proxima %}border-amber-300 ring-1 ring-amber-200{% elif viagem.situacao == 'cancelada' %}border-gray-200 opacity-75{% else %}border-gray-200{% endif %}">
-                    <div class="flex flex-wrap items-start justify-between gap-2 px-4 pt-4 sm:px-5">
+                {# Aberta sozinha só a viagem que importa agora; as outras mostram o resumo. #}
+                <details data-viagem="{{ viagem.programacao_id }}" data-estado="{{ viagem.situacao }}{% if viagem.proxima %}-proxima{% endif %}" {% if viagens_hoje|length == 1 or viagem.situacao == 'andamento' or viagem.situacao == 'interrompida' or viagem.proxima %}open{% endif %} class="group min-w-0 flex-1 overflow-hidden rounded-2xl border bg-white shadow-sm transition {% if viagem.situacao == 'andamento' %}border-emerald-300 ring-1 ring-emerald-200{% elif viagem.proxima %}border-amber-300 ring-1 ring-amber-200{% elif viagem.situacao == 'cancelada' %}border-gray-200 opacity-75{% else %}border-gray-200{% endif %}">
+                    <summary class="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2 px-4 py-4 transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-5 [&::-webkit-details-marker]:hidden">
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="rounded-full px-2 py-0.5 text-[11px] font-bold {% if viagem.sentido_chave == 'ida' %}bg-emerald-100 text-emerald-800{% else %}bg-violet-100 text-violet-800{% endif %}">{{ viagem.sentido }}</span>
@@ -69,13 +71,15 @@
                                 {% if viagem.proxima %}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">Próxima</span>{% endif %}
                             </div>
                             <h3 class="mt-1.5 break-words font-bold leading-snug text-gray-900">{{ viagem.linha }}</h3>
+                            <p class="mt-1 break-words text-sm text-gray-600 group-open:hidden">{% for aluno in viagem.alunos|slice:':3' %}<span class="block"><span class="font-semibold text-gray-800">{{ aluno.primeiro_nome }}</span>: {{ aluno.estado_rotulo }}</span>{% endfor %}{% if viagem.alunos|length > 3 %}<span class="block">e mais {{ viagem.alunos|length|add:'-3' }}</span>{% endif %}</p>
                         </div>
                         <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold {% if viagem.situacao == 'andamento' %}bg-emerald-100 text-emerald-800{% elif viagem.situacao == 'concluida' %}bg-blue-100 text-blue-800{% elif viagem.situacao == 'cancelada' or viagem.situacao == 'interrompida' %}bg-rose-100 text-rose-800{% else %}bg-gray-100 text-gray-700{% endif %}">
                             <svg class="h-3.5 w-3.5" aria-hidden="true"><use href="#i-{% if viagem.situacao == 'andamento' %}signal{% elif viagem.situacao == 'concluida' %}check-circle{% elif viagem.situacao == 'cancelada' %}x-circle{% elif viagem.situacao == 'interrompida' %}alert{% else %}clock{% endif %}"/></svg>{{ viagem.situacao_rotulo }}
                         </span>
-                    </div>
+                        <span class="w-full text-xs font-bold text-blue-700"><span class="group-open:hidden">Mostrar detalhes</span><span class="hidden group-open:inline">Ocultar detalhes</span></span>
+                    </summary>
 
-                    <dl class="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 px-4 text-sm text-gray-600 sm:px-5">
+                    <dl class="flex flex-wrap gap-x-5 gap-y-1.5 px-4 text-sm text-gray-600 sm:px-5">
                         <div class="flex items-center gap-1.5"><dt class="sr-only">Ônibus</dt><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-bus"/></svg><dd><span class="font-semibold text-gray-800">{{ viagem.placa|default:'A definir' }}</span>{% if viagem.modelo %} · {{ viagem.modelo }}{% endif %}</dd></div>
                         <div class="flex min-w-0 items-center gap-1.5"><dt class="sr-only">Motorista</dt><svg class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true"><use href="#i-user"/></svg><dd class="truncate">{{ viagem.motorista }}</dd></div>
                         <div class="flex items-center gap-1.5"><dt class="sr-only">Horários</dt><svg class="h-4 w-4 text-gray-400" aria-hidden="true"><use href="#i-clock"/></svg><dd>{% if viagem.partida %}Programada para {{ viagem.saida|time:'H:i' }} · {% endif %}{% if viagem.situacao == 'concluida' %}Chegada{% else %}Chegada prevista{% endif %} {{ viagem.chegada|time:'H:i' }}</dd></div>
@@ -110,10 +114,11 @@
                     {% elif viagem.proxima %}
                     <p class="border-t border-amber-100 bg-amber-50/60 px-4 py-2.5 text-xs text-amber-900 sm:px-5">Assim que o motorista iniciar a viagem, você poderá acompanhá-la ao vivo no mapa.</p>
                     {% endif %}
-                </article>
+                </details>
             </li>
             {% endfor %}
         </ol>
+        <button type="button" id="ver-encerradas" aria-controls="viagens-hoje" hidden class="mt-4 w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"></button>
         {% else %}
         <div class="flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500" aria-hidden="true"><svg class="h-6 w-6"><use href="#i-calendar"/></svg></span>
@@ -123,70 +128,71 @@
     </section>
 
     <section aria-label="Resumo dos seus alunos" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div class="rounded-2xl border border-blue-100 border-b-4 border-b-blue-600 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-blue-800">Alunos vinculados</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_alunos }}</p></div>
+        <div class="rounded-2xl border border-blue-100 border-b-4 border-b-blue-600 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-blue-800">Alunos vinculados</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ total_alunos }}</p><a href="{% url 'meus_alunos' %}" class="mt-1 inline-flex items-center text-sm font-bold text-blue-700 hover:underline">Ver meus alunos</a></div>
         <div class="rounded-2xl border border-blue-100 border-b-4 border-b-sky-500 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-sky-800">Cadastros aguardando aprovação</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ alunos_pendentes }}</p><p class="mt-1 text-sm text-gray-500">A aprovação é feita pela instituição.</p></div>
         <div class="rounded-2xl border border-blue-100 border-b-4 border-b-blue-900 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-blue-900">A bordo em viagem ativa</p><p class="mt-2 text-3xl font-bold text-gray-900">{{ alunos_a_bordo }}</p><p class="mt-1 text-sm text-gray-500">Com embarque registrado em uma viagem ativa.</p></div>
     </section>
 
-    <section aria-labelledby="children-title">
-        <div class="mb-4"><h2 id="children-title" class="font-display text-2xl font-bold text-gray-900">Seus alunos</h2><p class="mt-1 text-sm text-gray-500">Dados e eventos limitados aos alunos vinculados ao seu perfil.</p></div>
-        {% if alunos %}
-        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {% for aluno in alunos %}
-            <article class="rounded-2xl border border-gray-200 {% if aluno.is_aprovado %}border-b-4 border-b-blue-700{% else %}border-b-4 border-b-sky-400{% endif %} bg-white p-5 shadow-sm transition hover:shadow-md">
-                <div class="flex items-start gap-4">
-                    {% if aluno.foto_perfil %}
-                        <img src="{{ aluno.foto_perfil|miniatura }}" alt="Foto de {{ aluno.nome }}" loading="lazy" decoding="async" class="h-16 w-16 shrink-0 rounded-full border border-gray-200 object-cover">
-                    {% else %}
-                        <div aria-hidden="true" class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-blue-700 text-xl font-bold text-white">{{ aluno.nome|slice:':1'|upper }}</div>
-                    {% endif %}
-                    <div class="min-w-0 flex-1">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <h3 class="font-display text-lg font-bold text-gray-900">{{ aluno.nome }}</h3>
-                            {% if aluno.is_aprovado %}<span class="rounded-full bg-green-100 px-2.5 py-1 text-xs font-bold text-green-800">Cadastro aprovado</span>{% else %}<span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">Aguardando aprovação</span>{% endif %}
-                        </div>
-                        <p class="mt-1 text-sm text-gray-500">Nascimento: {{ aluno.data_nascimento|date:'d/m/Y' }}</p>
-                    </div>
-                </div>
-
-                <div class="mt-5 rounded-xl bg-gray-50 p-4">
-                    <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Situação do transporte</p>
-                    {% if aluno.evento_ativo_tipo == 'embarque' %}
-                        <p class="mt-1 font-semibold text-green-800">Embarque registrado em viagem ativa</p>
-                        <p class="text-sm text-gray-600">{{ aluno.evento_ativo_data|date:'d/m/Y H:i' }}</p>
-                    {% elif aluno.evento_ativo_tipo == 'desembarque' %}
-                        <p class="mt-1 font-semibold text-blue-800">Desembarque registrado na viagem ativa</p>
-                        <p class="text-sm text-gray-600">{{ aluno.evento_ativo_data|date:'d/m/Y H:i' }}</p>
-                    {% elif aluno.ultimo_evento_tipo %}
-                        <p class="mt-1 font-semibold text-gray-800">Último registro: {% if aluno.ultimo_evento_tipo == 'embarque' %}Embarque{% else %}Desembarque{% endif %}</p>
-                        <p class="text-sm text-gray-600">{{ aluno.ultimo_evento_data|date:'d/m/Y H:i' }}</p>
-                    {% else %}
-                        <p class="mt-1 text-sm text-gray-600">Ainda não há registros de embarque ou desembarque.</p>
-                    {% endif %}
-                </div>
-
-                <div {% if aluno.evento_ativo_tipo %}data-acoes{% endif %} class="mt-4 flex flex-wrap gap-2">
-                    <a href="{% url 'editar_aluno_responsavel' aluno.id %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Editar dados</a>
-                    <a href="{% url 'privacidade_familia' %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Privacidade</a>
-                    {% if aluno.evento_ativo_tipo %}<a href="{% url 'mapa_unificado' %}?contexto=ativas&amp;rota={{ aluno.evento_ativo_rota }}" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-blue-800">Ver viagem</a>{% endif %}
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-        {% else %}
+    {% if not alunos %}
+    <section aria-label="Primeiro cadastro">
         <div class="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50 px-6 py-12 text-center">
             <div aria-hidden="true" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white text-blue-800"><svg class="h-8 w-8" aria-hidden="true"><use href="#i-bus"/></svg></div>
             <h3 class="mt-4 font-display text-xl font-bold text-gray-900">Nenhum aluno vinculado ainda</h3>
             <p class="mx-auto mt-2 max-w-md text-gray-600">Cadastre um aluno para acompanhar a aprovação e os registros de transporte por aqui.</p>
             <a href="{% url 'cadastro_aluno' %}" class="mt-5 inline-flex rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800">Cadastrar primeiro aluno</a>
         </div>
-        {% endif %}
     </section>
+    {% endif %}
 
     <nav aria-label="Atalhos" class="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-blue-950 p-5 text-white sm:p-6">
         <div><h2 class="font-display text-lg font-bold">Precisa de mais informações?</h2><p class="mt-1 text-sm text-slate-300">Abra o mapa para consultar as viagens disponíveis para seus alunos.</p></div>
         <a href="{% url 'mapa_unificado' %}" class="rounded-lg bg-white px-4 py-2.5 font-bold text-slate-900 transition hover:bg-blue-50">Acompanhar no mapa</a>
     </nav>
 </div>
+<script>
+(() => {
+    /* A tela se recarrega sozinha quando uma viagem muda: o que a pessoa abriu ou fechou continua assim,
+       até a situação daquela viagem mudar. */
+    const viagens = [...document.querySelectorAll('[data-viagem]')], todas = document.querySelector('[data-todas-viagens]');
+    const CHAVE = 'viagens-hoje:{{ user.pk }}:{% now "Y-m-d" %}';
+    let escolhas = {};
+    try { escolhas = JSON.parse(sessionStorage.getItem(CHAVE)) || {}; } catch (_) {}
+    const visiveis = () => viagens.filter(v => !v.closest('li').classList.contains('hidden'));
+    const atualizar = () => { if (todas) { const lista = visiveis(); todas.textContent = lista.length && lista.every(v => v.open) ? 'Recolher todas' : 'Expandir todas'; } };
+    const guardar = viagem => {
+        escolhas[viagem.dataset.viagem] = [viagem.dataset.estado, viagem.open];
+        try { sessionStorage.setItem(CHAVE, JSON.stringify(escolhas)); } catch (_) {}
+    };
+    viagens.forEach(viagem => {
+        const [estado, aberta] = escolhas[viagem.dataset.viagem] || [];
+        if (estado === viagem.dataset.estado) viagem.open = aberta;
+        // O clique chega antes da troca; guarda depois dela.
+        viagem.querySelector('summary').addEventListener('click', () => setTimeout(() => { guardar(viagem); atualizar(); }));
+    });
+    todas?.addEventListener('click', () => {
+        const lista = visiveis(), abrir = !lista.every(v => v.open);
+        lista.forEach(viagem => { viagem.open = abrir; guardar(viagem); });
+        atualizar();
+    });
+    // Com muitas viagens no dia, as que já acabaram ficam atrás de um botão.
+    const encerradas = document.querySelectorAll('[data-encerrada]'), botao = document.getElementById('ver-encerradas');
+    if (botao && encerradas.length > 1 && viagens.length > 3) {
+        const mostrar = aberto => {
+            encerradas.forEach(item => item.classList.toggle('hidden', !aberto));
+            botao.setAttribute('aria-expanded', String(aberto));
+            botao.textContent = aberto ? 'Ocultar viagens encerradas' : `Mostrar ${encerradas.length} viagens encerradas`;
+            atualizar();
+        };
+        botao.hidden = false;
+        mostrar(Boolean(escolhas.encerradas));
+        botao.addEventListener('click', () => {
+            escolhas.encerradas = !escolhas.encerradas;
+            try { sessionStorage.setItem(CHAVE, JSON.stringify(escolhas)); } catch (_) {}
+            mostrar(escolhas.encerradas);
+        });
+    }
+    atualizar();
+})();
+</script>
 {% include '_atualizacao_inicio.html' %}
 {% endblock %}

@@ -36,6 +36,8 @@ Um **termo de consentimento em PDF**, assinado pelo responsável e pela institui
 
 O rosto **só é capturado depois** do envio do termo assinado. A assinatura pode ser à mão ou digital, pelo gov.br.
 
+**Desistência:** enquanto a instituição não aprova, o responsável pode cancelar o cadastro sozinho. O termo, os documentos, o rosto e as fotos são apagados, porque nada chegou a ser usado. Depois da aprovação, vale a revogação (seção 6).
+
 **Papéis:** a instituição de ensino é a controladora (decide sobre os dados). Supabase e Hugging Face são operadores (guardam e processam por conta dela). O aluno é o titular.
 
 ## 4. Artigos e como o sistema atende
@@ -128,6 +130,7 @@ O rosto e as fotos são apagados, as reservas são encerradas e o aluno sai do s
 | Histórico de viagens | 1 ano depois disso | Esclarecer ocorrências |
 | Termo e comprovante | 5 anos depois disso | Provar o consentimento |
 | Cadastro abandonado | 30 dias | Não houve cadastro |
+| Cadastro cancelado pelo responsável ou recusado | Apagado na hora | Não houve uso dos dados |
 | Conta de responsável, motorista ou equipe | 1 ano depois de excluída, ou até o fim do termo que ela assinou ou conferiu | Corrigir exclusões por engano e provar o consentimento |
 
 **A lei não fixa esses números.** Eles são decisão do projeto. O comando `aplicar_retencao` faz a eliminação: roda quando o sistema inicia e, no uso real, deve ser agendado todo dia.

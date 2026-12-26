@@ -33,9 +33,10 @@ HIERARQUIA = {
     'cadastro_aluno': ('Cadastrar aluno', 'home'),
     'cadastro_aluno_dados': ('Foto e rosto', 'cadastro_aluno'),
     'privacidade_familia': ('Privacidade', 'home'),
+    'meus_alunos': ('Meus alunos', 'home'),
     'instituicao': ('Instituição', 'home'),
     'termos_instituicao': ('Termos', 'instituicao'),
-    'editar_aluno_responsavel': ('Editar aluno', 'home'),
+    'editar_aluno_responsavel': ('Editar aluno', 'meus_alunos'),
     'ocorrencias_motorista': ('Ocorrências', 'home'),
     'escala_motoristas': ('Escala', 'home'),
     'agenda_familia': ('Agenda da semana', 'home'),
@@ -55,7 +56,8 @@ GRUPOS = {
         'programacao_detalhe', 'editar_programacao', 'migrar_reservas_programacao', 'editar_viagem', 'local_escola',
     },
     'painel_usuarios': {'painel_usuarios', 'cadastro_aluno', 'usuario_novo', 'usuario_editar', 'usuario_senha'},
-    'cadastro_aluno': {'cadastro_aluno', 'cadastro_aluno_dados', 'editar_aluno_responsavel'},
+    'cadastro_aluno': {'cadastro_aluno', 'cadastro_aluno_dados'},
+    'meus_alunos': {'meus_alunos', 'editar_aluno_responsavel'},
     'privacidade_familia': {'privacidade_familia', 'termo_detalhe'},
     'instituicao': {'instituicao', 'termos_instituicao', 'termo_detalhe'},
     'editar_perfil': {'editar_perfil', 'alterar_senha_propria'},
@@ -81,7 +83,7 @@ def _itens(usuario):
     if hasattr(usuario, 'responsavel'):
         return [
             ('home', 'Início', 'home'), ('mapa_unificado', 'Acompanhar viagem', 'map'),
-            ('agenda_familia', 'Agenda', 'calendar'),
+            ('meus_alunos', 'Meus alunos', 'users'), ('agenda_familia', 'Agenda', 'calendar'),
             ('notificacoes', 'Notificações', 'bell'), ('cadastro_aluno', 'Cadastrar aluno', 'user-plus'),
             ('privacidade_familia', 'Privacidade', 'shield'), ('editar_perfil', 'Meu perfil', 'user'),
         ]

@@ -1,0 +1,24 @@
+{# Confirma antes de apagar um cadastro. Abre por botões com data-excluir="endereço" e data-nome="aluno". Recebe: titulo, texto, botao e envio. #}
+<dialog id="confirmar-exclusao" class="m-auto w-[min(26rem,92vw)] rounded-2xl p-6 shadow-2xl backdrop:bg-slate-900/60" aria-labelledby="confirmar-exclusao-titulo">
+    <h2 id="confirmar-exclusao-titulo" class="text-lg font-bold text-gray-900">{{ titulo }}</h2>
+    <p class="mt-2 break-words font-semibold text-gray-900" data-nome-aluno></p>
+    <p class="mt-1 text-sm text-gray-600">{{ texto }}</p>
+    <form method="post" data-envio="{{ envio }}" class="mt-5 space-y-4">
+        {% csrf_token %}
+        <div class="flex justify-end gap-3"><button type="button" data-fechar class="rounded-lg bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">Voltar</button><button type="submit" class="rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">{{ botao }}</button></div>
+    </form>
+</dialog>
+<script>
+(() => {
+    const dialogo = document.getElementById('confirmar-exclusao'), form = dialogo.querySelector('form');
+    document.addEventListener('click', event => {
+        const botao = event.target.closest('[data-excluir]');
+        if (!botao) return;
+        form.action = botao.dataset.excluir;
+        dialogo.querySelector('[data-nome-aluno]').textContent = botao.dataset.nome;
+        window.faceguardErroNoForm?.(form, '');
+        dialogo.showModal();
+    });
+    dialogo.querySelector('[data-fechar]').addEventListener('click', () => dialogo.close());
+})();
+</script>

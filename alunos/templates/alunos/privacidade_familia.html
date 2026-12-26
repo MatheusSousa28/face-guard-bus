@@ -29,10 +29,11 @@
             </form>
             {% endif %}
             <div class="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
-                {% if aluno.termo %}<a href="{% url 'termo_detalhe' aluno.termo.pk %}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Ver termo{% if aluno.termo.situacao == 'assinado' %} e revogar{% endif %}</a>{% endif %}
+                {% if aluno.termo %}<a href="{% url 'termo_detalhe' aluno.termo.pk %}" class="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Ver termo{% if aluno.termo.situacao == 'assinado' and aluno.is_aprovado %} e revogar{% endif %}</a>{% endif %}
                 {% if aluno.termo.documento %}<a href="{% url 'termo_arquivo' aluno.termo.pk aluno.termo.documento %}?baixar=1" data-baixar class="inline-flex items-center gap-2 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Baixar termo</a>{% endif %}
                 <a href="{% url 'dados_do_aluno' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Baixar dados em PDF</a>
                 {% if not aluno.revogado %}<a href="{% url 'editar_aluno_responsavel' aluno.pk %}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Corrigir dados</a>{% endif %}
+                {% if not aluno.is_aprovado and not aluno.revogado %}<button type="button" data-excluir="{% url 'cadastro_cancelar' aluno.pk %}" data-nome="{{ aluno.nome }}" class="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50">Cancelar cadastro</button>{% endif %}
             </div>
         </article>
         {% empty %}
@@ -52,4 +53,5 @@
         <p class="mt-1 text-sm text-slate-300">{% if dados.privacidade_email %}Fale com {{ dados.privacidade_nome }}: <a href="mailto:{{ dados.privacidade_email }}" class="font-semibold text-white underline">{{ dados.privacidade_email }}</a>. {% endif %}Baixe também <a href="{% url 'meus_dados' %}" class="font-semibold text-white underline">os seus próprios dados</a> ou leia o <a href="{% url 'privacidade' %}" class="font-semibold text-white underline">aviso de privacidade</a>.</p>
     </section>
 </div>
+{% include 'alunos/_confirmar_exclusao.html' with titulo='Cancelar cadastro?' texto='O aluno sai da fila de aprovação e o termo, o rosto e as fotos são apagados. Não dá para desfazer.' botao='Sim, cancelar cadastro' envio='Cancelando…' %}
 {% endblock %}

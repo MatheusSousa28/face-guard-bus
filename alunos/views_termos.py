@@ -227,12 +227,14 @@ def termo_detalhe(request, termo_id):
         _trilha(request, ('Privacidade', reverse('privacidade_familia')), (termo.codigo, ''))
     aluno = termo.aluno
     vigente = bool(aluno and not aluno.deleted_at and termo.situacao == termo.ASSINADO)
+    # Antes da aprovação a família cancela o cadastro inteiro; depois, revoga a autorização.
+    pode_cancelar = bool(not instituicao and aluno and not aluno.is_aprovado and not aluno.deleted_at)
     return render(request, 'alunos/termo_detalhe.html', {
         **_contexto_assinatura(termo, instituicao),
         'pode_enviar': termo.situacao in (termo.ABERTAS if instituicao else (termo.RASCUNHO, termo.DEVOLVIDO)),
         'pode_devolver': instituicao and termo.situacao == termo.ENVIADO,
         'pode_descartar': not termo.aluno_id and termo.situacao in (*termo.ABERTAS, termo.ASSINADO),
-        'pode_revogar': vigente, 'a_bordo': vigente and regras.esta_a_bordo(aluno),
+        'pode_cancelar': pode_cancelar, 'pode_revogar': vigente and not pode_cancelar, 'a_bordo': vigente and regras.esta_a_bordo(aluno),
         # Aluno pendente é aprovado (e o termo concluído) na tela de análise, junto com o transporte.
         'analise': reverse('analisar_aluno_pendente', args=(aluno.pk,)) if instituicao and aluno and not aluno.is_aprovado and not aluno.deleted_at else '',
         'canais': TermoConsentimento.CANAIS, 'hoje': timezone.localdate(),
@@ -321,6 +323,23 @@ def termo_descartar(request, termo_id):
     regras.remover_termo(termo)
     messages.success(request, 'Cadastro descartado. Os documentos enviados foram apagados.')
     return redirect('cadastro_aluno')
+
+
+@login_required(login_url='login')
+@sem_recarregar
+def cadastro_cancelar(request, aluno_id):
+    """O responsável desiste de um cadastro que ainda aguarda a aprovação."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not hasattr(request.user, 'responsavel'):
+        messages.error(request, 'Só o responsável pode cancelar. A instituição pode reprovar o cadastro na análise.')
+        return redirect('home')
+    try:
+        nome = regras.cancelar_cadastro(aluno_id, request.user.responsavel)
+        messages.success(request, f'Cadastro de {nome} cancelado. O termo, o rosto e as fotos foram apagados.')
+    except ValidationError as erro:
+        _avisar_erro(request, erro)
+    return redirect('meus_alunos')
 
 
 @login_required(login_url='login')
